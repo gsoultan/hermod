@@ -53,7 +53,13 @@ func (h *Handler) DecodeJSONBody(w http.ResponseWriter, r *http.Request, limit i
 
 // WithPreviewDeadline returns r bounded by PreviewTimeout. The caller must call
 // the returned cancel.
+//
+// The deadline's cause names the limit. A preview's SQL transaction is bound
+// to the request and rolled back when it passes, while the nodes go on; the
+// step that finds its transaction gone reports this cause, and a bare
+// "context deadline exceeded" would not say which deadline.
 func WithPreviewDeadline(r *http.Request) (*http.Request, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(r.Context(), PreviewTimeout)
+	cause := fmt.Errorf("the preview ran past its %s time limit: %w", PreviewTimeout, context.DeadlineExceeded)
+	ctx, cancel := context.WithTimeoutCause(r.Context(), PreviewTimeout, cause)
 	return r.WithContext(ctx), cancel
 }

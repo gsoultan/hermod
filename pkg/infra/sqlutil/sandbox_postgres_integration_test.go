@@ -16,9 +16,11 @@ package sqlutil
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -148,5 +150,37 @@ func TestPostgresSandboxRollbackAfterTheRequestIsGone(t *testing.T) {
 	}
 	if n := pgCount(t, db, table, "true"); n != 0 {
 		t.Errorf("a cancelled preview left %d row(s)", n)
+	}
+}
+
+// The preview's request ended (its time limit) after one statement had run.
+// The next one used to fail with "recover from the previous statement's
+// error: sql: transaction has already been committed or rolled back", blaming
+// a statement that had succeeded.
+func TestPostgresSandboxStatementAfterTheRequestEndedSaysWhy(t *testing.T) {
+	db, table := newPostgresSandboxDB(t)
+	limit := errors.New("the preview ran past its 30s time limit")
+	reqCtx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	sb := NewSandbox(reqCtx)
+	defer func() { _ = sb.Rollback() }()
+	ctx := WithSandbox(t.Context(), sb)
+
+	q, err := Use(ctx, db, "pgx")
+	if err != nil {
+		t.Fatalf("Use: %v", err)
+	}
+	if _, err := q.ExecContext(ctx, "INSERT INTO "+table+" (code) VALUES ('first')"); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	cancel(limit)
+	time.Sleep(100 * time.Millisecond) // database/sql's own rollback
+
+	_, err = q.ExecContext(ctx, "INSERT INTO "+table+" (code) VALUES ('second')")
+	if err == nil || !errors.Is(err, limit) || strings.Contains(err.Error(), "previous statement") {
+		t.Fatalf("the statement after the request ended said %v", err)
+	}
+	if n := pgCount(t, db, table, "true"); n != 0 {
+		t.Errorf("the ended preview left %d row(s)", n)
 	}
 }

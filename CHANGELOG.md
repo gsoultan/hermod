@@ -19,6 +19,16 @@ with the query, the schema calls and the speed check, and the server resolves th
 vhost on every path; the caller's access to the vhost is checked first, as it already was. Pools
 opened this way are kept apart per vhost, since the same config text names a different database
 in a different vhost.
+### Fixed — an Execute SQL step in a simulation blamed a statement that never failed
+
+A simulation whose run went past the preview's 30-second limit failed its next Execute SQL, DB Lookup
+or SCD step with "preview: recover from the previous statement's error: sql: transaction has already
+been committed or rolled back". No statement had failed. The preview's database transaction is bound
+to the request, so when the limit passed it was rolled back while the steps went on running, and on
+PostgreSQL the savepoint kept around each statement could no longer be released. The step now says
+what happened: it did not run because the preview's database work was already rolled back, and why,
+for example "the preview ran past its 30s time limit". The same holds on every database, where the
+step used to show only database/sql's bare message.
 
 ### Changed — an API that says "slow down" makes a step slower, never failed
 
