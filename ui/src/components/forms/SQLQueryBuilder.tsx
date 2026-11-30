@@ -24,6 +24,13 @@ interface SQLQueryBuilderProps {
   type: 'source' | 'sink';
   sourceType?: string;
   config: any;
+  /**
+   * The vhost the connection belongs to. A {{secret.NAME}} in its config is
+   * that vhost's secret: without it the server can only read the global
+   * secrets, and a connection whose host or password is a vhost secret fails
+   * with "unresolved reference(s)".
+   */
+  vhost?: string;
   onSelectResult?: (row: any) => void;
   initialQuery?: string;
   onQueryChange?: (query: string) => void;
@@ -61,7 +68,7 @@ function normalizeColumns(data: unknown): SqlColumn[] {
 }
 
 export function SQLQueryBuilder({
-  type, sourceType, config, onSelectResult, initialQuery, onQueryChange,
+  type, sourceType, config, vhost, onSelectResult, initialQuery, onQueryChange,
   availableFields = [], sampleMessage, intent = 'read',
 }: SQLQueryBuilderProps) {
   const writes = intent === 'write';
@@ -118,10 +125,13 @@ export function SQLQueryBuilder({
     onQueryChange?.(val);
   };
 
-  // buildConfigPayload assembles the { type, config } object every discovery and
-  // query endpoint expects, keeping source/sink type resolution in one place.
+  // buildConfigPayload assembles the { type, vhost, config } object every
+  // discovery and query endpoint expects, keeping source/sink type resolution
+  // in one place. The vhost is what the server resolves the config's secret
+  // references in.
   const buildConfigPayload = () => ({
     type: sourceType || config?.type || '',
+    ...(vhost ? { vhost } : {}),
     config: config ?? {},
   });
 
