@@ -64,6 +64,7 @@ func failedAtFix() storage.DeadLetter {
 		Metadata: map[string]string{
 			"table": "orders", "_hermod_failed_node": "fix", "_hermod_last_error": "boom",
 			"_hermod_failed_at": "2026-10-14T04:52:55Z", "_hermod_dead_lettered": "true",
+			"_hermod_diagnosis": `{"kind":"slow_query","headline":"The lookup's own query was too slow"}`,
 		},
 		Origin: storage.DeadLetterOrigin{Operation: "update", Table: "orders"},
 		Status: storage.DeadLetterQueued,
@@ -140,7 +141,7 @@ func TestReplayClearsTheFailureMarks(t *testing.T) {
 	}
 	defer msg.Release()
 	meta := msg.Metadata()
-	for _, k := range []string{"_hermod_failed_node", "_hermod_last_error", "_hermod_failed_at", "_hermod_dead_lettered"} {
+	for _, k := range []string{"_hermod_failed_node", "_hermod_last_error", "_hermod_failed_at", "_hermod_dead_lettered", "_hermod_diagnosis"} {
 		if _, ok := meta[k]; ok {
 			t.Errorf("the replayed message still carries %s", k)
 		}

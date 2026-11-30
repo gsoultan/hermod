@@ -52,6 +52,9 @@ type Step struct {
 	// Wait is how long the step waited its turn for a connection, and
 	// behind whom; nil when it did not wait. Waiting is not failing.
 	Wait *Wait `json:"wait,omitempty"`
+	// Diagnosis is why the step failed and what to do, laid out; nil when
+	// its error carried none.
+	Diagnosis *hermod.Diagnosis `json:"diagnosis,omitempty"`
 }
 
 // Wait is a step's wait for room on its database or API.
@@ -113,7 +116,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 		}
 		cums[i] = usageIn(s.After)
 
-		step := Step{NodeID: s.NodeID, Timestamp: s.Timestamp, DurationMs: s.Duration.Milliseconds(), Error: s.Error}
+		step := Step{NodeID: s.NodeID, Timestamp: s.Timestamp, DurationMs: s.Duration.Milliseconds(), Error: s.Error, Diagnosis: s.Diagnosis}
 		if n, ok := nodes[s.NodeID]; ok {
 			step.NodeType = nodeType(n)
 			step.Label, _ = n.Config["label"].(string)

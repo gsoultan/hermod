@@ -105,6 +105,11 @@ func TestFunctionWrappedFilterProposesExpressionIndex(t *testing.T) {
 	if !strings.Contains(f.Proposal, "((lower(doc_no)))") {
 		t.Fatalf("proposal = %q", f.Proposal)
 	}
+	// The expression is a field of its own, so a failed lookup's diagnosis can
+	// name it without parsing the detail sentence.
+	if f.Expr != "lower(doc_no)" {
+		t.Errorf("Expr = %q, want lower(doc_no)", f.Expr)
+	}
 }
 
 func TestExistingExpressionIndexIsNotProposedAgain(t *testing.T) {

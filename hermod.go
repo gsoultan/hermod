@@ -449,6 +449,9 @@ type TraceStep struct {
 	// Wait is how long the step waited for room on its database or API, and
 	// behind whom; nil when it did not wait.
 	Wait *StepWait `json:"wait,omitempty"`
+	// Diagnosis is what Hermod found about why the step failed, laid out;
+	// nil when its error carried none (see Diagnosed).
+	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
 }
 
 // TraceRecorder defines the interface for recording message traces.

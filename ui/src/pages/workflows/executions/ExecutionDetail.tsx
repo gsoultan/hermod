@@ -6,6 +6,7 @@ import {
 import { notifications } from '@mantine/notifications'
 import { IconAlertCircle, IconCircleCheck, IconCircleX, IconHourglass, IconPlayerPlay, IconSparkles } from '@tabler/icons-react'
 import { useConfirm } from '@/components/common/ConfirmProvider'
+import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard'
 import { formatDateTime } from '@/utils/dateUtils'
 import { callDepth } from '@/lib/subflow'
 import {
@@ -131,14 +132,14 @@ export function ExecutionDetail({ workflowId, runId, canReplay, onOpenRun }: Exe
 
       <Stack gap="sm" component="ol" style={{ listStyle: 'none', padding: 0, margin: 0 }} aria-label="Steps">
         {steps.map((step, i) => (
-          <StepCard key={`${step.node_id}-${i}`} step={step} />
+          <StepCard key={`${step.node_id}-${i}`} step={step} editorHref={`/workflows/${encodeURIComponent(workflowId)}/edit`} />
         ))}
       </Stack>
     </Stack>
   )
 }
 
-function StepCard({ step }: { step: ExecutionStep }) {
+function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: string }) {
   const failed = !!step.error
   const waited = !failed && !!step.wait
   const accent = failed ? 'red' : waited ? 'yellow' : 'green'
@@ -178,11 +179,13 @@ function StepCard({ step }: { step: ExecutionStep }) {
             <Badge size="sm" variant="light" color="gray">{formatDuration(step.duration_ms)}</Badge>
           </Group>
         </Group>
-        {failed && (
-          <Alert color="red" variant="light" p="xs" icon={<IconCircleX size="1rem" />}>
-            {step.error}
-          </Alert>
-        )}
+        {failed && (step.diagnosis
+          ? <DiagnosisCard diagnosis={step.diagnosis} error={step.error} editorHref={editorHref} />
+          : (
+            <Alert color="red" variant="light" p="xs" icon={<IconCircleX size="1rem" />}>
+              {step.error}
+            </Alert>
+          ))}
         {step.wait && <WaitNote wait={step.wait} />}
         {step.output && (
           <ScrollArea.Autosize mah={240} type="auto">

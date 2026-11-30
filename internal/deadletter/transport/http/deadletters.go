@@ -20,12 +20,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/factory"
@@ -113,10 +115,29 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// row is a dead letter with the name of its workflow, which the page shows.
+// row is a dead letter with the name of its workflow, which the page shows,
+// and the diagnosis of its failure, laid out, when it has one.
 type row struct {
 	storage.DeadLetter
-	WorkflowName string `json:"workflow_name,omitempty"`
+	WorkflowName string            `json:"workflow_name,omitempty"`
+	Diagnosis    *hermod.Diagnosis `json:"diagnosis,omitempty"`
+}
+
+// diagnosed moves the diagnosis the engine parked with the message out of its
+// metadata, where the page would list it as a key of JSON, and into the row.
+// The stored dead letter keeps it; a replay drops it with the other marks.
+func diagnosed(d storage.DeadLetter) (storage.DeadLetter, *hermod.Diagnosis) {
+	raw, ok := d.Metadata[hermod.DiagnosisMetadataKey]
+	if !ok {
+		return d, nil
+	}
+	d.Metadata = maps.Clone(d.Metadata)
+	delete(d.Metadata, hermod.DiagnosisMetadataKey)
+	var diag hermod.Diagnosis
+	if json.Unmarshal([]byte(raw), &diag) != nil {
+		return d, nil
+	}
+	return d, &diag
 }
 
 // named looks up each workflow once.
@@ -131,7 +152,8 @@ func (h *Handler) named(ctx context.Context, ds []storage.DeadLetter) []row {
 			}
 			names[d.WorkflowID] = name
 		}
-		out[i] = row{DeadLetter: d, WorkflowName: name}
+		d, diag := diagnosed(d)
+		out[i] = row{DeadLetter: d, WorkflowName: name, Diagnosis: diag}
 	}
 	return out
 }

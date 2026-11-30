@@ -338,6 +338,16 @@ none of its own long queries in the way, Hermod checks at once and the error say
 A burst of timeouts on the same query shares one check, made at most once a minute, so a
 database already in trouble gets one ping and one plan read, not one per message.
 
+The **Runs** tab, a message's trace and the dead letters page show what Hermod found laid
+out rather than as the error's one sentence: what happened, the evidence (the ping, how many
+of Hermod's connections were busy, how many full table scans the plan has), and what to do as
+numbered steps. For a column the query compares through a function, such as
+`TRIM(lower(col))`, the first step is to compare the plain column, and the alternative is the
+expression index for each one, grouped by table, each with its own SQL to copy. The last step is
+raising the time limit, which is worth doing only when the query is meant to be that slow. The
+figures and the full error are under **Technical details**; the error's own text, which logs
+carry, is unchanged.
+
 Execute SQL has the same **Timeout** setting (its step 5, *Time limit*). It has no
 default: empty means no limit.
 

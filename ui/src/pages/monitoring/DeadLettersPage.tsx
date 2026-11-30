@@ -10,6 +10,8 @@ import { IconCopy, IconDownload, IconMail, IconRefresh, IconSearch } from '@tabl
 import { apiFetch } from '@/api'
 import { getSessionRole } from '@/auth/session'
 import { useConfirm } from '@/components/common/ConfirmProvider'
+import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard'
+import { diagnosisHint } from '@/lib/diagnosis'
 import { useVHost } from '@/context/VHostContext'
 import {
   STATUS_LABEL, attempts, attemptsLabel, deadLetterQuery, decodePayload, failedAtLabel, historyLine, prettyJSON, spanLabel,
@@ -287,7 +289,14 @@ export function DeadLettersPage() {
                   </Table.Td>
                   <Table.Td>{r.workflow_name || r.workflow_id}</Table.Td>
                   <Table.Td>{failedAtLabel(r, names)}</Table.Td>
-                  <Table.Td maw={420}><Text size="sm" lineClamp={2}>{r.error}</Text></Table.Td>
+                  <Table.Td maw={420}>
+                    {r.diagnosis ? (
+                      <Stack gap={0}>
+                        <Text size="sm" fw={500} lineClamp={1}>{r.diagnosis.headline}</Text>
+                        <Text size="xs" c="dimmed" lineClamp={1}>{diagnosisHint(r.diagnosis)}</Text>
+                      </Stack>
+                    ) : <Text size="sm" lineClamp={2}>{r.error}</Text>}
+                  </Table.Td>
                   <Table.Td><Badge color={STATUS_COLOR[r.status]} variant="light">{STATUS_LABEL[r.status]}</Badge></Table.Td>
                 </Table.Tr>
               ))}
@@ -328,7 +337,9 @@ export function DeadLettersPage() {
                 </Text>
               </Alert>
             )}
-            <Alert color="red" variant="light" title="Error"><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{open.error}</Text></Alert>
+            {open.diagnosis
+              ? <DiagnosisCard diagnosis={open.diagnosis} error={open.error} editorHref={`/workflows/${encodeURIComponent(open.workflow_id)}/edit`} />
+              : <Alert color="red" variant="light" title="Error"><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{open.error}</Text></Alert>}
             <SimpleGrid cols={2} spacing="xs">
               <Detail label={attempts(open) > 1 ? 'Latest retry' : 'Parked'} value={`${when(open.failed_at)}`} />
               <Detail label="Operation" value={open.origin?.operation || '—'} />

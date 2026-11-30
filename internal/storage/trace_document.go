@@ -60,6 +60,8 @@ type StoredStep struct {
 	Lineage   string        `bson:"lineage,omitempty" json:"lineage,omitempty"`
 	// Wait is what the step waited for, nil when it did not.
 	Wait *hermod.StepWait `bson:"wait,omitempty" json:"wait,omitempty"`
+	// Diagnosis is why the step failed, laid out; nil when it has none.
+	Diagnosis *hermod.Diagnosis `bson:"diagnosis,omitempty" json:"diagnosis,omitempty"`
 
 	// Documents written before payload dedup carry the maps inline, under the
 	// field names the driver derived from hermod.TraceStep's own fields. They
@@ -78,6 +80,7 @@ func PackTraceStep(step hermod.TraceStep) (StoredStep, string, []byte) {
 		Error:     step.Error,
 		Lineage:   step.Lineage,
 		Wait:      step.Wait,
+		Diagnosis: step.Diagnosis,
 	}
 	if step.After == nil {
 		return stored, "", nil
@@ -124,6 +127,7 @@ func (t StoredTrace) UnpackTrace() MessageTrace {
 			Error:     s.Error,
 			Lineage:   s.Lineage,
 			Wait:      s.Wait,
+			Diagnosis: s.Diagnosis,
 		}
 		switch {
 		case s.AfterKey != "":

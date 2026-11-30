@@ -4,6 +4,8 @@ import {
 } from '@mantine/core';
 import { IconCircleCheck, IconCircleX, IconClock } from '@tabler/icons-react';
 import { formatDateTime } from '@/utils/dateUtils';
+import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard';
+import type { Diagnosis } from '@/lib/diagnosis';
 
 export interface TraceStep {
   node_id: string;
@@ -11,6 +13,8 @@ export interface TraceStep {
   duration_ms?: number;
   duration?: number;
   error?: string;
+  /** Why the step failed and what to do, laid out; absent when not diagnosed. */
+  diagnosis?: Diagnosis;
   before?: unknown;
   after?: unknown;
   data?: unknown;
@@ -37,7 +41,11 @@ function Payload({ label, value }: { label: string; value: unknown }) {
  * output behind a switch rather than stacked, so a step is one screen's worth
  * of scrolling instead of three.
  */
-export function JourneyStep({ step, nodeName, compact }: { step: TraceStep; nodeName?: string; compact: boolean }) {
+export function JourneyStep({ step, nodeName, compact, editorHref }: {
+  step: TraceStep; nodeName?: string; compact: boolean;
+  /** The flow's editor, where the step's settings are. */
+  editorHref?: string;
+}) {
   const [side, setSide] = useState<'before' | 'after'>('after');
   const duration = step.duration_ms || Math.round((step.duration ?? 0) / 1000000);
   const hasPair = step.before !== undefined || step.after !== undefined;
@@ -80,7 +88,8 @@ export function JourneyStep({ step, nodeName, compact }: { step: TraceStep; node
 
           <Text size="xs" c="dimmed">{formatDateTime(step.timestamp)}</Text>
 
-          {step.error && (
+          {step.error && step.diagnosis && <DiagnosisCard diagnosis={step.diagnosis} error={step.error} editorHref={editorHref} />}
+          {step.error && !step.diagnosis && (
             <Alert color="red" icon={<IconCircleX size="1rem" />} title="Processing Error" p={compact ? 'xs' : undefined}>
               <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{step.error}</Text>
             </Alert>

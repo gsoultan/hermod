@@ -13,8 +13,11 @@ package registry
 import (
 	"database/sql"
 	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/internal/advisor/queryplan"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/lookup"
 )
 
@@ -33,5 +36,25 @@ func TestPlanSlowLookupSaysWhenTheDatabaseCannotBePlanned(t *testing.T) {
 	_, err = (&Registry{}).PlanSlowLookup(t.Context(), db, "SELECT 1")
 	if !errors.Is(err, lookup.ErrUnplannable) {
 		t.Errorf("err = %v, want lookup.ErrUnplannable", err)
+	}
+}
+
+// The plan's findings reach the lookup's diagnosis field by field, so the Runs
+// tab can show each proposed index with its own SQL to copy. What the plan
+// already does well is left out: a failed lookup's diagnosis lists what to
+// change.
+func TestSlowLookupFindingsKeepEachFixAndDropWhatIsFine(t *testing.T) {
+	got := planFindings([]queryplan.Finding{
+		{Rule: queryplan.RuleIndexUsed, Severity: queryplan.SeverityOK, Title: "Uses index a"},
+		{Rule: queryplan.RuleWrappedColumn, Severity: queryplan.SeverityWarn, Table: "etl.IV", Title: "t", Detail: "d",
+			Expr: `lower("DocNo")`, Defeats: []string{`idx on "DocNo"`}, Proposal: "CREATE INDEX x"},
+	})
+	if len(got) != 1 {
+		t.Fatalf("got %d findings, want only the one to act on: %+v", len(got), got)
+	}
+	want := hermod.PlanFinding{Rule: queryplan.RuleWrappedColumn, Severity: queryplan.SeverityWarn, Table: "etl.IV", Title: "t",
+		Detail: "d", Expr: `lower("DocNo")`, Defeats: []string{`idx on "DocNo"`}, Proposal: "CREATE INDEX x"}
+	if !reflect.DeepEqual(got[0], want) {
+		t.Errorf("finding = %+v, want %+v", got[0], want)
 	}
 }

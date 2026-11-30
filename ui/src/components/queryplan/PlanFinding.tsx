@@ -16,7 +16,7 @@ export function sortFindings(findings: LookupPlanFinding[] | null | undefined): 
   return [...(findings ?? [])].sort((a, b) => (rank[a.severity] ?? 1) - (rank[b.severity] ?? 1))
 }
 
-function CopyableSql({ label, sql, copyLabel }: { label: string; sql: string; copyLabel: string }) {
+export function CopyableSql({ label, sql, copyLabel }: { label: string; sql: string; copyLabel: string }) {
   return (
     <Stack gap={4}>
       <Group justify="space-between" align="center" wrap="nowrap">

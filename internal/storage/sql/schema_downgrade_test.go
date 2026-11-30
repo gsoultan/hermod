@@ -255,7 +255,12 @@ import (
 // a misread. The same change added workflows.dead_letter_key_fields, which an
 // older binary neither selects nor writes: its UPDATE leaves the column as it
 // was, so a rollback keeps the setting for when the newer binary returns.
-const knownSchemaFingerprint = "c401044368a458f81b056eaf66753ba6eace0c6bb61258ef2634ba8cd025007c"
+//
+// message_trace_steps.diagnosis, a failed step's diagnosis laid out, left the
+// version alone too: it is nullable, an older binary neither selects nor
+// writes it, and its rows read as steps without one, which the Runs tab
+// already shows as the error text.
+const knownSchemaFingerprint = "21f142542c2d2c31210851b40c6f11eac5577589d401aafbfad7dc22a3314d15"
 
 func TestSchemaVersionIsReconsideredWhenTheSchemaChanges(t *testing.T) {
 	if got := SchemaFingerprint(); got != knownSchemaFingerprint {

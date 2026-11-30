@@ -7,6 +7,18 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Changed — a timed-out lookup says what to do, laid out, instead of one long sentence
+
+When a DB Lookup ran out of time, Hermod already checked why, but showed what it found as one
+sentence: the verdict, the ping, Hermod's connections, every index it proposed with its SQL, and the
+driver's cause, joined with colons. A query with five wrapped columns made it 2,600 characters on the
+**Runs** tab and the dead letters page. Those pages now lay it out: what happened in a line, the
+evidence as short facts ("Database answered in 3ms", "6 of 20 connections busy", "5 full table
+scans"), and what to do as numbered steps, best fix first, with each proposed index's SQL on its own
+to copy, a button to copy them all, and a link to the step in the editor. The figures and the full
+error are still there, behind **Technical details**. The dead letters list shows the headline and how
+many fixes were suggested. The error's text is unchanged, so logs read as before.
+
 ### Fixed — the SQL builder could not open a connection whose details are its vhost's secrets
 
 Running a query in the SQL builder of an Execute SQL, DB Lookup or Batch SQL step failed with
@@ -19,6 +31,7 @@ with the query, the schema calls and the speed check, and the server resolves th
 vhost on every path; the caller's access to the vhost is checked first, as it already was. Pools
 opened this way are kept apart per vhost, since the same config text names a different database
 in a different vhost.
+
 ### Fixed — an Execute SQL step in a simulation blamed a statement that never failed
 
 A simulation whose run went past the preview's 30-second limit failed its next Execute SQL, DB Lookup

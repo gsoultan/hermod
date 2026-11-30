@@ -689,7 +689,7 @@ export function WorkflowDetailPage() {
                             13px left of its line and the scroll area clips it. */}
                         <Stack gap={0} pl={phone ? 12 : 14}>
                           {Array.isArray((selectedTrace as any)?.steps) && ((selectedTrace as any).steps as TraceStep[]).map((step, idx) => (
-                            <JourneyStep key={idx} step={step} nodeName={nodeNameById.get(step.node_id)} compact={!!phone} />
+                            <JourneyStep key={idx} step={step} nodeName={nodeNameById.get(step.node_id)} compact={!!phone} editorHref={`/workflows/${encodeURIComponent(id)}/edit`} />
                           ))}
                         </Stack>
                       </Stack>
