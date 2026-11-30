@@ -367,3 +367,7 @@ wrote, because they share the transaction, and nothing reaches the real table.
   after it are reported skipped rather than run on its output, the transaction is rolled
   back and its connection returned to the pool, and the same preview can be run again
   straight away.
+- The preview's transaction is bound to the request, which has a 30-second limit, while
+  its steps run on until the run ends. A step that reaches the database after the limit
+  does not run: it fails saying the preview's database work was already rolled back, and
+  why ("the preview ran past its 30s time limit", or the request having gone away).

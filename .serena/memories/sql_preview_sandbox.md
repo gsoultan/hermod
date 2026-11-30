@@ -52,6 +52,22 @@ Pinned by `TestSimulationRollsBackSQLWritesWhenALaterNodeFails` and
 used to forward whatever a failed node handed back; see
 [simulation_path_contract](simulation_path_contract.md).
 
+## When the request ends before the run does
+
+The sandbox's transaction is bound to the request (`Sandbox.base`); the nodes run
+on `context.Background()`. `handlers.WithPreviewDeadline` (30s) therefore makes
+database/sql roll the transaction back mid-run while nodes go on. Every
+`sandboxTx` call checks `ended()` first and maps `sql.ErrTxDone` through
+`explain()`, so the step reports `ranOut`: "this statement did not run, because
+the preview's database work was already rolled back: <context.Cause(base)>".
+The deadline's cause names the limit (`WithTimeoutCause`). Before this, on
+PostgreSQL `settle` read the failed RELEASE as the previous statement's failure
+and said "recover from the previous statement's error: sql: transaction has
+already been committed or rolled back". Pinned by
+`TestSandboxStatementAfterTheRunEndedSaysWhy`,
+`TestSimulationSQLStepAfterTheRequestEndedSaysWhy` and the integration test
+`TestPostgresSandboxStatementAfterTheRequestEndedSaysWhy`.
+
 Docs: `docs/workflows.md#previews-run-in-a-rolled-back-sandbox`. See also
 [execute_sql returned rows](execute_sql_returned_rows.md), whose "Live Preview
 executes the statement for real" now means "inside the sandbox".

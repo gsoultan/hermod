@@ -198,6 +198,9 @@ func (s *Sandbox) use(db *sql.DB, driver string) (DB, error) {
 	if s.closed {
 		return nil, errors.New("preview: this run has ended; its database work was rolled back")
 	}
+	if s.base.Err() != nil {
+		return nil, ranOut(s.base, nil)
+	}
 	// ClickHouse has no transaction to roll back. It gets the pool, and the
 	// statement guard lets nothing through but reads.
 	if canonical == "clickhouse" {
@@ -220,6 +223,8 @@ func (s *Sandbox) use(db *sql.DB, driver string) (DB, error) {
 const lockWaitSeconds = 5
 
 type sandboxTx struct {
+	// base is what the transaction is bound to; see Sandbox.base.
+	base   context.Context
 	driver string
 	conn   *sql.Conn
 	tx     *sql.Tx
@@ -242,7 +247,7 @@ func beginSandboxTx(ctx context.Context, db *sql.DB, driver string) (*sandboxTx,
 	if err != nil {
 		return nil, fmt.Errorf("preview: open connection: %w", err)
 	}
-	t := &sandboxTx{driver: driver, conn: conn}
+	t := &sandboxTx{base: ctx, driver: driver, conn: conn}
 
 	var session []string
 	switch driver {
@@ -321,8 +326,51 @@ func (t *sandboxTx) discard() {
 	_ = t.conn.Close()
 }
 
-// before runs ahead of every statement at the outermost level; see stmtGuard.
+// ranOut is the error for a statement that came after the run's transaction
+// was rolled back underneath it. The transaction is bound to the request
+// (Sandbox.base) and the nodes are not, so a preview that runs past its time
+// limit goes on running nodes, and database/sql has already rolled their
+// transaction back. Say that, with the request's own reason, rather than the
+// bare sql.ErrTxDone -- or, on PostgreSQL, a failed savepoint that blamed a
+// previous statement which had succeeded.
+//
+// err is what the transaction answered, when it is why the run is known to
+// have ended.
+func ranOut(base context.Context, err error) error {
+	cause := context.Cause(base)
+	if cause == nil {
+		cause = err
+	}
+	return fmt.Errorf("preview: this statement did not run, because the preview's database work was already rolled back: %w", cause)
+}
+
+// ended reports, as ranOut's error, whether the run's transaction is gone. err
+// is what the last call on it returned, or nil before one is made.
+func (t *sandboxTx) ended(err error) error {
+	if t.base.Err() == nil && !errors.Is(err, sql.ErrTxDone) {
+		return nil
+	}
+	return ranOut(t.base, err)
+}
+
+// explain returns err, or the reason the run ended when that is why it failed.
+func (t *sandboxTx) explain(err error) error {
+	if err == nil {
+		return nil
+	}
+	if gone := t.ended(err); gone != nil {
+		return gone
+	}
+	return err
+}
+
+// before runs ahead of every statement. The run's transaction must still be
+// open, and at the outermost level the statement gets its savepoint; see
+// stmtGuard.
 func (t *sandboxTx) before(ctx context.Context) error {
+	if err := t.ended(nil); err != nil {
+		return err
+	}
 	if !t.stmtGuard || t.depth > 0 {
 		return nil
 	}
@@ -330,27 +378,36 @@ func (t *sandboxTx) before(ctx context.Context) error {
 		return err
 	}
 	if _, err := t.tx.ExecContext(ctx, "SAVEPOINT hermod_stmt"); err != nil {
-		return fmt.Errorf("preview: %w", err)
+		return fmt.Errorf("preview: %w", t.explain(err))
 	}
 	t.marked = true
 	return nil
 }
 
 // settle closes the previous statement's savepoint: kept when the statement
-// succeeded, rolled back to when it left the transaction aborted.
+// succeeded, rolled back to when it left the transaction aborted. A RELEASE
+// refused because the whole transaction is gone says nothing about the
+// previous statement, so that is reported as the run having ended.
 func (t *sandboxTx) settle(ctx context.Context) error {
 	if !t.marked {
 		return nil
 	}
 	t.marked = false
-	if _, err := t.tx.ExecContext(ctx, "RELEASE SAVEPOINT hermod_stmt"); err == nil {
+	_, err := t.tx.ExecContext(ctx, "RELEASE SAVEPOINT hermod_stmt")
+	if err == nil {
 		return nil
 	}
+	if gone := t.ended(err); gone != nil {
+		return gone
+	}
 	if _, err := t.tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT hermod_stmt"); err != nil {
+		if gone := t.ended(err); gone != nil {
+			return gone
+		}
 		return fmt.Errorf("preview: recover from the previous statement's error: %w", err)
 	}
 	if _, err := t.tx.ExecContext(ctx, "RELEASE SAVEPOINT hermod_stmt"); err != nil {
-		return fmt.Errorf("preview: %w", err)
+		return fmt.Errorf("preview: %w", t.explain(err))
 	}
 	return nil
 }
@@ -362,7 +419,8 @@ func (t *sandboxTx) ExecContext(ctx context.Context, query string, args ...any) 
 	if err := t.before(ctx); err != nil {
 		return nil, err
 	}
-	return t.tx.ExecContext(ctx, query, args...)
+	res, err := t.tx.ExecContext(ctx, query, args...)
+	return res, t.explain(err)
 }
 
 func (t *sandboxTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -372,12 +430,16 @@ func (t *sandboxTx) QueryContext(ctx context.Context, query string, args ...any)
 	if err := t.before(ctx); err != nil {
 		return nil, err
 	}
-	return t.tx.QueryContext(ctx, query, args...)
+	rows, err := t.tx.QueryContext(ctx, query, args...)
+	return rows, t.explain(err)
 }
 
 // BeginTx opens a savepoint inside the run's transaction. Its Commit keeps the
 // work inside the run; nothing leaves the sandbox until the run is rolled back.
 func (t *sandboxTx) BeginTx(ctx context.Context, _ *sql.TxOptions) (Tx, error) {
+	if err := t.ended(nil); err != nil {
+		return nil, err
+	}
 	if t.depth == 0 {
 		if err := t.settle(ctx); err != nil {
 			return nil, err
@@ -391,7 +453,7 @@ func (t *sandboxTx) BeginTx(ctx context.Context, _ *sql.TxOptions) (Tx, error) {
 		save = "SAVE TRANSACTION " + name
 	}
 	if _, err := t.tx.ExecContext(ctx, save); err != nil {
-		return nil, fmt.Errorf("preview: %w", err)
+		return nil, fmt.Errorf("preview: %w", t.explain(err))
 	}
 	t.depth++
 	return &nestedTx{parent: t, name: name, ctx: ctx}, nil
@@ -424,7 +486,7 @@ func (n *nestedTx) Commit() error {
 		return nil
 	}
 	if _, err := n.parent.tx.ExecContext(n.ctx, "RELEASE SAVEPOINT "+n.name); err != nil {
-		return fmt.Errorf("preview: %w", err)
+		return fmt.Errorf("preview: %w", n.parent.explain(err))
 	}
 	return nil
 }
@@ -440,14 +502,14 @@ func (n *nestedTx) Rollback() error {
 		undo = "ROLLBACK TRANSACTION " + n.name
 	}
 	if _, err := n.parent.tx.ExecContext(n.ctx, undo); err != nil {
-		return fmt.Errorf("preview: %w", err)
+		return fmt.Errorf("preview: %w", n.parent.explain(err))
 	}
 	switch n.parent.driver {
 	case "sqlserver", "oracle":
 		return nil
 	}
 	if _, err := n.parent.tx.ExecContext(n.ctx, "RELEASE SAVEPOINT "+n.name); err != nil {
-		return fmt.Errorf("preview: %w", err)
+		return fmt.Errorf("preview: %w", n.parent.explain(err))
 	}
 	return nil
 }
