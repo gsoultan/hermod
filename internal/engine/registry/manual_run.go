@@ -86,6 +86,7 @@ func (m *manualRun) record(ctx context.Context, node *storage.WorkflowNode, star
 	}
 	if err != nil {
 		step.Error = err.Error()
+		step.Diagnosis = hermod.DiagnosisOf(err)
 	}
 	m.mu.Lock()
 	m.steps = append(m.steps, step)

@@ -15,9 +15,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/lookup"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -38,18 +40,32 @@ const lockHoldersNamed = 3
 //
 // When planning itself has to wait for a lock, the query was waiting on that
 // lock and not on its plan, and the verdict names the sessions holding one.
-func (r *Registry) PlanSlowLookup(ctx context.Context, db *sql.DB, query string) (string, error) {
+func (r *Registry) PlanSlowLookup(ctx context.Context, db *sql.DB, query string) (lookup.SlowLookupPlan, error) {
 	c, err := queryplan.Run(ctx, db, query)
 	if errors.Is(err, queryplan.ErrUnsupported) {
-		return "", fmt.Errorf("%w: %w", lookup.ErrUnplannable, err)
+		return lookup.SlowLookupPlan{}, fmt.Errorf("%w: %w", lookup.ErrUnplannable, err)
 	}
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == lockNotAvailable {
-		return lockedVerdict(ctx, db), nil
+		return lookup.SlowLookupPlan{Verdict: lockedVerdict(ctx, db), Locked: true}, nil
 	}
 	if err != nil {
-		return "", err
+		return lookup.SlowLookupPlan{}, err
 	}
-	return c.Summary(), nil
+	return lookup.SlowLookupPlan{Verdict: c.Summary(), Findings: planFindings(c.Findings)}, nil
+}
+
+// planFindings are the plan's findings worth acting on, as a diagnosis
+// carries them. What the plan already does well is left out.
+func planFindings(fs []queryplan.Finding) []hermod.PlanFinding {
+	var out []hermod.PlanFinding
+	for _, f := range fs {
+		if f.Severity == queryplan.SeverityOK {
+			continue
+		}
+		out = append(out, hermod.PlanFinding{Rule: f.Rule, Severity: f.Severity, Table: f.Table, Title: f.Title,
+			Detail: f.Detail, Expr: f.Expr, Defeats: slices.Clone(f.Defeats), Proposal: f.Proposal, Rewrite: f.Rewrite})
+	}
+	return out
 }
 
 // lockedVerdict names the sessions holding an ACCESS EXCLUSIVE lock on a table

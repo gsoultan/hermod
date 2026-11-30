@@ -38,4 +38,20 @@ describe('JourneyStep', () => {
     expect(screen.getByText('Node: Orders')).toBeInTheDocument()
     expect(screen.getByText('n1')).toBeInTheDocument()
   })
+
+  // A failed step with a diagnosis shows it laid out, not the raw sentence.
+  it('lays out a failed step\'s diagnosis instead of its raw error', () => {
+    render(
+      <MantineProvider>
+        <JourneyStep
+          step={{ ...step, error: 'db_lookup: long sentence', diagnosis: { kind: 'no_answer', headline: 'The database did not answer',
+            steps: [{ kind: 'check_database', title: 'Check that the database and PgBouncer are up' }] } }}
+          nodeName="Orders" compact={false} editorHref="/workflows/wf/edit"
+        />
+      </MantineProvider>,
+    )
+    expect(screen.getByText('The database did not answer')).toBeInTheDocument()
+    expect(screen.getByText('Check that the database and PgBouncer are up')).toBeInTheDocument()
+    expect(screen.queryByText('Processing Error')).not.toBeInTheDocument()
+  })
 })

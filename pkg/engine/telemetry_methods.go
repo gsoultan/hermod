@@ -124,6 +124,7 @@ func (e *Engine) recordTraceStepAt(msg hermod.Message, nodeID string, start, at 
 	}
 	if err != nil {
 		step.Error = err.Error()
+		step.Diagnosis = hermod.DiagnosisOf(err)
 	}
 
 	// One goroutine and one five-second timer, per node, per message, with

@@ -284,6 +284,42 @@ describe('Dead letters page', () => {
   })
 })
 
+// A timed-out lookup's error was one 2,600-character sentence; the list
+// showed its first two lines and the drawer the whole of it. A diagnosed
+// failure now reads as its headline in the list, and as what to do when it
+// is opened.
+const slow: DeadLetter = {
+  id: 'dl-4', vhost: 'tenant-a', workflow_id: 'wf-sales', workflow_name: 'Sales sync', message_id: 'so-81244',
+  node_id: 'lookup', error: "db_lookup: the time went on the lookup's own query: ... context deadline exceeded",
+  failed_at: '2026-11-30T12:42:10Z', payload_size: 10, status: 'queued',
+  diagnosis: {
+    kind: 'slow_query', headline: "The lookup's own query was too slow", summary: 'It ran past its 30s limit.',
+    steps: [
+      { kind: 'edit_query', best: true, title: 'Compare the plain column' },
+      { kind: 'create_index', alternative: true, title: 'Add an index that matches the query', findings: [
+        { rule: 'wrapped_column', severity: 'warn', table: 'public.sales_orders', title: 't', expr: 'lower(doc_no)', proposal: 'CREATE INDEX x' },
+      ] },
+    ],
+  },
+}
+
+describe('Dead letters page, diagnosed failures', () => {
+  it('lists the headline and how many fixes, and lays the diagnosis out when opened', async () => {
+    deadLetterApi([slow])
+    renderPage()
+    const user = userEvent.setup()
+    const table = await screen.findByRole('table')
+    expect(await within(table).findByText("The lookup's own query was too slow")).toBeInTheDocument()
+    expect(within(table).getByText('1 fix suggested')).toBeInTheDocument()
+    expect(within(table).queryByText(/the time went on/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /open message so-81244/i }))
+    const panel = await screen.findByRole('dialog', { name: /message so-81244/i })
+    expect(within(panel).getByText('What to do')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: /copy the sql for this index/i })).toBeInTheDocument()
+  })
+})
+
 async function user_open() {
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: /open message ord-88412/i }))

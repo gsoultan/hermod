@@ -12,6 +12,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -389,6 +390,7 @@ func (e *Engine) deadLetterNodeFailure(ctx context.Context, nodeID string, msg h
 	if nodeID != "" {
 		msg.SetMetadata("_hermod_failed_node", nodeID)
 	}
+	keepDiagnosis(msg, cause)
 
 	if err := e.deadLetterSink.Write(ctx, msg); err != nil {
 		e.logger.Error("Dead-letter write failed for a node failure; the message is lost",
@@ -400,6 +402,18 @@ func (e *Engine) deadLetterNodeFailure(ctx context.Context, nodeID string, msg h
 	msg.SetMetadata(MetaDeadLettered, "true")
 	e.parked(msg)
 	return true
+}
+
+// keepDiagnosis puts the diagnosis cause carries on msg, so the dead letters
+// page can lay it out. A failure without one keeps none.
+func keepDiagnosis(msg hermod.Message, cause error) {
+	d := hermod.DiagnosisOf(cause)
+	if d == nil {
+		return
+	}
+	if b, err := json.Marshal(d); err == nil {
+		msg.SetMetadata(hermod.DiagnosisMetadataKey, string(b))
+	}
 }
 
 // writeToDLQ parks messages in the dead-letter sink and reports whether that

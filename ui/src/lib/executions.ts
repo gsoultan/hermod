@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api'
+import type { Diagnosis } from '@/lib/diagnosis'
 
 /**
  * A workflow's run history, read from internal/executions/transport/http.
@@ -44,6 +45,8 @@ export interface ExecutionStep {
   error?: string
   /** Set when the step waited its turn; waiting is not failing. */
   wait?: StepWait
+  /** Why the step failed and what to do, laid out; absent when not diagnosed. */
+  diagnosis?: Diagnosis
   ai?: AIUsage
   /** The message as the step left it. Only on a single run, never in the list. */
   output?: Record<string, unknown>

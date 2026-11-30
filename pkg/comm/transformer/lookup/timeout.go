@@ -75,7 +75,7 @@ func lookupTimeoutError(parent context.Context, timeout time.Duration, err error
 		return fmt.Errorf("db_lookup: no free connection to the database within %s: %w", timeout, err)
 	}
 	if s, ok := errors.AsType[*slowLookup](err); ok {
-		return s.headline(timeout, err)
+		return &hermod.Diagnosed{Err: s.headline(timeout, err), Diagnosis: s.diagnosis(timeout)}
 	}
 	return fmt.Errorf("db_lookup: no answer from the database within %s; "+
 		"raise the step's time limit if the query is legitimately slow: %w", timeout, err)

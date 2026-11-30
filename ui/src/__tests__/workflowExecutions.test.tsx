@@ -104,6 +104,34 @@ describe('Workflow executions', () => {
     expect(screen.getByText('snk')).toBeInTheDocument()
   })
 
+  // A failed lookup's error used to fill the step card as one long sentence.
+  it('lays out a failed step\'s diagnosis, with the raw error behind Technical details', async () => {
+    const failed = {
+      node_id: 'lk', node_type: 'db_lookup', label: 'Find invoice', timestamp: '2026-10-09T10:00:30Z', duration_ms: 30000,
+      ai: { calls: 0, input_tokens: 0, output_tokens: 0 },
+      error: "db_lookup: the time went on the lookup's own query: timeout: context deadline exceeded",
+      diagnosis: {
+        kind: 'slow_query', headline: "The lookup's own query was too slow",
+        facts: [{ label: 'Database', value: 'Database answered in 3ms', state: 'ok' }],
+        steps: [{ kind: 'raise_time_limit', title: 'Raise the time limit only if the query is meant to be this slow' }],
+      },
+    }
+    server.use(
+      http.get(`/api/workflows/${WF}/executions`, () => HttpResponse.json({ executions: [execution({ status: 'failed', error_count: 1 })] })),
+      http.get(`/api/workflows/${WF}/executions/run-new`, () => HttpResponse.json(execution({ status: 'failed', error_count: 1, steps: [failed] }))),
+    )
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(await screen.findByRole('button', { name: /open run run-new/i }))
+    const step = (await screen.findByText('Find invoice')).closest('li') as HTMLElement
+    expect(within(step).getByText("The lookup's own query was too slow")).toBeInTheDocument()
+    expect(within(step).getByText('Database answered in 3ms')).toBeInTheDocument()
+    expect(within(step).queryByText(/context deadline exceeded/)).toBeNull()
+    expect(within(step).getByRole('link', { name: /change its time limit/i })).toHaveAttribute('href', `/workflows/${WF}/edit`)
+    await user.click(within(step).getByRole('button', { name: /technical details/i }))
+    expect(within(step).getByText(/context deadline exceeded/)).toBeInTheDocument()
+  })
+
   it('shows that a step waited its turn, and behind whom, without calling it a failure', async () => {
     const waited = {
       node_id: 'lk', node_type: 'db_lookup', label: "Yesterday's totals", timestamp: '2026-10-09T10:00:43Z', duration_ms: 43000,

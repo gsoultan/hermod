@@ -17,14 +17,28 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/gsoultan/hermod"
 )
 
 // SlowLookupPlanner reads the plan of a lookup query that ran out of time on a
-// database that was answering, and says in a sentence why it is slow and what
-// would fix it. The engine registry is one, for PostgreSQL; with none, or for
-// a database it cannot plan, the error still carries the ping's evidence.
+// database that was answering, and says why it is slow and what would fix
+// it. The engine registry is one, for PostgreSQL; with none, or for a
+// database it cannot plan, the error still carries the ping's evidence.
 type SlowLookupPlanner interface {
-	PlanSlowLookup(ctx context.Context, db *sql.DB, query string) (string, error)
+	PlanSlowLookup(ctx context.Context, db *sql.DB, query string) (SlowLookupPlan, error)
+}
+
+// SlowLookupPlan is what a query's plan says about why it was slow.
+type SlowLookupPlan struct {
+	// Verdict is the plan's answer in sentences, for the error's text.
+	Verdict string
+	// Findings are what to change, each with its own SQL; empty when the
+	// plan is fine.
+	Findings []hermod.PlanFinding
+	// Locked: planning itself waited on a lock, so the query was waiting on
+	// that lock, and Verdict names who holds it.
+	Locked bool
 }
 
 // pingTimeout bounds the check that tells a slow query from a database that
@@ -50,7 +64,13 @@ type slowLookup struct {
 	// plan is the plan's verdict, or why it could not be read; empty when
 	// no plan was read.
 	plan string
-	err  error
+	// read is the plan as read; planErr says why it could not be, when it
+	// could not.
+	read    SlowLookupPlan
+	planErr string
+	// inUse and max are Hermod's pool when the lookup asked.
+	inUse, max int
+	err        error
 }
 
 func (s *slowLookup) Error() string {
@@ -83,6 +103,8 @@ type proof struct {
 	answered bool
 	ping     time.Duration
 	plan     string
+	read     SlowLookupPlan
+	planErr  string
 }
 
 type proofs struct {
@@ -108,7 +130,7 @@ func (p *proofs) get(key proofKey, run func() *proof) *proof {
 	p.mu.Unlock()
 
 	r := run()
-	c.answered, c.ping, c.plan = r.answered, r.ping, r.plan
+	c.answered, c.ping, c.plan, c.read, c.planErr = r.answered, r.ping, r.plan, r.read, r.planErr
 	p.mu.Lock()
 	c.at = time.Now()
 	p.mu.Unlock()
@@ -133,7 +155,8 @@ func (u poolUse) prove(err error) error {
 		return err
 	}
 	c := checked.get(proofKey{u.pool, u.query}, u.check)
-	return &slowLookup{answered: c.answered, ping: c.ping, plan: c.plan, err: err}
+	return &slowLookup{answered: c.answered, ping: c.ping, plan: c.plan, read: c.read, planErr: c.planErr,
+		inUse: u.inUse, max: u.max, err: err}
 }
 
 func (u poolUse) check() *proof {
@@ -152,9 +175,10 @@ func (u poolUse) check() *proof {
 	plan, err := u.planner.PlanSlowLookup(pctx, u.pool, u.query)
 	switch {
 	case err == nil:
-		out.plan = plan
+		out.plan, out.read = plan.Verdict, plan
 	case !errors.Is(err, ErrUnplannable):
-		out.plan = "it could not be read (" + err.Error() + ")"
+		out.planErr = err.Error()
+		out.plan = "it could not be read (" + out.planErr + ")"
 	}
 	return out
 }

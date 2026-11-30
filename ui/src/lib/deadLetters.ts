@@ -2,6 +2,8 @@
 // its retries ran out, as Hermod keeps them (see /api/dead-letters). A record
 // that fails again while it is waiting is counted on its row, not kept twice.
 
+import type { Diagnosis } from '@/lib/diagnosis'
+
 export type DeadLetterStatus = 'queued' | 'replayed' | 'discarded' | 'delivered' | 'merged'
 
 export interface DeadLetterEvent {
@@ -40,6 +42,8 @@ export interface DeadLetter {
   settled_at?: string
   settled_by?: string
   history?: DeadLetterEvent[]
+  /** Why it failed and what to do, laid out; absent when the failure was not diagnosed. */
+  diagnosis?: Diagnosis
 }
 
 export interface DeadLetterStats {

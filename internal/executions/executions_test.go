@@ -203,3 +203,17 @@ func TestFromTraceShowsWhatAStepWaitedBehind(t *testing.T) {
 		t.Errorf("a step that did not wait has %+v", ex.Steps[0].Wait)
 	}
 }
+
+// A failed step's diagnosis reaches the run, so the Runs tab lays out what
+// happened and what to do instead of showing the error's one long sentence.
+func TestFromTraceCarriesAFailedStepsDiagnosis(t *testing.T) {
+	d := &hermod.Diagnosis{Kind: hermod.DiagnosisSlowQuery, Headline: "The lookup's own query was too slow"}
+	trace := storage.MessageTrace{MessageID: "m", WorkflowID: "wf", Steps: []hermod.TraceStep{
+		{NodeID: "src", Timestamp: time.Unix(100, 0)},
+		{NodeID: "classify", Timestamp: time.Unix(130, 0), Duration: 30 * time.Second, Error: "db_lookup: slow", Diagnosis: d},
+	}}
+	ex := FromTrace(supportFlow(), trace, false)
+	if ex.Steps[1].Diagnosis != d || ex.Steps[0].Diagnosis != nil {
+		t.Errorf("diagnoses = %+v, %+v; want only the failed step's", ex.Steps[0].Diagnosis, ex.Steps[1].Diagnosis)
+	}
+}

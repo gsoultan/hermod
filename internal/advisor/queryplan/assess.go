@@ -93,6 +93,12 @@ type Finding struct {
 	// Rewrite is a condition that means the same as the one the query has
 	// and that an existing index can serve, to put in its place.
 	Rewrite string `json:"rewrite,omitempty"`
+	// Expr is the expression the query compares instead of a plain column,
+	// as PostgreSQL prints it, on a wrapped-column finding.
+	Expr string `json:"expr,omitempty"`
+	// Defeats are the table's indexes the query cannot use as written, as
+	// "name on column".
+	Defeats []string `json:"defeats,omitempty"`
 }
 
 // Assess reads each scan against its table's indexes.
@@ -314,6 +320,7 @@ func wrapped(t Table, p predicate) Finding {
 			defeated = append(defeated, ix.Name+" on "+c)
 		}
 	}
+	f.Expr, f.Defeats = p.expr, defeated
 	f.Detail = fmt.Sprintf("The query compares %s, not the column itself, so it reads every row of %s and computes it for each.", p.expr, t.Key())
 	if len(defeated) > 0 {
 		f.Detail += " The index " + strings.Join(defeated, ", ") + " cannot be used for that."

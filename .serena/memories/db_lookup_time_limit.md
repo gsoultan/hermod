@@ -32,7 +32,8 @@ so tests can shorten it). A bad value fails before any query is sent.
   from the registry in ctx (`internal/engine/registry/slow_lookup_plan.go` ->
   `queryplan.Run` + `Check.Summary`). `queryplan` sets `lock_timeout` 1s, so a plan blocked by
   an ACCESS EXCLUSIVE lock answers 55P03 and the verdict names the holders from `pg_locks`
-  (table, pid, state, transaction age; never query text). `lookupTimeoutError` picks the
+  (table, pid, state, transaction age; never query text). The error also carries a laid-out
+  `hermod.Diagnosis`; see [`diagnosed_errors.md`](diagnosed_errors.md). `lookupTimeoutError` picks the
   headline from `*slowLookup`: "the time went on the lookup's own query" or "did not answer a
   ping either". One check per (pool, query) per minute, shared by concurrent timeouts
   (`proofs`). Never Busy: a slow query would be waited on forever.

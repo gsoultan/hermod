@@ -59,6 +59,7 @@ func replayingDeadLetter(ctx context.Context) bool {
 // A replayed message is a fresh attempt and carries none of them.
 var failureMarks = []string{
 	"_hermod_failed_node", "_hermod_failed_sink", "_hermod_last_error", "_hermod_failed_at", pkgengine.MetaDeadLettered,
+	hermod.DiagnosisMetadataKey,
 }
 
 // deadLetterMessage rebuilds the message a dead letter kept, with payload in

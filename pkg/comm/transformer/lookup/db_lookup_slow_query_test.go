@@ -81,15 +81,17 @@ func slowQueryRegistry(t *testing.T) (*fullFakeRegistry, *slowQueryDriver) {
 // recorded verdict.
 type planningRegistry struct {
 	*fullFakeRegistry
-	verdict string
-	planned atomic.Int32
-	query   atomic.Pointer[string]
+	verdict  string
+	findings []hermod.PlanFinding
+	locked   bool
+	planned  atomic.Int32
+	query    atomic.Pointer[string]
 }
 
-func (p *planningRegistry) PlanSlowLookup(_ context.Context, _ *sql.DB, query string) (string, error) {
+func (p *planningRegistry) PlanSlowLookup(_ context.Context, _ *sql.DB, query string) (SlowLookupPlan, error) {
 	p.planned.Add(1)
 	p.query.Store(&query)
-	return p.verdict, nil
+	return SlowLookupPlan{Verdict: p.verdict, Findings: p.findings, Locked: p.locked}, nil
 }
 
 func TestDBLookupTimeoutProvesTheQueryItselfWasSlow(t *testing.T) {
