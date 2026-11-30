@@ -184,6 +184,7 @@ export function BatchSQLSourceConfig({ config, updateConfig, allSources }: Batch
                 type="source" 
                 sourceType={selectedSource?.type}
                 config={selectedSource?.config || {}} 
+                vhost={selectedSource?.vhost}
                 initialQuery={currentQuery}
                 onQueryChange={setCurrentQuery}
                 availableFields={[{ path: 'last_value', type: 'any' }]}

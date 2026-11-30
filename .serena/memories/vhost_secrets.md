@@ -55,11 +55,19 @@ value, not a value in use.
 
 ## Known gaps
 
-- Test Connection / discovery on a source or sink builds
-  `factory.SourceConfig`/`SinkConfig` with no `VHost`, so `secret:NAME` there
-  reads the global manager only. Wiring it needs an access check in each of ~14
-  handlers: without one, an Editor names another vhost, points the connector at
-  their own server and receives that vhost's secret as the password.
+- The connector endpoints that take a `factory.SourceConfig`/`SinkConfig`
+  (test, discover, sample, query, speed check) checks `AllowConnectorVHost`
+  first, then resolves the config's references in that vhost. That check is
+  what stops an Editor naming another vhost and pointing the connector at
+  their own server to receive its secret as the password. The vhost is the
+  client's claim, so a new endpoint must check it the same way.
+- **The client must send the vhost.** `SQLQueryBuilder` sent `{type, config}`
+  only, so its Run failed with `unresolved reference(s): secret ...` while Test
+  Connection (which posts the whole source, vhost included) passed. It now
+  takes a `vhost` prop; its three callers pass `selectedSource?.vhost`.
+- `Registry.GetDB(ctx, type, vhost, config)` takes the vhost, and `dbPoolKey`
+  hashes it: the same `{{secret.DB_HOST}}` text is a different database in a
+  different vhost, and a pool keyed on the config alone would be shared.
 - A vhost rename moves nothing (sources, sinks, workflows and secrets all key on
   the name); pre-existing.
 - The MongoDB store's tests are integration-tagged and were not run locally.
@@ -68,6 +76,8 @@ Tests: `pkg/comm/message/vhost_scope_test.go`, `pkg/security/secrets/vhost_test.
 `TestSecretFunctionsAnswerForTheMessagesVHost` (evaluator),
 `internal/storage/sql/vhost_secrets_test.go`,
 `internal/engine/registry/vhost_secrets_test.go`,
+`internal/engine/registry/db_vhost_secrets_test.go`,
+`internal/discovery/service/execute_sql_vhost_test.go`, `ui/__tests__/sqlBuilderVHost.test.tsx`,
 `internal/auth/transport/http/vhost_secrets_test.go`,
 `internal/workflow/transport/http/vhost_secret_preview_test.go`,
 `ui/__tests__/vhost_secrets_e2e.spec.ts`.

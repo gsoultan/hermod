@@ -1118,6 +1118,10 @@ func getConfigString(config map[string]any, key string) string {
 // picked. Folding the config in also means editing a stored source's host,
 // database or credentials reopens the pool instead of handing back a connection
 // to the old server for as long as it still pings.
+//
+// The vhost is folded in as well: a {{secret.NAME}} in the config resolves in
+// the source's vhost, so the same config text names a different database in a
+// different vhost.
 func dbPoolKey(src storage.Source) string {
 	h := sha256.New()
 	// Length-prefix every field: without it a separator shifted into a value
@@ -1128,6 +1132,7 @@ func dbPoolKey(src storage.Source) string {
 		h.Write([]byte(s))
 	}
 	write(src.Type)
+	write(src.VHost)
 	for _, k := range slices.Sorted(maps.Keys(src.Config)) {
 		write(k)
 		write(src.Config[k])
@@ -1694,9 +1699,15 @@ func (r *Registry) evictLookupCacheLocked() {
 	}
 }
 
-func (r *Registry) GetDB(ctx context.Context, typeName string, config map[string]string) (*sql.DB, error) {
+// GetDB opens, or reuses, the pool for a connection that is not a stored
+// source: the SQL builder's, a discovery call's. vhost is the vhost the
+// connection belongs to, which its {{secret.NAME}} references are resolved
+// in; with none, only the global secrets answer. The caller has already
+// checked that the user may work in vhost.
+func (r *Registry) GetDB(ctx context.Context, typeName, vhost string, config map[string]string) (*sql.DB, error) {
 	return r.GetOrOpenDB(storage.Source{
 		Type:   typeName,
+		VHost:  vhost,
 		Config: config,
 	})
 }

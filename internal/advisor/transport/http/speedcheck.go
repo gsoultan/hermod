@@ -159,7 +159,7 @@ func (h *SpeedCheckHandler) planOn(ctx context.Context, src storage.Source, sql 
 	if h.plan != nil {
 		return h.plan(ctx, src, sql)
 	}
-	db, err := h.Registry.GetDB(ctx, src.Type, src.Config)
+	db, err := h.Registry.GetDB(ctx, src.Type, src.VHost, src.Config)
 	if err != nil {
 		return queryplan.Check{}, err
 	}

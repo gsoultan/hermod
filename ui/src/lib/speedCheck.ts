@@ -17,7 +17,7 @@ export interface SpeedCheck {
 }
 
 export interface SpeedCheckRequest {
-  config: { type: string; config: unknown }
+  config: { type: string; vhost?: string; config: unknown }
   query: string
 }
 

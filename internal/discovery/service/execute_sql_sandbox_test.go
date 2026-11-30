@@ -32,7 +32,7 @@ type dbCreator struct {
 	db *sql.DB
 }
 
-func (d *dbCreator) GetDB(context.Context, string, map[string]string) (*sql.DB, error) {
+func (d *dbCreator) GetDB(context.Context, string, string, map[string]string) (*sql.DB, error) {
 	return d.db, nil
 }
 

@@ -556,6 +556,7 @@ export function DBLookupConfig({
               type="source"
               sourceType={selectedSource?.type}
               config={selectedSource?.config || {}}
+              vhost={selectedSource?.vhost}
               initialQuery={config.queryTemplate || ''}
               onQueryChange={(val: string) => updateNodeConfig(nodeId, { queryTemplate: val })}
               availableFields={availableFields as any}
