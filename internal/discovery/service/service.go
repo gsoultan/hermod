@@ -32,7 +32,9 @@ type ComponentCreator interface {
 	CreateSource(ctx context.Context, cfg factory.SourceConfig) (hermod.Source, error)
 	CreateSink(ctx context.Context, cfg factory.SinkConfig) (hermod.Sink, error)
 	GetSourceFactoryConfig(ctx context.Context, id string) (factory.SourceConfig, error)
-	GetDB(ctx context.Context, typeName string, config map[string]string) (*sql.DB, error)
+	// GetDB opens the database a connection names, resolving its secret
+	// references in vhost.
+	GetDB(ctx context.Context, typeName, vhost string, config map[string]string) (*sql.DB, error)
 }
 
 type DiscoveryService struct {
@@ -510,7 +512,7 @@ func (s *DiscoveryService) ExecuteSQL(ctx context.Context, cfg factory.SourceCon
 		parameterizedQuery, args := bindSample(driver, query, sampleData)
 
 		if sqlutil.StatementMayWrite(driver, parameterizedQuery) {
-			return s.queryRolledBack(ctx, cfg.Type, cfg.Config, driver, parameterizedQuery, args)
+			return s.queryRolledBack(ctx, cfg.Type, cfg.VHost, cfg.Config, driver, parameterizedQuery, args)
 		}
 
 		if len(args) == 0 {
@@ -530,7 +532,7 @@ func (s *DiscoveryService) ExecuteSQL(ctx context.Context, cfg factory.SourceCon
 		}
 
 		// Fallback to generic SQL execution
-		db, err := s.creator.GetDB(ctx, cfg.Type, cfg.Config)
+		db, err := s.creator.GetDB(ctx, cfg.Type, cfg.VHost, cfg.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -557,8 +559,8 @@ func (s *DiscoveryService) ExecuteSQL(ctx context.Context, cfg factory.SourceCon
 //
 // It never takes a source's or sink's own SQL path, which runs on that
 // component's connection and commits.
-func (s *DiscoveryService) queryRolledBack(ctx context.Context, typeName string, config map[string]string, driver, query string, args []any) (out []map[string]any, err error) {
-	db, err := s.creator.GetDB(ctx, typeName, config)
+func (s *DiscoveryService) queryRolledBack(ctx context.Context, typeName, vhost string, config map[string]string, driver, query string, args []any) (out []map[string]any, err error) {
+	db, err := s.creator.GetDB(ctx, typeName, vhost, config)
 	if err != nil {
 		return nil, err
 	}
@@ -604,7 +606,7 @@ func (s *DiscoveryService) ExecuteSinkSQL(ctx context.Context, cfg factory.SinkC
 		parameterizedQuery, args := bindSample(cfg.Type, query, sampleData)
 
 		if sqlutil.StatementMayWrite(cfg.Type, parameterizedQuery) {
-			return s.queryRolledBack(ctx, cfg.Type, cfg.Config, cfg.Type, parameterizedQuery, args)
+			return s.queryRolledBack(ctx, cfg.Type, cfg.VHost, cfg.Config, cfg.Type, parameterizedQuery, args)
 		}
 
 		if len(args) == 0 {
@@ -623,7 +625,7 @@ func (s *DiscoveryService) ExecuteSinkSQL(ctx context.Context, cfg factory.SinkC
 			}
 		}
 
-		db, err := s.creator.GetDB(ctx, cfg.Type, cfg.Config)
+		db, err := s.creator.GetDB(ctx, cfg.Type, cfg.VHost, cfg.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -643,7 +645,7 @@ func (s *DiscoveryService) ExecuteSinkSQL(ctx context.Context, cfg factory.SinkC
 }
 
 func (s *DiscoveryService) ExecSinkStatement(ctx context.Context, cfg factory.SinkConfig, stmt string) error {
-	db, err := s.creator.GetDB(ctx, cfg.Type, cfg.Config)
+	db, err := s.creator.GetDB(ctx, cfg.Type, cfg.VHost, cfg.Config)
 	if err != nil {
 		return err
 	}

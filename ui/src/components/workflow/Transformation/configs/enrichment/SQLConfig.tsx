@@ -159,6 +159,7 @@ export function SQLConfig({ config, updateNodeConfig, nodeId, sources, available
                 });
               }}
               config={selectedSource?.config || {}}
+              vhost={selectedSource?.vhost}
               sourceType={selectedSource?.type}
               availableFields={availableFields}
               sampleMessage={incomingPayload}

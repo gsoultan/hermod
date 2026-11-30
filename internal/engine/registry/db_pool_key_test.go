@@ -49,7 +49,7 @@ func TestGetDBDoesNotShareAPoolBetweenDifferentConfigs(t *testing.T) {
 	reg := NewRegistry(&mockStorage{})
 	ctx := context.Background()
 
-	alphaDB, err := reg.GetDB(ctx, "sqlite", map[string]string{"path": alphaPath})
+	alphaDB, err := reg.GetDB(ctx, "sqlite", "", map[string]string{"path": alphaPath})
 	if err != nil {
 		t.Fatalf("GetDB(alpha): %v", err)
 	}
@@ -57,7 +57,7 @@ func TestGetDBDoesNotShareAPoolBetweenDifferentConfigs(t *testing.T) {
 		t.Fatalf("alpha connection cannot see its own table: %v", err)
 	}
 
-	betaDB, err := reg.GetDB(ctx, "sqlite", map[string]string{"path": betaPath})
+	betaDB, err := reg.GetDB(ctx, "sqlite", "", map[string]string{"path": betaPath})
 	if err != nil {
 		t.Fatalf("GetDB(beta): %v", err)
 	}

@@ -7,6 +7,19 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — the SQL builder could not open a connection whose details are its vhost's secrets
+
+Running a query in the SQL builder of an Execute SQL, DB Lookup or Batch SQL step failed with
+`unresolved reference(s): secret "NAME"` when the connection's host, port, user, password or
+database is a `{{secret.NAME}}` saved in its vhost, while Test Connection on the same connection
+passed. The builder sent the connection without its vhost, and the server's own paths for a
+statement that may write and a query bound to the message's values dropped the vhost as well, so
+the references were looked up as global secrets only. The builder now sends the connection's vhost
+with the query, the schema calls and the speed check, and the server resolves the secrets in that
+vhost on every path; the caller's access to the vhost is checked first, as it already was. Pools
+opened this way are kept apart per vhost, since the same config text names a different database
+in a different vhost.
+
 ### Changed — an API that says "slow down" makes a step slower, never failed
 
 An API Lookup, an AI step and an AI Retrieve step treated a 429 Too Many Requests or a 503 Service

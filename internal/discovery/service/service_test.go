@@ -52,7 +52,7 @@ func (f *fakeCreator) GetSourceFactoryConfig(context.Context, string) (factory.S
 	return factory.SourceConfig{}, errors.New("not used in these tests")
 }
 
-func (f *fakeCreator) GetDB(context.Context, string, map[string]string) (*sql.DB, error) {
+func (f *fakeCreator) GetDB(context.Context, string, string, map[string]string) (*sql.DB, error) {
 	return nil, errors.New("not used in these tests")
 }
 
