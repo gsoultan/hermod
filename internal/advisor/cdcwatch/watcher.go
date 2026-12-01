@@ -375,7 +375,7 @@ func (w *Watcher) alertChanges(ctx context.Context, e Entry) {
 			continue
 		}
 		w.alerted[id] = h.Status
-		level := "WARNING"
+		level := "WARN"
 		if h.Status == StatusErr {
 			level = "ERROR"
 		}
