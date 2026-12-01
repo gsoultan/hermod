@@ -159,3 +159,18 @@ func TestMySQLFindsAnotherBinlogReader(t *testing.T) {
 		t.Errorf("binlog size not read: %+v", ret)
 	}
 }
+
+// The watcher's own connection (single, pooler-safe) against a real server.
+func TestWatcherScansARealDatabase(t *testing.T) {
+	dsn := os.Getenv("CDCWATCH_PG_DSN")
+	if dsn == "" {
+		t.Skip("CDCWATCH_PG_DSN is not set")
+	}
+	r, err := checkDatabase(t.Context(), "pgx", dsn, Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Engine != EnginePostgres || len(r.Notes) == 0 {
+		t.Fatalf("report %+v", r)
+	}
+}
