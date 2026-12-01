@@ -48,6 +48,20 @@ type ChangesMissing struct {
 	OldestKeptAt time.Time `json:"oldest_kept_at,omitzero"`
 	// Cause says what removed them.
 	Cause string `json:"cause"`
+	// Accept is what the source's gap_accepted_lsn setting must hold to
+	// continue past this gap, when that is not OldestKept: a lost
+	// PostgreSQL slot is accepted by its last confirmed position, since the
+	// WAL head it reports as OldestKept moves on.
+	Accept string `json:"accept,omitempty"`
+}
+
+// Key identifies this gap: the same gap reported again has the same key, and
+// it is what accepting the gap records.
+func (e *ChangesMissing) Key() string {
+	if e.Accept != "" {
+		return e.Accept
+	}
+	return e.OldestKept
 }
 
 func (e *ChangesMissing) Error() string {

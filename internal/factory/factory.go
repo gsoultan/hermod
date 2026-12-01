@@ -191,6 +191,7 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 			cfg.Config["query"],
 			pollInterval,
 		)
+		pgSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		// Off unless asked for. Turning it on by default would make every
 		// existing workflow re-read its source tables the first time a slot was
 		// recreated, which is the opposite of what an upgrade should do.

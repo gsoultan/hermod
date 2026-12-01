@@ -134,6 +134,10 @@ type PostgresSource struct {
 	pool         *pgxpool.Pool // Shared connection pool for metadata
 	replConn     *pgx.Conn     // Replication connection for streaming
 
+	// acceptedGap is the last confirmed LSN of a lost slot whose changes a
+	// person accepted losing; see SetAcceptedGap.
+	acceptedGap string
+
 	// initialLoad asks for the rows already in the watched tables to be carried
 	// across before streaming begins. Off by default: turning it on for an
 	// existing workflow would re-read every source table on the next restart.
@@ -541,6 +545,14 @@ func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) error {
 	err := p.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = $1)", p.slotName).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if replication slot exists: %w", err)
+	}
+
+	if exists {
+		dropped, err := p.checkSlotLost(ctx)
+		if err != nil {
+			return err
+		}
+		exists = !dropped
 	}
 
 	if exists {
@@ -2083,6 +2095,9 @@ func (p *PostgresSource) ensurePublicationAndSlot(ctx context.Context) error {
 			if err = p.ensureReplicationSlot(ctx); err == nil {
 				return nil
 			}
+		}
+		if errors.Is(err, hermod.ErrChangesMissing) {
+			return err // a lost slot stays lost; retrying only delays saying so
 		}
 
 		if attempt < 3 {

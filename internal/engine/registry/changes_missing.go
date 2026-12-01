@@ -46,7 +46,7 @@ func changesMissingKey(workflowID string) string { return "changes_missing:" + w
 // read it, and alerts, once per gap: the engine resends it on every tick.
 func (r *Registry) recordChangesMissing(ctx context.Context, id string, gate *statusWriteGate, update telemetry.StatusUpdate) {
 	gap := update.ChangesMissing
-	if gap == nil || !gate.changed("changes_missing", gap.Table+"\x00"+gap.OldestKept) {
+	if gap == nil || !gate.changed("changes_missing", gap.Table+"\x00"+gap.Key()) {
 		return
 	}
 	if gap.SourceID == "" {
@@ -142,7 +142,7 @@ func (r *Registry) AcceptChangesMissing(ctx context.Context, workflowID string) 
 	if cfg == nil {
 		cfg = map[string]string{}
 	}
-	cfg[gapAcceptedKey] = gap.OldestKept
+	cfg[gapAcceptedKey] = gap.Key()
 	src.Config = cfg
 	if err := r.store().UpdateSource(ctx, src); err != nil {
 		return nil, err

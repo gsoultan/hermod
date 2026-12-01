@@ -40,3 +40,17 @@ func TestChangesMissingIsRecognisedThroughWrapping(t *testing.T) {
 		}
 	}
 }
+
+// A lost PostgreSQL slot has no oldest kept position of its own; what is
+// reported is the WAL head, which moves on every retry. Keying alerts and
+// acceptance on it alerted on every retry and could never be accepted.
+func TestAGapIsKeyedOnItsAcceptValue(t *testing.T) {
+	sqlServer := &ChangesMissing{OldestKept: "0000003B"}
+	if got := sqlServer.Key(); got != "0000003B" {
+		t.Errorf("Key() = %q, want the oldest kept position", got)
+	}
+	lostSlot := &ChangesMissing{OldestKept: "0/3A0001", Accept: "0/1F0000"}
+	if got := lostSlot.Key(); got != "0/1F0000" {
+		t.Errorf("Key() = %q, want the Accept value", got)
+	}
+}

@@ -32,7 +32,7 @@ func (r *Runner) reportGap(err error) bool {
 		return false
 	}
 	e := r.engine
-	if prev := e.changesMissing.Swap(gap); prev == nil || prev.OldestKept != gap.OldestKept {
+	if prev := e.changesMissing.Swap(gap); prev == nil || prev.Key() != gap.Key() {
 		e.logger.Error("Changes are missing from the source's log", "workflow_id", e.workflowID, "error", err)
 	}
 	e.setSourceStatus("error")
