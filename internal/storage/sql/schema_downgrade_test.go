@@ -260,7 +260,13 @@ import (
 // version alone too: it is nullable, an older binary neither selects nor
 // writes it, and its rows read as steps without one, which the Runs tab
 // already shows as the error text.
-const knownSchemaFingerprint = "21f142542c2d2c31210851b40c6f11eac5577589d401aafbfad7dc22a3314d15"
+//
+// workflow_errors, the problems Activity › Errors lists, left it alone as
+// well: it is a new table an older binary never reads or writes, and it is a
+// summary of failures whose messages live elsewhere (dead letters, runs).
+// After a rollback the table simply stops growing, and the newer binary
+// carries on counting into it when it returns.
+const knownSchemaFingerprint = "b77e4181eae47d22d877aa0e86867420ae455f82f118e60a24abe8295012c03c"
 
 func TestSchemaVersionIsReconsideredWhenTheSchemaChanges(t *testing.T) {
 	if got := SchemaFingerprint(); got != knownSchemaFingerprint {

@@ -190,6 +190,9 @@ type Registry struct {
 	aiBudgetOnce sync.Once
 	// workerID names this worker in worker-level alerts; see SetWorkerID.
 	workerID string
+	// failures counts every failed message into Activity › Errors; see
+	// workflow_errors.go.
+	failures failuresState
 	// workerShutdownAlerted latches the one-per-process shutdown alert.
 	workerShutdownAlerted atomic.Bool
 	nodeStates            map[string]any
@@ -497,6 +500,7 @@ func NewRegistry(s storage.Storage, ls ...storage.Storage) *Registry {
 
 	// Start background maintenance routines
 	go reg.runIdleMonitor()
+	go reg.runFailureBook()
 	go reg.runRetentionPurge()
 	go reg.startReconciliationLoop(ctx)
 	go reg.optimizer.Start(reg.ctx)

@@ -64,7 +64,7 @@ export function WorkflowDetailPage() {
   const { id } = useParams({ from: '/workflows/$id' }) as any;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const urlSearch = useSearch({ strict: false }) as { tab?: string } | undefined;
+  const urlSearch = useSearch({ strict: false }) as { tab?: string; run?: string } | undefined;
   const [activeTab, setActiveTab] = useState<FlowTab>(() => flowTab(urlSearch?.tab));
   // The tab is in the URL so a link can open a flow on Runs or Tuning, and Back comes back to the same tab.
   const openTab = useCallback((value: string | null) => {
@@ -74,7 +74,8 @@ export function WorkflowDetailPage() {
   }, [id, navigate]);
   const [complianceOpened, setComplianceOpened] = useState(false);
   const [selectedTraceID, setSelectedTraceID] = useState<string | null>(null);
-  const [selectedRunID, setSelectedRunID] = useState<string | null>(null);
+  // ?run= opens one run, as Activity › Errors links to the latest failed one.
+  const [selectedRunID, setSelectedRunID] = useState<string | null>(() => urlSearch?.run || null);
   // Running, replaying and deciding are Editor actions; the server enforces
   // the same rule, this only keeps the buttons off a Viewer's screen.
   const role = useSessionStore((s) => s.user?.role);

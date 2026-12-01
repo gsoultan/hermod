@@ -86,6 +86,7 @@ var routeDirs = []string{
 	"internal/webhooks/transport/http",
 	"internal/workflow/builder/transport/http",
 	"internal/workflow/transport/http",
+	"internal/workflowerrors/transport/http",
 	"internal/worker/transport/http",
 	"internal/ws/transport/http",
 }

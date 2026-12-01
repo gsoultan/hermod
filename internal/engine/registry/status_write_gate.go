@@ -12,6 +12,7 @@ package registry
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -86,6 +87,10 @@ func (r *Registry) applyStatusUpdate(
 	if gate.changed("workflow", update.EngineStatus) {
 		if err := store.UpdateWorkflowStatus(ctx, id, update.EngineStatus); err != nil {
 			gate.forget("workflow")
+		}
+		// Once per change into an error, like the write above.
+		if strings.Contains(strings.ToLower(update.EngineStatus), "error") {
+			r.recordWorkflowStopped(ctx, id, update.EngineStatus)
 		}
 	}
 	if update.SourceID != "" {

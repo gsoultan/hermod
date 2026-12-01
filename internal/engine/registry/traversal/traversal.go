@@ -347,6 +347,10 @@ func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	}
 
 	if err != nil && t.Eng != nil && !stopping {
+		// Reported before the park: the park marks the message and a dry run
+		// keeps nothing, and both are what DeadLettered must describe.
+		parks := t.Eng.KeepsDeadLetters() && !t.Eng.IsDryRun()
+		t.Eng.ReportFailure(pkgengine.Failure{NodeID: currNode.ID, Message: currMsg, Err: err, DeadLettered: parks})
 		switch {
 		case t.Eng.DeadLetterNodeFailure(ctx, currNode.ID, currMsg, err):
 			t.DeadLettered.Store(true)
