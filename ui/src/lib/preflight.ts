@@ -46,5 +46,5 @@ export async function runPreflight(s: SourceLike): Promise<PreflightReport | nul
 /** Why Save is off, or '' when it is not. Polling needs none of the checks. */
 export function saveBlockedReason(s: SourceLike, report: PreflightReport | null): string {
   if (!report?.blocking || !wantsPreflight(s)) return ''
-  return 'A red check below would break change capture. Fix it and test again, or turn change capture off to save this source as polling.'
+  return 'A red check under “Ready for change capture?” would break change capture. Fix it and test again, or turn change capture off to save this source as polling.'
 }
