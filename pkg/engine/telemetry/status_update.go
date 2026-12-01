@@ -10,23 +10,30 @@
 
 package telemetry
 
-import "time"
+import (
+	"time"
+
+	"github.com/gsoultan/hermod"
+)
 
 // StatusUpdate represents the state of an engine at a point in time.
 type StatusUpdate struct {
-	WorkflowID       string            `json:"workflow_id,omitempty"`
-	EngineStatus     string            `json:"engine_status,omitempty"`
-	SourceStatus     string            `json:"source_status,omitempty"`
-	SourceID         string            `json:"source_id,omitempty"`
-	SinkStatuses     map[string]string `json:"sink_statuses,omitempty"`
-	SinkID           string            `json:"sink_id,omitempty"`
-	SinkStatus       string            `json:"sink_status,omitempty"`
-	ProcessedCount   uint64            `json:"processed_count"`
-	DeadLetterCount  uint64            `json:"dead_letter_count,omitempty"`
-	NodeMetrics      map[string]uint64 `json:"node_metrics,omitempty"`
-	NodeErrorMetrics map[string]uint64 `json:"node_error_metrics,omitempty"`
-	NodeSamples      map[string]any    `json:"node_samples,omitempty"`
-	EdgeMetrics      map[string]uint64 `json:"edge_metrics,omitempty"`
+	WorkflowID     string            `json:"workflow_id,omitempty"`
+	EngineStatus   string            `json:"engine_status,omitempty"`
+	SourceStatus   string            `json:"source_status,omitempty"`
+	SourceID       string            `json:"source_id,omitempty"`
+	SinkStatuses   map[string]string `json:"sink_statuses,omitempty"`
+	SinkID         string            `json:"sink_id,omitempty"`
+	SinkStatus     string            `json:"sink_status,omitempty"`
+	ProcessedCount uint64            `json:"processed_count"`
+	// ChangesMissing is set while the source reports that its change log
+	// moved on past the last change read (EngineStatus "error:changes_missing").
+	ChangesMissing   *hermod.ChangesMissing `json:"changes_missing,omitempty"`
+	DeadLetterCount  uint64                 `json:"dead_letter_count,omitempty"`
+	NodeMetrics      map[string]uint64      `json:"node_metrics,omitempty"`
+	NodeErrorMetrics map[string]uint64      `json:"node_error_metrics,omitempty"`
+	NodeSamples      map[string]any         `json:"node_samples,omitempty"`
+	EdgeMetrics      map[string]uint64      `json:"edge_metrics,omitempty"`
 	// EdgeCounts is each canvas edge's cumulative message count, keyed by the
 	// edge's ID. EdgeMetrics is keyed by the pair of nodes an edge joins, so
 	// two edges between the same nodes cannot be told apart there.

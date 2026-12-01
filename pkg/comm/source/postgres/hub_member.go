@@ -70,13 +70,14 @@ func (p *PostgresSource) joinHub(ctx context.Context) error {
 // first workflow to join it.
 func (p *PostgresSource) newHubStream(logs hermod.Logger) hubStream {
 	p.mu.Lock()
-	persistent, initialLoad, afterEmit := p.persistentSlot, p.initialLoad, p.afterEmit
+	persistent, initialLoad, afterEmit, acceptedGap := p.persistentSlot, p.initialLoad, p.afterEmit, p.acceptedGap
 	p.mu.Unlock()
 	stream := NewPostgresSource(p.connString, p.slotName, p.publicationName, p.tableList(), true, "", p.pollInterval)
 	stream.hubOwned = true
 	stream.persistentSlot = persistent
 	stream.initialLoad = initialLoad
 	stream.afterEmit = afterEmit
+	stream.acceptedGap = acceptedGap
 	stream.logger = logs
 	return stream
 }

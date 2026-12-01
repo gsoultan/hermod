@@ -39,6 +39,9 @@ export function normalizeWorkflowStatus(status?: string | null): NormalizedStatu
   if (normalized === 'completed' || normalized === 'complete') {
     return { label: 'Completed', color: 'blue' };
   }
+  if (normalized === 'error:changes_missing') {
+    return { label: 'Changes missing', color: 'red' };
+  }
   if (
     normalized.startsWith('error') ||
     normalized === 'failed' ||

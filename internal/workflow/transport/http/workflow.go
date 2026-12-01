@@ -105,6 +105,8 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/workflows/{id}", h.EditorOnly(h.inVHost(h.DeleteWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/toggle", h.EditorOnly(h.inVHost(h.ToggleWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/drain", h.EditorOnly(h.inVHost(h.DrainWorkflowDLQ)))
+	mux.HandleFunc("GET /api/workflows/{id}/changes-missing", h.inVHost(h.GetChangesMissing))
+	mux.Handle("POST /api/workflows/{id}/changes-missing/resolve", h.EditorOnly(h.inVHost(h.ResolveChangesMissing)))
 	mux.Handle("POST /api/workflows/{id}/rebuild", h.EditorOnly(h.inVHost(h.RebuildWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/test", h.EditorOnly(h.inVHost(h.TestWorkflowByID)))
 	mux.Handle("POST /api/workflows/test", h.EditorOnly(http.HandlerFunc(h.TestWorkflow)))

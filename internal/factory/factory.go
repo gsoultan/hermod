@@ -191,6 +191,7 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 			cfg.Config["query"],
 			pollInterval,
 		)
+		pgSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		// Off unless asked for. Turning it on by default would make every
 		// existing workflow re-read its source tables the first time a slot was
 		// recreated, which is the opposite of what an upgrade should do.
@@ -201,9 +202,13 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		src = pgSrc
 	case "mssql":
 		autoEnable := cfg.Config["auto_enable_cdc"] != "false"
-		src = mssql.NewMSSQLSource(connString, tables, autoEnable, useCDC)
+		msSrc := mssql.NewMSSQLSource(connString, tables, autoEnable, useCDC)
+		// Set when a person chose to continue past missing changes.
+		msSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
+		src = msSrc
 	case "mysql":
 		mySrc := mysql.NewMySQLSource(connString, useCDC)
+		mySrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		mySrc.SetTables(tables...)
 		// Off unless asked for, for the same reason as PostgreSQL above.
 		mySrc.SetInitialLoad(cfg.Config["initial_load"] == "true")

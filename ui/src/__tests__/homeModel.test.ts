@@ -42,6 +42,23 @@ describe('what needs you', () => {
     })
   })
 
+  // It said "A step failed", which sends a person looking for a broken step
+  // when the cause is the source's log and the fix is a choice on the flow.
+  it('says when a flow stopped because changes are missing from its source', () => {
+    const [item] = attentionItems({
+      workflows: [wf({ id: 'a', name: 'Orders to warehouse', status: 'error:changes_missing' })],
+      stats: EMPTY_STATS,
+      deadLettersQueued: 0,
+      waiting: NONE,
+    })
+    expect(item).toMatchObject({
+      tone: 'err',
+      title: 'Orders to warehouse stopped: changes are missing',
+      action: { label: 'Choose what to do', to: '/workflows/a' },
+    })
+    expect(item.detail).toMatch(/log no longer holds/)
+  })
+
   it('counts dead letters, approvals and tripped sinks as things to do', () => {
     const items = attentionItems({
       workflows: [],

@@ -93,6 +93,8 @@ func TestWorkflowActionsAreHeldToTheCallersVHosts(t *testing.T) {
 		{http.MethodDelete, "/api/workflows/wf-sales", ""},
 		{http.MethodPost, "/api/workflows/wf-sales/toggle", ""},
 		{http.MethodPost, "/api/workflows/wf-sales/drain", ""},
+		{http.MethodPost, "/api/workflows/wf-sales/changes-missing/resolve", `{"choice":"continue"}`},
+		{http.MethodGet, "/api/workflows/wf-sales/changes-missing", ""},
 		{http.MethodPost, "/api/workflows/wf-sales/rebuild", `{}`},
 		{http.MethodPost, "/api/workflows/wf-sales/rollback/1", ""},
 		{http.MethodPost, "/api/workflows/wf-sales/test", `{"message":{}}`},

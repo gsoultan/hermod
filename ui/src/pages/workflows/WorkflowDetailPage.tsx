@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
 import { 
   ReactFlowProvider,
   useNodesState,
@@ -498,6 +499,8 @@ export function WorkflowDetailPage() {
         {canPromote && <PromoteStrip here={environment?.name || 'Here'} target={promoteTarget} />}
 
         <ComplianceReportModal workflowId={id} opened={complianceOpened} onClose={() => setComplianceOpened(false)} />
+
+        <ChangesMissingCard workflowId={id} canEdit={canEdit} />
 
         {pendingProposals > 0 && activeTab !== 'tuning' && (
           <Alert

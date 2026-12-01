@@ -81,8 +81,21 @@ export function attentionItems({ workflows, stats, deadLettersQueued, waiting, e
   }
   const listed = new Set(errors.filter((e) => needsFixing(e, now)).map((e) => e.workflow_id));
   for (const wf of workflows) {
+    if (!isStopped(wf)) continue;
+    // Missing changes wait on a choice only the flow page offers, so they keep
+    // their own row even when Errors lists the flow.
+    if (normalizeWorkflowStatus(wf.status).label === 'Changes missing') {
+      items.push({
+        key: `wf-${wf.id}`,
+        tone: 'err',
+        title: `${wf.name} stopped: changes are missing`,
+        detail: "Its source's change log no longer holds the changes it was due to read. Re-read the table or continue with the gap.",
+        action: { label: 'Choose what to do', to: `/workflows/${wf.id}` },
+      });
+      continue;
+    }
     // A flow that stopped before Errors recorded it still gets its own row.
-    if (!isStopped(wf) || listed.has(wf.id)) continue;
+    if (listed.has(wf.id)) continue;
     items.push({
       key: `wf-${wf.id}`,
       tone: 'err',

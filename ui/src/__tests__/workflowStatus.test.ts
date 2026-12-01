@@ -17,6 +17,7 @@ describe('normalizeWorkflowStatus', () => {
     { name: 'completed', input: 'completed', label: 'Completed', color: 'blue' },
     { name: 'failed', input: 'failed', label: 'Error', color: 'red' },
     { name: 'error prefix', input: 'error: boom', label: 'Error', color: 'red' },
+    { name: 'changes missing from the source', input: 'error:changes_missing', label: 'Changes missing', color: 'red' },
     { name: 'circuit breaker open', input: 'circuit_breaker_open', label: 'Error', color: 'red' },
     { name: 'undefined', input: undefined, label: 'Unknown', color: 'gray' },
     { name: 'null', input: null, label: 'Unknown', color: 'gray' },

@@ -514,7 +514,7 @@ func (r *Runner) checkHealth(interval time.Duration) {
 		if engStatus != "running" && strings.HasPrefix(engStatus, "reconnecting") {
 			r.engine.logger.Info("System reconnected successfully", "workflow_id", r.engine.workflowID, "action", "reconnect")
 		}
-		if r.engine.statusTracker.SetEngineStatusUnless("running", "stalled") {
+		if r.engine.statusTracker.SetEngineStatusUnless("running", "stalled", StatusChangesMissing) {
 			r.engine.notifyStatusChange()
 		}
 	}
@@ -657,6 +657,15 @@ func (r *Runner) runSourceToBuffer(ctx context.Context) {
 					return
 				}
 				if errors.Is(err, context.DeadlineExceeded) {
+					continue
+				}
+				if r.reportGap(err) {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(r.reconnectWait(reconnectAttempts, interval)):
+						reconnectAttempts++
+					}
 					continue
 				}
 				r.engine.logger.Error("Source read error", "workflow_id", r.engine.workflowID, "error", err)

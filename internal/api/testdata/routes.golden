@@ -132,6 +132,7 @@ GET /api/workflows/pii-stats
 GET /api/workflows/{export_id}/export
 GET /api/workflows/{id}
 GET /api/workflows/{id}/callers
+GET /api/workflows/{id}/changes-missing
 GET /api/workflows/{id}/executions
 GET /api/workflows/{id}/executions/{run_id}
 GET /api/workflows/{id}/health
@@ -300,6 +301,7 @@ POST /api/workflows/batch/toggle
 POST /api/workflows/batch/workspace
 POST /api/workflows/import
 POST /api/workflows/test
+POST /api/workflows/{id}/changes-missing/resolve
 POST /api/workflows/{id}/drain
 POST /api/workflows/{id}/executions/{run_id}/replay
 POST /api/workflows/{id}/insights/explain

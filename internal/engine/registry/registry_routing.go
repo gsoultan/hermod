@@ -132,6 +132,11 @@ func (m *multiSource) Read(ctx context.Context) (hermod.Message, error) {
 						// workflow still reports healthy, because its siblings
 						// are fine. Without this counter that is invisible.
 						telemetry.SubSourceBackoff.WithLabelValues(m.workflowID, ss.sourceID).Inc()
+						// Which source lost changes is what resolving the gap edits.
+						var gap *hermod.ChangesMissing
+						if errors.As(err, &gap) && gap.SourceID == "" {
+							gap.SourceID = ss.sourceID
+						}
 						if ctx.Err() == nil {
 							select {
 							case m.errChan <- err:
