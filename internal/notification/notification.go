@@ -475,9 +475,12 @@ func (ns NotificationSettings) SendEmail(ctx context.Context, title, message str
 		return nil
 	}
 
-	body := fmt.Sprintf("%s\n\nWorkflow: %s (%s)", message, wf.Name, wf.ID)
-	if ns.BaseURL != "" {
-		body += fmt.Sprintf("\nDetails: %s/workflows/%s", ns.BaseURL, wf.ID)
+	body := message
+	if aboutWorkflow(wf) {
+		body += fmt.Sprintf("\n\nWorkflow: %s (%s)", wf.Name, wf.ID)
+		if ns.BaseURL != "" {
+			body += fmt.Sprintf("\nDetails: %s/workflows/%s", ns.BaseURL, wf.ID)
+		}
 	}
 
 	email := gsmail.Email{
@@ -534,9 +537,11 @@ func (ns NotificationSettings) SendTelegram(ctx context.Context, title, message 
 	// entities", so the alert was dropped by exactly the errors most worth
 	// sending. HTML has three metacharacters and they are all escapable, so
 	// * and _ arrive as themselves.
-	text := fmt.Sprintf("<b>%s</b>\n%s\nWorkflow: %s",
-		html.EscapeString(title), html.EscapeString(message), html.EscapeString(wf.Name))
-	if ns.BaseURL != "" {
+	text := fmt.Sprintf("<b>%s</b>\n%s", html.EscapeString(title), html.EscapeString(message))
+	if aboutWorkflow(wf) {
+		text += "\nWorkflow: " + html.EscapeString(wf.Name)
+	}
+	if ns.BaseURL != "" && aboutWorkflow(wf) {
 		text += fmt.Sprintf("\n<a href=\"%s/workflows/%s\">View Details</a>",
 			html.EscapeString(ns.BaseURL), html.EscapeString(wf.ID))
 	}
@@ -612,8 +617,11 @@ func (ns NotificationSettings) SendSlack(ctx context.Context, title, message str
 		return nil
 	}
 
-	text := fmt.Sprintf("*%s*\n%s\nWorkflow: %s", title, message, wf.Name)
-	if ns.BaseURL != "" {
+	text := fmt.Sprintf("*%s*\n%s", title, message)
+	if aboutWorkflow(wf) {
+		text += "\nWorkflow: " + wf.Name
+	}
+	if ns.BaseURL != "" && aboutWorkflow(wf) {
 		text += fmt.Sprintf("\n<%s/workflows/%s|View Details>", ns.BaseURL, wf.ID)
 	}
 
@@ -685,8 +693,11 @@ func (ns NotificationSettings) SendDiscord(ctx context.Context, title, message s
 		return nil
 	}
 
-	content := fmt.Sprintf("**%s**\n%s\nWorkflow: %s", title, message, wf.Name)
-	if ns.BaseURL != "" {
+	content := fmt.Sprintf("**%s**\n%s", title, message)
+	if aboutWorkflow(wf) {
+		content += "\nWorkflow: " + wf.Name
+	}
+	if ns.BaseURL != "" && aboutWorkflow(wf) {
 		content += fmt.Sprintf("\n[View Details](%s/workflows/%s)", ns.BaseURL, wf.ID)
 	}
 
@@ -767,7 +778,7 @@ func (ns NotificationSettings) SendGenericWebhook(ctx context.Context, title, me
 		"timestamp":   time.Now().Format(time.RFC3339),
 	}
 
-	if ns.BaseURL != "" {
+	if ns.BaseURL != "" && aboutWorkflow(wf) {
 		data["details_url"] = fmt.Sprintf("%s/workflows/%s", ns.BaseURL, wf.ID)
 	}
 
@@ -799,3 +810,9 @@ func (p *GenericWebhookProvider) Type() string {
 func (p *GenericWebhookProvider) SetStorage(s storage.Storage) {
 	p.storage = s
 }
+
+// aboutWorkflow reports whether an alert concerns a workflow. Some do not --
+// a source database holding change log nobody reads has none -- and those
+// pass a Workflow with no ID; naming it would print "Workflow: " and link to
+// the list of workflows instead of the problem.
+func aboutWorkflow(wf storage.Workflow) bool { return wf.ID != "" }
