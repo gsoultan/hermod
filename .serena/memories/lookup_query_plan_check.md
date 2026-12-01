@@ -49,3 +49,19 @@ Unit fixtures are real PG16 plans in `internal/advisor/queryplan/testdata/`. Int
   `/api/sources/query`; offers `rewritten` only if a finding has a Rewrite AND the rewritten
   statement plans; returns `rewritten_cost`. UI: `sqlBuilder/SpeedCheckPanel.tsx`, shared
   `components/queryplan/PlanFinding.tsx`.
+
+## Text advice and the automatic check (`internal/advisor/querytext`)
+- `querytext.Lint(query, Options{Planned})` reads the statement's tokens (comments dropped; literals,
+  quoted identifiers and `{{}}` are single tokens). Rules and when they fire: table in
+  `docs/workflows.md` ("Checking a query's speed while writing it"). `Planned: true` drops
+  `leading_wildcard` and `function_on_column`: on PostgreSQL the plan decides those.
+- `RewriteNotIn` turns `x NOT IN (SELECT y FROM t [WHERE c])` into NOT EXISTS only when x is a
+  template/param or qualified (a bare x could bind to the subquery's table), y is a column, and the
+  subquery is one table with at most a WHERE. Verified on PG16: same rows; NOT IN cost 53.5M vs 5.8k
+  once the subquery's rows exceed work_mem (no hashed SubPlan).
+- speed-check: non-PG answers 200 with `planned:false` and text findings only, no DB touched, not
+  audited. PG appends text findings after the plan's.
+- The builder runs the check by itself 1.2s after the statement stops changing (`AUTO_CHECK_DELAY_MS`),
+  silently on failure; `suggestionCount` (non-`ok`, not `unknown_table`) drives "Speed (n)" and the
+  "n ways to make this faster · Show" line. Nothing is shown when the count is 0.
+- Every PG automatic check writes a `SQL_SPEED_CHECK` audit entry, as a clicked one does.

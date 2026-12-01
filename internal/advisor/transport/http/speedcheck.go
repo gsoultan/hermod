@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
+	"github.com/gsoultan/hermod/internal/advisor/querytext"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
@@ -30,7 +31,8 @@ import (
 // statement.
 const speedCheckMaxBody int64 = 1 << 20
 
-// errNotPostgres is the answer for a database the planner cannot read yet.
+// errNotPostgres is why a database is not planned: the planner reads only
+// PostgreSQL so far. Its statements still get the advice their text earns.
 var errNotPostgres = errors.New("only PostgreSQL query plans can be read so far; this database is not PostgreSQL")
 
 // SpeedCheckHandler serves the SQL builder's speed check: the statement being
@@ -58,6 +60,9 @@ func (h *SpeedCheckHandler) RegisterSpeedCheckRoutes(mux *http.ServeMux) {
 type speedCheckView struct {
 	// SQL is the template with each {{.path}} as a bound parameter.
 	SQL string `json:"sql"`
+	// Planned is false for a database whose plans cannot be read: its
+	// findings come from the statement's text alone.
+	Planned bool `json:"planned"`
 	queryplan.Check
 	// Rewritten is the whole query as written, templates included, with each
 	// condition a finding offers a rewrite for replaced by it.
@@ -66,24 +71,31 @@ type speedCheckView struct {
 	RewrittenCost float64 `json:"rewritten_cost,omitempty"`
 }
 
-// rewritten is query with the conditions the plan faulted rewritten, or ""
-// when the plan faults none or the text could not be rewritten.
+// rewritten is query with each condition a finding faults rewritten, or ""
+// when none is or the text could not be rewritten.
 func rewritten(query string, c queryplan.Check) string {
-	if !slices.ContainsFunc(c.Findings, func(f queryplan.Finding) bool { return f.Rewrite != "" }) {
-		return ""
-	}
-	typeOf := func(col string) string {
-		for _, t := range c.Tables {
-			if ty := t.ColumnType(col); ty != "" {
-				return ty
+	out, changed := query, false
+	if slices.ContainsFunc(c.Findings, func(f queryplan.Finding) bool { return f.Rewrite != "" && f.Rule != querytext.RuleNotInSubquery }) {
+		typeOf := func(col string) string {
+			for _, t := range c.Tables {
+				if ty := t.ColumnType(col); ty != "" {
+					return ty
+				}
 			}
+			return ""
 		}
+		out, changed = queryplan.RewriteTruncEquality(out, typeOf)
+	}
+	if slices.ContainsFunc(c.Findings, func(f queryplan.Finding) bool { return f.Rule == querytext.RuleNotInSubquery && f.Rewrite != "" }) {
+		var ok bool
+		if out, ok = querytext.RewriteNotIn(out); ok {
+			changed = true
+		}
+	}
+	if !changed {
 		return ""
 	}
-	if out, ok := queryplan.RewriteTruncEquality(query, typeOf); ok {
-		return out
-	}
-	return ""
+	return out
 }
 
 // Check answers POST /api/sources/query/speed-check. The statement is only
@@ -108,6 +120,10 @@ func (h *SpeedCheckHandler) Check(w http.ResponseWriter, r *http.Request) {
 	}
 	src := storage.Source{ID: req.Config.ID, Type: req.Config.Type, VHost: req.Config.VHost, Config: req.Config.Config}
 	driver, err := h.driver(r.Context(), src)
+	if errors.Is(err, errNotPostgres) {
+		h.writeView(w, textOnly(req.Query))
+		return
+	}
 	if err != nil {
 		h.JsonError(w, err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -120,10 +136,11 @@ func (h *SpeedCheckHandler) Check(w http.ResponseWriter, r *http.Request) {
 		h.JsonError(w, err.Error(), planStatus(err))
 		return
 	}
+	check.Findings = append(check.Findings, querytext.Lint(req.Query, querytext.Options{Planned: true})...)
 	if check.Findings == nil {
 		check.Findings = []queryplan.Finding{}
 	}
-	view := speedCheckView{SQL: stmt.SQL, Check: check}
+	view := speedCheckView{SQL: stmt.SQL, Planned: true, Check: check}
 	if better := rewritten(req.Query, check); better != "" {
 		// Offered only once the database has planned it: a rewrite it
 		// refuses, for a type the range does not fit, is no help.
@@ -135,6 +152,21 @@ func (h *SpeedCheckHandler) Check(w http.ResponseWriter, r *http.Request) {
 	h.RecordAuditLog(r, "INFO", "Checked a query's speed in the SQL builder", "SQL_SPEED_CHECK", "", src.ID, "", map[string]any{
 		"findings": len(check.Findings),
 	})
+	h.writeView(w, view)
+}
+
+// textOnly is the answer for a database that cannot be planned: what the
+// statement's text earns, and the NOT EXISTS form of a NOT IN, which is
+// standard SQL. Nothing reaches the database, so nothing is audited.
+func textOnly(query string) speedCheckView {
+	check := queryplan.Check{Findings: querytext.Lint(query, querytext.Options{})}
+	if check.Findings == nil {
+		check.Findings = []queryplan.Finding{}
+	}
+	return speedCheckView{Check: check, Rewritten: rewritten(query, check)}
+}
+
+func (h *SpeedCheckHandler) writeView(w http.ResponseWriter, view speedCheckView) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(view)
 }
