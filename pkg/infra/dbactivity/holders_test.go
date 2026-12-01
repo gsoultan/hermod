@@ -11,6 +11,7 @@
 package dbactivity
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestHoldersNamesEachQueryWithoutItsText(t *testing.T) {
 		t.Fatalf("Holders = %+v, want %+v", got, want)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("Holders[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}

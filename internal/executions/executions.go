@@ -64,6 +64,17 @@ type Wait struct {
 	// Holders are Hermod's own queries that held the database's connections
 	// when the step was refused, longest first.
 	Holders []Holder `json:"holders,omitempty"`
+	// Self is what the plan of the waiting step's own query says: a DB
+	// Lookup's, whose query can keep it slow once it has a connection. It is
+	// this workflow's own step, so it is shown as recorded.
+	Self *Plan `json:"self,omitempty"`
+}
+
+// Plan is what a query's plan says: why it is slow, and the indexes to add
+// and conditions to rewrite. No findings means nothing to change.
+type Plan struct {
+	Verdict  string               `json:"verdict,omitempty"`
+	Findings []hermod.PlanFinding `json:"findings,omitempty"`
 }
 
 // Holder is one query a step waited behind: its workflow and step, by name
@@ -75,6 +86,15 @@ type Holder struct {
 	Node       string `json:"node,omitempty"`
 	Kind       string `json:"kind"`
 	RunningMs  int64  `json:"running_ms"`
+	// Verdict and Findings are what the query's plan says: why it is slow,
+	// the indexes to add and the conditions to rewrite. Only NameHolders sets
+	// them, and only for a workflow the caller can see, because findings name
+	// its tables.
+	Verdict  string               `json:"verdict,omitempty"`
+	Findings []hermod.PlanFinding `json:"findings,omitempty"`
+
+	// plan is what the trace recorded, held back until NameHolders.
+	plan hermod.Holder
 }
 
 // Execution is one run of a workflow.
@@ -146,17 +166,20 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 
 func waitOf(w *hermod.StepWait) *Wait {
 	out := &Wait{ForMs: w.For.Milliseconds(), Reason: w.Reason}
+	if w.Self != nil {
+		out.Self = &Plan{Verdict: w.Self.Verdict, Findings: slices.Clone(w.Self.Findings)}
+	}
 	for _, h := range w.Holders {
 		out.Holders = append(out.Holders, Holder{
-			WorkflowID: h.WorkflowID, NodeID: h.NodeID, Kind: h.Kind, RunningMs: h.Running.Milliseconds(),
+			WorkflowID: h.WorkflowID, NodeID: h.NodeID, Kind: h.Kind, RunningMs: h.Running.Milliseconds(), plan: h,
 		})
 	}
 	return out
 }
 
 // NameHolders names the workflow and step of every query ex's steps waited
-// behind, through lookup. A holder whose workflow lookup does not find keeps
-// its ids and no names.
+// behind, through lookup, with what each query's plan says. A holder whose
+// workflow lookup does not find keeps its ids, and no names and no plan.
 func NameHolders(ex *Execution, lookup func(workflowID string) (storage.Workflow, bool)) {
 	found := map[string]*storage.Workflow{}
 	find := func(id string) *storage.Workflow {
@@ -179,12 +202,14 @@ func NameHolders(ex *Execution, lookup func(workflowID string) (storage.Workflow
 	}
 }
 
-// name fills in the holder's workflow and step names from wf, when known.
+// name fills in the holder's workflow and step names, and what its plan says,
+// from wf, when known.
 func (h *Holder) name(wf *storage.Workflow) {
 	if wf == nil {
 		return
 	}
 	h.Workflow = wf.Name
+	h.Verdict, h.Findings = h.plan.Verdict, slices.Clone(h.plan.Findings)
 	if i := slices.IndexFunc(wf.Nodes, func(n storage.WorkflowNode) bool { return n.ID == h.NodeID }); i >= 0 {
 		h.Node, _ = wf.Nodes[i].Config["label"].(string)
 	}

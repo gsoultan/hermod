@@ -196,6 +196,13 @@ func (u poolUse) longQueries() []dbactivity.Query {
 	return u.activity.LongestBulk(holdersNamed, holderMinAge)
 }
 
+// selfExplainer reads the lookup's own plan for the run, beside the queries
+// it waited behind: once it gets a connection, its own query can be what
+// keeps it slow. Nil when the database is not tracked.
+func (u poolUse) selfExplainer() func(context.Context) *hermod.Holder {
+	return u.activity.SelfExplainer(dbactivity.Query{Kind: dbactivity.Lookup, Statement: u.query, Pool: u.pool})
+}
+
 // explain adds where the wait was to a lookup that ran out of time; any other
 // error, or a pool with no limit, is returned as it is.
 func (u poolUse) explain(err error) error {
@@ -210,7 +217,7 @@ func (u poolUse) explain(err error) error {
 		// failing the message.
 		return &hermod.Busy{Err: fmt.Errorf("when the lookup asked, all %d of Hermod's connections to this source were busy, "+
 			"so it queued inside Hermod%s; it waits its turn and asks again: %w", u.max, holdersText(qs, now), err),
-			Holders: dbactivity.Holders(qs, now)}
+			Holders: dbactivity.Holders(qs, now), Explain: u.activity.Explainer(qs, now), Self: u.selfExplainer()}
 	}
 	if u.queuedForConnection() {
 		// It waited for a server connection, not for its own query, and a
@@ -219,7 +226,7 @@ func (u poolUse) explain(err error) error {
 		return &hermod.Busy{Err: fmt.Errorf("when the lookup asked, %d of Hermod's %d connections to this source were busy, "+
 			"so the wait was for a server connection in the database or PgBouncer%s; it waits its turn and asks again, "+
 			"while Hermod holds its long queries to %s: %w", u.inUse, u.max, holdersText(qs, now), u.shareText(), err),
-			Holders: dbactivity.Holders(qs, now)}
+			Holders: dbactivity.Holders(qs, now), Explain: u.activity.Explainer(qs, now), Self: u.selfExplainer()}
 	}
 	// Neither Hermod's pool nor its own queries were in the way, so either the
 	// query is slow or the database is not answering. Hermod checks which,

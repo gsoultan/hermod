@@ -26,6 +26,7 @@ package dbactivity
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"sync"
 	"time"
@@ -53,6 +54,12 @@ type Query struct {
 	WorkflowID string
 	NodeID     string
 	Started    time.Time
+	// Statement is the query's SQL with its values as parameters, and Pool
+	// the pool it runs on, so a step that waits behind it can have its plan
+	// read (Explain). Both are kept in memory only: the text never leaves
+	// Hermod, in an error, a run or a log. Empty when the plan cannot be read.
+	Statement string
+	Pool      *sql.DB
 }
 
 // Database is what Hermod is running on one physical database, and the gate
@@ -77,6 +84,11 @@ type Database struct {
 	// freed is closed, and replaced, whenever a bulk slot is released or the
 	// limit changes, waking every waiter to look again.
 	freed chan struct{}
+
+	// plans are what Explain read of each statement's plan, so the many steps
+	// waiting behind one query plan it once; see explain.go.
+	plansMu sync.Mutex
+	plans   map[string]*heldPlan
 }
 
 func newDatabase(key string) *Database {

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Badge, Button, Code, Group, Loader, Paper, ScrollArea, Stack, Text, Title,
+  Alert, Badge, Box, Button, Code, Group, Loader, Paper, ScrollArea, Stack, Text, Title,
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
-import { IconAlertCircle, IconCircleCheck, IconCircleX, IconHourglass, IconPlayerPlay, IconSparkles } from '@tabler/icons-react'
+import { IconAlertCircle, IconCircleCheck, IconCircleX, IconHourglass, IconPencil, IconPlayerPlay, IconSparkles } from '@tabler/icons-react'
 import { useConfirm } from '@/components/common/ConfirmProvider'
-import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard'
+import { CopyAll, DiagnosisCard, Findings } from '@/components/diagnosis/DiagnosisCard'
 import { formatDateTime } from '@/utils/dateUtils'
 import { callDepth } from '@/lib/subflow'
 import {
@@ -186,7 +186,7 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
               {step.error}
             </Alert>
           ))}
-        {step.wait && <WaitNote wait={step.wait} />}
+        {step.wait && <WaitNote wait={step.wait} editorHref={editorHref} />}
         {step.output && (
           <ScrollArea.Autosize mah={240} type="auto">
             <Code block>{JSON.stringify(step.output, null, 2)}</Code>
@@ -198,32 +198,105 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
 }
 
 /**
- * A step that waited its turn for a connection: how long, and which of
- * Hermod's own queries held the database meanwhile. It is not a failure, so
- * it reads as a note, not an error.
+ * A step that waited its turn for a connection: how long, which of Hermod's
+ * own queries held the database meanwhile, and what would shorten the wait --
+ * for each holder, what its plan says, with the indexes to add and the
+ * conditions to rewrite when it finds any. It is not a failure, so it reads as
+ * a note, not an error.
  */
-function WaitNote({ wait }: { wait: StepWait }) {
+function WaitNote({ wait, editorHref }: { wait: StepWait; editorHref?: string }) {
   const holders = wait.holders ?? []
+  const ownFindings = wait.self?.findings ?? []
+  const fixable = ownFindings.length > 0 || holders.some((h) => (h.findings ?? []).length > 0)
   return (
-    <Alert color="yellow" variant="light" p="xs" icon={<IconHourglass size="1rem" />}>
-      <Stack gap={4}>
+    <Alert color="yellow" variant="light" p="xs" role="note" icon={<IconHourglass size="1rem" />} styles={{ body: { minWidth: 0 } }}>
+      <Stack gap={4} miw={0}>
         <Text size="sm">
           Waited {formatDuration(wait.for_ms)} for a free connection, then went on.
         </Text>
+        {ownFindings.length > 0 && (
+          <>
+            <Text size="xs" c="dimmed">This step&apos;s own query can be made faster:</Text>
+            <Findings findings={ownFindings} />
+            <Group gap="xs">
+              <CopyAll findings={ownFindings} />
+              {editorHref && (
+                <Button component="a" href={editorHref} variant="light" size="xs" leftSection={<IconPencil size="0.9rem" />}
+                  aria-label="Edit this step's query: open it in the editor">
+                  Edit this step&apos;s query
+                </Button>
+              )}
+            </Group>
+          </>
+        )}
         {holders.length > 0 && (
           <>
             <Text size="xs" c="dimmed">Hermod&apos;s queries holding the database at the time:</Text>
-            <Stack component="ul" gap={2} m={0} pl="md">
+            <Stack component="ul" gap={6} m={0} pl="md">
               {holders.map((h, i) => (
-                <Text component="li" size="xs" key={`${h.workflow_id ?? ''}-${h.node_id ?? ''}-${i}`}>
-                  {holderName(h)} ({h.kind}, running {formatDuration(h.running_ms)})
-                </Text>
+                <HolderItem key={`${h.workflow_id ?? ''}-${h.node_id ?? ''}-${i}`} holder={h} />
               ))}
             </Stack>
           </>
         )}
+        {(holders.length > 0 || fixable) && <WaitAdvice fixable={fixable} held={holders.length > 0} />}
       </Stack>
     </Alert>
+  )
+}
+
+/** One query the step waited behind, with what its plan says when Hermod could read it. */
+function HolderItem({ holder: h }: { holder: WaitHolder }) {
+  const findings = h.findings ?? []
+  return (
+    <Box component="li" miw={0}>
+      <Stack gap={4} miw={0}>
+        <Text size="xs">{holderName(h)} ({h.kind}, running {formatDuration(h.running_ms)})</Text>
+        {h.verdict && findings.length === 0 && <Text size="xs" c="dimmed">Why it is slow: {h.verdict}</Text>}
+        {findings.length > 0 && (
+          <>
+            <Findings findings={findings} />
+            <Group gap="xs">
+              <CopyAll findings={findings} />
+              {h.workflow && h.workflow_id && (
+                <Button component="a" href={`/workflows/${encodeURIComponent(h.workflow_id)}/edit`} variant="light" size="xs"
+                  leftSection={<IconPencil size="0.9rem" />}
+                  aria-label={`Edit its query: open ${holderName(h)} in the editor`}>
+                  Edit its query
+                </Button>
+              )}
+            </Group>
+          </>
+        )}
+      </Stack>
+    </Box>
+  )
+}
+
+/** What shortens a wait behind long queries, in the order worth trying. */
+function WaitAdvice({ fixable, held }: { fixable: boolean; held: boolean }) {
+  return (
+    <>
+      <Text size="xs" c="dimmed" fw={600} tt="uppercase" mt={4}>What would shorten the wait</Text>
+      <Stack component="ol" gap={2} m={0} pl="md">
+        {fixable && (
+          <Text component="li" size="xs">
+            Add the suggested indexes, or rewrite the conditions shown, so these queries finish sooner and hold their connections for less time.
+          </Text>
+        )}
+        {held && (
+          <>
+            <Text component="li" size="xs">
+              Run the long jobs apart: schedule them outside the times this workflow runs, or split their work into smaller batches.
+            </Text>
+            <Text component="li" size="xs">
+              If the database has connections to spare, raise Max connections on the source so more of these queries can run at once.
+              Hermod keeps a share free for lookups either way.
+            </Text>
+          </>
+        )}
+      </Stack>
+    </>
   )
 }
 

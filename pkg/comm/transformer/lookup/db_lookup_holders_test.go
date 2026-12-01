@@ -88,6 +88,14 @@ func TestDBLookupTimeoutNamesTheWorkflowsHoldingTheDatabase(t *testing.T) {
 	}
 	if h := busy.Holders[0]; h.WorkflowID != "nightly-report" || h.Kind != string(dbactivity.SourcePoll) || h.Running < 2*time.Hour {
 		t.Errorf("Holders[0] = %+v, want nightly-report's source poll, running 2h", h)
+	} // And a way to read their plans, for the run to say why they were slow.
+	if busy.Explain == nil {
+		t.Error("the busy answer cannot explain the queries it waited behind")
+	}
+	// And the lookup's own query, which can be what keeps it slow once it
+	// gets a connection.
+	if busy.Self == nil {
+		t.Error("the busy answer cannot read the lookup's own plan")
 	}
 }
 

@@ -1625,7 +1625,22 @@ func (h *WorkflowHandler) GetMessageTrace(w http.ResponseWriter, r *http.Request
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(trace)
+	_ = json.NewEncoder(w).Encode(withoutHolderPlans(trace))
+}
+
+// withoutHolderPlans is t without what the queries its steps waited behind
+// had in their plans. The raw trace is served to whoever can see this
+// workflow, and those queries can belong to workflows they cannot: findings
+// name their tables. The Runs view serves them, checked, instead.
+func withoutHolderPlans(t storage.MessageTrace) storage.MessageTrace {
+	if !slices.ContainsFunc(t.Steps, func(s hermod.TraceStep) bool { return s.Wait != nil }) {
+		return t
+	}
+	t.Steps = slices.Clone(t.Steps)
+	for i := range t.Steps {
+		t.Steps[i].Wait = t.Steps[i].Wait.WithoutPlans()
+	}
+	return t
 }
 
 func (h *WorkflowHandler) ListMessageTraces(w http.ResponseWriter, r *http.Request) {
@@ -1681,6 +1696,9 @@ func (h *WorkflowHandler) ListMessageTraces(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	for i := range traces {
+		traces[i] = withoutHolderPlans(traces[i])
+	}
 	_ = json.NewEncoder(w).Encode(traces)
 }
 

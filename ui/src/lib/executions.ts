@@ -1,5 +1,5 @@
 import { apiFetch } from '@/api'
-import type { Diagnosis } from '@/lib/diagnosis'
+import type { Diagnosis, DiagnosisFinding } from '@/lib/diagnosis'
 
 /**
  * A workflow's run history, read from internal/executions/transport/http.
@@ -27,6 +27,10 @@ export interface WaitHolder {
   node?: string
   kind: string
   running_ms: number
+  /** What the query's plan says about why it is slow; only for a workflow the caller can see. */
+  verdict?: string
+  /** Indexes to add and conditions to rewrite, from the query's plan. Absent when there is nothing to change. */
+  findings?: DiagnosisFinding[]
 }
 
 /** How long a step waited its turn for a connection, and behind whom. */
@@ -34,6 +38,8 @@ export interface StepWait {
   for_ms: number
   reason?: string
   holders?: WaitHolder[]
+  /** What the waiting step's own query plan says (a DB Lookup's); absent when not read. */
+  self?: { verdict?: string; findings?: DiagnosisFinding[] }
 }
 
 export interface ExecutionStep {

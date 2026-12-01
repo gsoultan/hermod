@@ -64,3 +64,26 @@ default_pool_size 12): learned 12, limit 9, lookups ~1 ms.
   No card invented for a quiet database. Times are "N min ago", never server clock times.
 - `GET /api/workflows/{id}/insights/databases` (vhost access; flowSourceIDs = source nodes' RefID +
   transformations' `sourceId`). UI `pages/workflows/tuning/DatabaseCards.tsx`.
+
+## What a wait says about its holders (Explain)
+- `dbactivity.Query` carries `Statement` (SQL with values as `$n` parameters, never bound) and `Pool`
+  (`*sql.DB`), memory only. Set by execute_sql `beginStatement(ctx, pool, sqlText)`. Source polls
+  (pgx pool, not `*sql.DB`) and lookups (not bulk, never holders) do not set them.
+- Busy answers carry `Explain` (`d.Explainer(qs, now)`): execute_sql slot refusal and both lookup
+  busy paths. `hermod.AddStepWait` runs it once per step, for the answer that first named holders,
+  outside the slot lock; its result replaces the holders when non-empty.
+- `Database.Explain` reads each statement's plan through the `dbactivity.Planner` on ctx
+  (`hermod.RegistryKey`; `Registry.PlanHeld` → `PlanSlowLookup`/`queryplan.Run`, EXPLAIN only, READ
+  ONLY tx — plans writes fine). 3 s per plan; cached per database by statement text 10 min (failed: 1
+  min), single-flight, 64 entries. `Holder.Verdict` is empty when there are findings (they carry their
+  own reasons); "no index to add" verdict otherwise.
+- Visibility: `executions.Holder` holds the plan unexported until `NameHolders` finds the workflow in
+  the caller's vhosts. The raw trace API (`GET /api/workflows/{id}/traces[/…]`) strips it
+  (`withoutHolderPlans`, `StepWait.WithoutPlans`): findings name another workflow's tables.
+- A waiting DB Lookup's own query too: `Busy.Self` (`poolUse.selfExplainer` → `Database.SelfExplainer`,
+  same plan cache) run once per step by `AddStepWait` into `StepWait.Self`; served as
+  `executions.Wait.Self` (`Plan{Verdict, Findings}`, own workflow, not filtered). UI shows it first
+  with "Edit this step's query". Lookups are never holders (no bulk slot), so they are covered this way.
+- UI: `WaitNote` in ExecutionDetail — per holder `HolderItem` (verdict only when no findings;
+  `Findings`/`CopyAll` exported from DiagnosisCard; "Edit its query" to the holder's editor) and
+  `WaitAdvice` (indexes if any, run long jobs apart, Max connections).

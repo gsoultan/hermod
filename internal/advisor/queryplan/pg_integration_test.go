@@ -217,3 +217,25 @@ func TestRunOffersARangeForADateTruncFilter(t *testing.T) {
 		}
 	}
 }
+
+// A step waiting behind a long Execute SQL step now has that statement's plan
+// read, and Execute SQL statements are writes. The plan is read in a READ ONLY
+// transaction without running anything, which PostgreSQL allows for a write:
+// only executing it is refused. The write must not happen.
+func TestRunPlansAWriteWithoutRunningIt(t *testing.T) {
+	db, schema := openPG(t)
+	got, err := Run(t.Context(), db, "UPDATE "+schema+".orders SET doc_no = $1 WHERE TRIM(LOWER(doc_no)) = $2")
+	if err != nil {
+		t.Fatalf("a write could not be planned: %v", err)
+	}
+	if !slices.ContainsFunc(got.Findings, func(f Finding) bool { return f.Rule == RuleWrappedColumn && f.Proposal != "" }) {
+		t.Errorf("findings = %+v, want the wrapped column with a proposed index", got.Findings)
+	}
+	var changed int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+schema+".orders WHERE doc_no IS NULL").Scan(&changed); err != nil {
+		t.Fatal(err)
+	}
+	if changed != 0 {
+		t.Fatalf("planning ran the write: %d rows changed", changed)
+	}
+}
