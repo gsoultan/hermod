@@ -90,7 +90,7 @@ func TestAVanishedSlotIsReportedUntilAccepted(t *testing.T) {
 		t.Fatalf("state %v does not record the slot and the server", state)
 	}
 
-	dropSlot()
+	dropInactiveSlot(t, db, slot)
 	mustExec(t, db, fmt.Sprintf(`INSERT INTO %s VALUES (2)`, table))
 
 	second := open(state)
@@ -122,5 +122,23 @@ func TestAVanishedSlotIsReportedUntilAccepted(t *testing.T) {
 		if msg != nil && msg.Table() == table {
 			return
 		}
+	}
+}
+
+// dropInactiveSlot drops a slot once its walsender has gone. Close returns
+// before the server notices the connection ended, and dropping a slot that is
+// still active fails: the test then read on from a slot that never vanished.
+func dropInactiveSlot(t *testing.T, db *sql.DB, slot string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, err := db.ExecContext(t.Context(), "SELECT pg_drop_replication_slot($1)", slot)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("drop slot %s: %v", slot, err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
