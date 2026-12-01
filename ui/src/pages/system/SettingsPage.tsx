@@ -5,6 +5,7 @@ import { Center, Loader } from '@mantine/core';
 import { useSettingsController } from './settings/useSettingsController';
 import { PlatformTab } from './settings/PlatformTab';
 import { ConnectivityTab } from './settings/ConnectivityTab';
+import { CdcWatchSettingsCard } from './settings/CdcWatchSettingsCard';
 import { SecurityTab } from './settings/SecurityTab';
 import { ObservabilityTab } from './settings/ObservabilityTab';
 import { GovernanceTab } from './settings/GovernanceTab';
@@ -68,7 +69,10 @@ export function SettingsPage() {
           <PlatformTab ctx={ctx} />
         </Tabs.Panel>
         <Tabs.Panel value="connectivity">
-          <ConnectivityTab ctx={ctx} />
+          <Stack gap="xl">
+            <ConnectivityTab ctx={ctx} />
+            <CdcWatchSettingsCard />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="security">
           <SecurityTab ctx={ctx} />

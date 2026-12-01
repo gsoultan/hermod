@@ -1,0 +1,77 @@
+// Copyright (c) 2025 Gembit Soultan Shirazi. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-Hermod-Proprietary
+//
+// Governed by the Hermod Proprietary License; see LICENSE for the terms.
+// Every use, copy, change or distribution needs written permission.
+// May not be sold, resold or sublicensed to any third party.
+// Bundling it into a paid or hosted service for others is prohibited.
+// It is proprietary and confidential to Gembit Soultan Shirazi.
+// There is no warranty of any kind; it is provided "AS IS".
+
+package cdcwatch
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// Timeout bounds one check. Every query reads catalog views and answers in
+// milliseconds; the bound is for a server that does not answer at all.
+const Timeout = 10 * time.Second
+
+// ErrUnsupported is returned for a database this package cannot check.
+var ErrUnsupported = errors.New("checking change capture is supported on PostgreSQL, SQL Server and MySQL/MariaDB")
+
+// EngineFor maps a database/sql driver name to the engine checked, or false.
+func EngineFor(driver string) (Engine, bool) {
+	switch driver {
+	case "pgx", "postgres":
+		return EnginePostgres, true
+	case "sqlserver", "mssql":
+		return EngineSQLServer, true
+	case "mysql":
+		return EngineMySQL, true
+	default:
+		return "", false
+	}
+}
+
+// Run checks the database db reaches. driver is its database/sql driver
+// name. Nothing on the database is changed.
+func Run(ctx context.Context, driver string, db *sql.DB, in Input) (Report, error) {
+	engine, ok := EngineFor(driver)
+	if !ok {
+		return Report{}, ErrUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	in = in.normalized()
+	var (
+		r   Report
+		err error
+	)
+	switch engine {
+	case EnginePostgres:
+		var s pgSnapshot
+		if s, err = readPostgres(ctx, db); err == nil {
+			r = assessPostgres(s, in)
+		}
+	case EngineSQLServer:
+		var s msSnapshot
+		if s, err = readSQLServer(ctx, db); err == nil {
+			r = assessSQLServer(s, in)
+		}
+	case EngineMySQL:
+		var s mySnapshot
+		if s, err = readMySQL(ctx, db); err == nil {
+			r = assessMySQL(s, in)
+		}
+	}
+	if err != nil {
+		return Report{}, err
+	}
+	r.CheckedAt = in.Now.UTC()
+	return r, nil
+}

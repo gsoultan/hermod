@@ -37,6 +37,8 @@ GET /api/approvals/{id}
 GET /api/auth/callback
 GET /api/auth/oidc
 GET /api/backup/export
+GET /api/cdc-watch
+GET /api/cdc-watch/settings
 GET /api/chat/widget.js
 GET /api/config/database
 GET /api/config/observability
@@ -257,6 +259,7 @@ POST /api/sources/query/speed-check
 POST /api/sources/sample
 POST /api/sources/test
 POST /api/sources/upload
+POST /api/sources/{id}/cdc-check
 POST /api/sources/{id}/diagnosis
 POST /api/sources/{id}/snapshot
 POST /api/system/updates/check
@@ -314,6 +317,7 @@ POST /api/workflows/{id}/test
 POST /api/workflows/{id}/toggle
 POST /api/workspaces
 PUT /api/agents/{id}
+PUT /api/cdc-watch/settings
 PUT /api/config/crypto
 PUT /api/config/observability
 PUT /api/config/secrets
