@@ -338,6 +338,10 @@ find a claim that outruns the code, fix the claim.
   when its edge was drawn first; the simulation walks the graph differently and
   could not show it. `Fired` is not delivery, and a mock that skips `Retain()`
   corrupts the message pool for *other* tests.
+- [Changes missing](changes_missing.md) — a CDC log that moved on past the
+  last change read (SQL Server cleanup, purged MySQL binlog, lost PostgreSQL
+  slot) stops the flow with `error:changes_missing` until a person re-reads or
+  accepts the gap; acceptance is recorded as `gap_accepted_lsn` = `Key()`.
 - [hermod-agent](hermod_agent.md) — the separate device data agent: spool,
   framing, serial/TCP/UDP/Modbus/HID readers, detection, mDNS and opt-in
   subnet discovery, commands, self-update, uplink stream. It may link only
