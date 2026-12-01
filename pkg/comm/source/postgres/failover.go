@@ -12,6 +12,7 @@ package postgres
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gsoultan/hermod"
 )
@@ -85,7 +86,7 @@ func vanishedSlotGap(slot, was, now string) *hermod.ChangesMissing {
 		Accept:     vanishedSlotKey(slot, now),
 	}
 	if was != "" && now != "" && was != now {
-		gap.Cause = "the database failed over (" + was + " is now " + now + ") and replication slot " +
+		gap.Cause = "the database failed over (" + describeMove(was, now) + ") and replication slot " +
 			slot + " was not on the new server"
 		gap.Fix = "On PostgreSQL 17 or later, create the slot with failover = true and list it in " +
 			"synchronized_standby_slots, so a standby keeps it through a failover. Re-read the tables " +
@@ -97,6 +98,18 @@ func vanishedSlotGap(slot, was, now string) *hermod.ChangesMissing {
 	gap.Fix = "Drop a persistent slot only together with the flows that read it. Re-read the tables to " +
 		"recover what changed while it was gone."
 	return gap
+}
+
+// describeMove says what changed between two servers. A promoted standby
+// keeps its primary's system identifier, so then only the timeline is worth
+// naming; the twenty-digit identifier twice over is noise.
+func describeMove(was, now string) string {
+	wasSystem, wasTimeline, ok1 := strings.Cut(was, ", ")
+	nowSystem, nowTimeline, ok2 := strings.Cut(now, ", ")
+	if ok1 && ok2 && wasSystem == nowSystem {
+		return wasTimeline + " is now " + nowTimeline
+	}
+	return was + " is now " + now
 }
 
 func orUnknown(server string) string {

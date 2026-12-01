@@ -50,6 +50,13 @@ func TestVanishedSlotGapNamesAFailover(t *testing.T) {
 		!strings.Contains(failover.Fix, "failover = true") {
 		t.Errorf("a new timeline: %+v", failover)
 	}
+	if !strings.Contains(failover.Cause, "(timeline 1 is now timeline 2)") {
+		t.Errorf("a promoted standby keeps the system identifier, so only the timeline is named: %q", failover.Cause)
+	}
+	moved := vanishedSlotGap("s", a, "system 9, timeline 1")
+	if !strings.Contains(moved.Cause, "system 1, timeline 1 is now system 9, timeline 1") {
+		t.Errorf("another system: %q", moved.Cause)
+	}
 	dropped := vanishedSlotGap("s", a, a)
 	if strings.Contains(dropped.Cause, "failed over (") || dropped.Fix == "" {
 		t.Errorf("the same server: %+v", dropped)
