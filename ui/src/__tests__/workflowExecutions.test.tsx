@@ -211,6 +211,36 @@ describe('Workflow executions', () => {
     expect(within(step).getByText(/Run the long jobs apart/)).toBeInTheDocument()
   })
 
+  it("shows what a waiting lookup's own plan says, with a link to edit it", async () => {
+    const waited = {
+      node_id: 'lk', node_type: 'db_lookup', label: 'Customer type', timestamp: '2026-10-09T10:00:16Z', duration_ms: 16000,
+      ai: { calls: 0, input_tokens: 0, output_tokens: 0 },
+      wait: {
+        for_ms: 15310,
+        self: {
+          findings: [{
+            rule: 'seq_scan', severity: 'warn', table: 'public.customer', title: 'Reads the whole table',
+            detail: 'No index on code.', proposal: 'CREATE INDEX CONCURRENTLY ON public.customer (code);',
+          }],
+        },
+        holders: [{ workflow_id: 'wf-dwh', workflow: 'DWH', node_id: 'n7', kind: 'SQL step', running_ms: 35430 }],
+      },
+    }
+    server.use(
+      http.get(`/api/workflows/${WF}/executions`, () => HttpResponse.json({ executions: [execution({ wait_ms: 15310 })] })),
+      http.get(`/api/workflows/${WF}/executions/run-new`, () => HttpResponse.json(execution({ wait_ms: 15310, steps: [waited] }))),
+    )
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(await screen.findByRole('button', { name: /open run run-new/i }))
+    const step = (await screen.findByText('Customer type')).closest('li') as HTMLElement
+
+    expect(within(step).getByText(/This step's own query/)).toBeInTheDocument()
+    expect(within(step).getByText(/CREATE INDEX CONCURRENTLY ON public\.customer \(code\);/)).toBeInTheDocument()
+    expect(within(step).getByRole('link', { name: /Edit this step's query/i })).toHaveAttribute('href', `/workflows/${WF}/edit`)
+    expect(within(step).getByText(/Add the suggested indexes/)).toBeInTheDocument()
+  })
+
   it('hides Replay from a role that cannot run workflows', async () => {
     server.use(
       http.get(`/api/workflows/${WF}/executions`, () => HttpResponse.json({ executions: [execution()] })),

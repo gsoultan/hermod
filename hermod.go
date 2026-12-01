@@ -56,6 +56,10 @@ type Busy struct {
 	// run when the answer is made: AddStepWait runs it once for the step that
 	// waited, on that step's context. Nil when the holders' plans cannot be read.
 	Explain func(context.Context) []Holder
+	// Self, when set, reads the plan of the waiting step's own query, for a
+	// step whose query can be what keeps it slow once it gets its connection
+	// (a DB Lookup). Run like Explain: once, by AddStepWait. Nil otherwise.
+	Self func(context.Context) *Holder
 }
 
 func (b *Busy) Error() string {

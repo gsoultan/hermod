@@ -186,7 +186,7 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
               {step.error}
             </Alert>
           ))}
-        {step.wait && <WaitNote wait={step.wait} />}
+        {step.wait && <WaitNote wait={step.wait} editorHref={editorHref} />}
         {step.output && (
           <ScrollArea.Autosize mah={240} type="auto">
             <Code block>{JSON.stringify(step.output, null, 2)}</Code>
@@ -204,15 +204,31 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
  * conditions to rewrite when it finds any. It is not a failure, so it reads as
  * a note, not an error.
  */
-function WaitNote({ wait }: { wait: StepWait }) {
+function WaitNote({ wait, editorHref }: { wait: StepWait; editorHref?: string }) {
   const holders = wait.holders ?? []
-  const fixable = holders.some((h) => (h.findings ?? []).length > 0)
+  const ownFindings = wait.self?.findings ?? []
+  const fixable = ownFindings.length > 0 || holders.some((h) => (h.findings ?? []).length > 0)
   return (
     <Alert color="yellow" variant="light" p="xs" role="note" icon={<IconHourglass size="1rem" />} styles={{ body: { minWidth: 0 } }}>
       <Stack gap={4} miw={0}>
         <Text size="sm">
           Waited {formatDuration(wait.for_ms)} for a free connection, then went on.
         </Text>
+        {ownFindings.length > 0 && (
+          <>
+            <Text size="xs" c="dimmed">This step&apos;s own query can be made faster:</Text>
+            <Findings findings={ownFindings} />
+            <Group gap="xs">
+              <CopyAll findings={ownFindings} />
+              {editorHref && (
+                <Button component="a" href={editorHref} variant="light" size="xs" leftSection={<IconPencil size="0.9rem" />}
+                  aria-label="Edit this step's query: open it in the editor">
+                  Edit this step&apos;s query
+                </Button>
+              )}
+            </Group>
+          </>
+        )}
         {holders.length > 0 && (
           <>
             <Text size="xs" c="dimmed">Hermod&apos;s queries holding the database at the time:</Text>
@@ -221,9 +237,9 @@ function WaitNote({ wait }: { wait: StepWait }) {
                 <HolderItem key={`${h.workflow_id ?? ''}-${h.node_id ?? ''}-${i}`} holder={h} />
               ))}
             </Stack>
-            <WaitAdvice fixable={fixable} />
           </>
         )}
+        {(holders.length > 0 || fixable) && <WaitAdvice fixable={fixable} held={holders.length > 0} />}
       </Stack>
     </Alert>
   )
@@ -258,23 +274,27 @@ function HolderItem({ holder: h }: { holder: WaitHolder }) {
 }
 
 /** What shortens a wait behind long queries, in the order worth trying. */
-function WaitAdvice({ fixable }: { fixable: boolean }) {
+function WaitAdvice({ fixable, held }: { fixable: boolean; held: boolean }) {
   return (
     <>
       <Text size="xs" c="dimmed" fw={600} tt="uppercase" mt={4}>What would shorten the wait</Text>
       <Stack component="ol" gap={2} m={0} pl="md">
         {fixable && (
           <Text component="li" size="xs">
-            Add the suggested indexes, or rewrite the conditions shown, so these queries finish sooner and give their connections back.
+            Add the suggested indexes, or rewrite the conditions shown, so these queries finish sooner and hold their connections for less time.
           </Text>
         )}
-        <Text component="li" size="xs">
-          Run the long jobs apart: schedule them outside the times this workflow runs, or split their work into smaller batches.
-        </Text>
-        <Text component="li" size="xs">
-          If the database has connections to spare, raise Max connections on the source so more of these queries can run at once.
-          Hermod keeps a share free for lookups either way.
-        </Text>
+        {held && (
+          <>
+            <Text component="li" size="xs">
+              Run the long jobs apart: schedule them outside the times this workflow runs, or split their work into smaller batches.
+            </Text>
+            <Text component="li" size="xs">
+              If the database has connections to spare, raise Max connections on the source so more of these queries can run at once.
+              Hermod keeps a share free for lookups either way.
+            </Text>
+          </>
+        )}
       </Stack>
     </>
   )

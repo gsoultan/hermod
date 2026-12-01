@@ -33,6 +33,9 @@ type StepWait struct {
 	// Holders are Hermod's own long queries on the database when the step
 	// was refused, longest first. Empty when the answer named none.
 	Holders []Holder `json:"holders,omitempty"`
+	// Self is what the plan of the waiting step's own query says, when its
+	// busy answer could read it (Busy.Self); nil otherwise.
+	Self *Holder `json:"self,omitempty"`
 }
 
 // Holder is a query Hermod had running on a database that another step waited
@@ -97,6 +100,8 @@ type stepWaitSlot struct {
 	mu     sync.Mutex
 	wait   StepWait
 	waited bool
+	// selfRead is set once the step's own plan has been asked for.
+	selfRead bool
 }
 
 type stepWaitKey struct{}
@@ -129,14 +134,25 @@ func AddStepWait(ctx context.Context, d time.Duration, err error) {
 	if named {
 		slot.wait.Holders = cloneHolders(b.Holders)
 	}
-	slot.mu.Unlock()
-	if !named || b.Explain == nil {
-		return
+	readSelf := !slot.selfRead && b != nil && b.Self != nil
+	if readSelf {
+		slot.selfRead = true
 	}
-	if explained := b.Explain(ctx); len(explained) > 0 {
-		slot.mu.Lock()
-		slot.wait.Holders = cloneHolders(explained)
-		slot.mu.Unlock()
+	slot.mu.Unlock()
+	if named && b.Explain != nil {
+		if explained := b.Explain(ctx); len(explained) > 0 {
+			slot.mu.Lock()
+			slot.wait.Holders = cloneHolders(explained)
+			slot.mu.Unlock()
+		}
+	}
+	if readSelf {
+		if self := b.Self(ctx); self != nil {
+			c := self.clone()
+			slot.mu.Lock()
+			slot.wait.Self = &c
+			slot.mu.Unlock()
+		}
 	}
 }
 
@@ -154,5 +170,9 @@ func StepWaitFrom(ctx context.Context) *StepWait {
 	}
 	w := slot.wait
 	w.Holders = cloneHolders(w.Holders)
+	if w.Self != nil {
+		c := w.Self.clone()
+		w.Self = &c
+	}
 	return &w
 }

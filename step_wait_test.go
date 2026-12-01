@@ -148,3 +148,29 @@ func TestStepWaitWithoutPlansDropsVerdictsAndFindings(t *testing.T) {
 		t.Error("nil.WithoutPlans() is not nil")
 	}
 }
+
+// A DB Lookup that waited for a connection was told about the queries ahead
+// of it and nothing about its own, though its own query can be what keeps it
+// slow once it gets a connection. A busy answer can carry a way to read the
+// waiting step's own plan; the first answer with one runs it, once.
+func TestStepWaitKeepsWhatTheStepsOwnPlanSays(t *testing.T) {
+	ctx := hermod.WithStepWait(t.Context())
+	calls := 0
+	busy := &hermod.Busy{Self: func(context.Context) *hermod.Holder {
+		calls++
+		return &hermod.Holder{Kind: "lookup", Findings: []hermod.PlanFinding{{Rule: "wrapped_column", Proposal: "CREATE INDEX ..."}}}
+	}}
+	hermod.AddStepWait(ctx, time.Second, busy)
+	hermod.AddStepWait(ctx, time.Second, busy)
+	got := hermod.StepWaitFrom(ctx)
+	if calls != 1 {
+		t.Errorf("Self ran %d times, want once per step", calls)
+	}
+	if got.Self == nil || len(got.Self.Findings) != 1 {
+		t.Fatalf("Self = %+v, want the step's own finding", got.Self)
+	}
+	got.Self.Findings[0].Proposal = "changed"
+	if again := hermod.StepWaitFrom(ctx); again.Self.Findings[0].Proposal == "changed" {
+		t.Error("a caller's change to the step's own finding reached the slot")
+	}
+}

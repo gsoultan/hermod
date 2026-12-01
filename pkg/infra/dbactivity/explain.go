@@ -67,6 +67,27 @@ func (d *Database) Explainer(qs []Query, now time.Time) func(context.Context) []
 	return func(ctx context.Context) []hermod.Holder { return d.Explain(ctx, qs, now) }
 }
 
+// SelfExplainer is what a busy answer carries as hermod.Busy.Self: it reads
+// the plan of q, the waiting step's own query, later, on that step's context.
+// It returns nil when the plan cannot be read. Nil when q has no statement.
+func (d *Database) SelfExplainer(q Query) func(context.Context) *hermod.Holder {
+	if d == nil || q.Statement == "" || q.Pool == nil {
+		return nil
+	}
+	return func(ctx context.Context) *hermod.Holder {
+		p, _ := ctx.Value(hermod.RegistryKey).(Planner)
+		if p == nil {
+			return nil
+		}
+		plan, ok := d.plan(ctx, p, q)
+		if !ok {
+			return nil
+		}
+		return &hermod.Holder{WorkflowID: q.WorkflowID, NodeID: q.NodeID, Kind: string(q.Kind),
+			Verdict: plan.Verdict, Findings: plan.Findings}
+	}
+}
+
 // Explain returns qs as holders (see Holders) with what each one's plan says.
 // A holder without a statement, a plan that cannot be read, or a context with
 // no Planner leaves the holder as Holders names it. Each statement is planned

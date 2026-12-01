@@ -38,6 +38,8 @@ export interface StepWait {
   for_ms: number
   reason?: string
   holders?: WaitHolder[]
+  /** What the waiting step's own query plan says (a DB Lookup's); absent when not read. */
+  self?: { verdict?: string; findings?: DiagnosisFinding[] }
 }
 
 export interface ExecutionStep {

@@ -109,3 +109,26 @@ func TestExplainerExplainsOnTheWaitingStepsContext(t *testing.T) {
 		t.Error("Explainer(nil) is not nil")
 	}
 }
+
+// A waiting lookup's own query is read through the same cache as the holders'.
+func TestExplainOneReadsASingleQuerysPlan(t *testing.T) {
+	p := &fakePlanner{plans: map[string]Plan{"SELECT kind FROM t WHERE lower(code) = $1": {Findings: []hermod.PlanFinding{{Rule: "wrapped_column"}}}}}
+	ctx := context.WithValue(t.Context(), hermod.RegistryKey, p)
+	d := newDatabase("k")
+	q := Query{Kind: Lookup, WorkflowID: "wf", NodeID: "lk", Pool: &sql.DB{}, Statement: "SELECT kind FROM t WHERE lower(code) = $1"}
+	explain := d.SelfExplainer(q)
+	got := explain(ctx)
+	if got == nil || got.Kind != "lookup" || len(got.Findings) != 1 {
+		t.Fatalf("SelfExplainer() = %+v, want the lookup's finding", got)
+	}
+	explain(ctx)
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("planned %d times, want once", n)
+	}
+	if d.SelfExplainer(Query{Kind: Lookup}) != nil {
+		t.Error("a query without a statement has an explainer")
+	}
+	if got := explain(t.Context()); got != nil {
+		t.Errorf("without a planner = %+v, want nil", got)
+	}
+}

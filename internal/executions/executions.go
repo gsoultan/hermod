@@ -64,6 +64,17 @@ type Wait struct {
 	// Holders are Hermod's own queries that held the database's connections
 	// when the step was refused, longest first.
 	Holders []Holder `json:"holders,omitempty"`
+	// Self is what the plan of the waiting step's own query says: a DB
+	// Lookup's, whose query can keep it slow once it has a connection. It is
+	// this workflow's own step, so it is shown as recorded.
+	Self *Plan `json:"self,omitempty"`
+}
+
+// Plan is what a query's plan says: why it is slow, and the indexes to add
+// and conditions to rewrite. No findings means nothing to change.
+type Plan struct {
+	Verdict  string               `json:"verdict,omitempty"`
+	Findings []hermod.PlanFinding `json:"findings,omitempty"`
 }
 
 // Holder is one query a step waited behind: its workflow and step, by name
@@ -155,6 +166,9 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 
 func waitOf(w *hermod.StepWait) *Wait {
 	out := &Wait{ForMs: w.For.Milliseconds(), Reason: w.Reason}
+	if w.Self != nil {
+		out.Self = &Plan{Verdict: w.Self.Verdict, Findings: slices.Clone(w.Self.Findings)}
+	}
 	for _, h := range w.Holders {
 		out.Holders = append(out.Holders, Holder{
 			WorkflowID: h.WorkflowID, NodeID: h.NodeID, Kind: h.Kind, RunningMs: h.Running.Milliseconds(), plan: h,

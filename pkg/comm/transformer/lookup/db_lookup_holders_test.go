@@ -92,6 +92,11 @@ func TestDBLookupTimeoutNamesTheWorkflowsHoldingTheDatabase(t *testing.T) {
 	if busy.Explain == nil {
 		t.Error("the busy answer cannot explain the queries it waited behind")
 	}
+	// And the lookup's own query, which can be what keeps it slow once it
+	// gets a connection.
+	if busy.Self == nil {
+		t.Error("the busy answer cannot read the lookup's own plan")
+	}
 }
 
 // A lookup that timed out while the tuner saw the database with no connection

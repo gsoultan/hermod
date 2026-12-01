@@ -233,6 +233,20 @@ func TestFromTraceCarriesWhatTheHoldersPlansSay(t *testing.T) {
 	}
 }
 
+// A lookup that waited is shown what its own plan says too: it is this
+// workflow's own step, so nothing is held back.
+func TestFromTraceCarriesTheWaitingStepsOwnPlan(t *testing.T) {
+	trace := storage.MessageTrace{MessageID: "m", WorkflowID: "wf", Steps: []hermod.TraceStep{
+		{NodeID: "classify", Timestamp: time.Unix(143, 0), Wait: &hermod.StepWait{For: time.Second,
+			Self: &hermod.Holder{Kind: "lookup", Findings: []hermod.PlanFinding{{Rule: "wrapped_column", Proposal: "CREATE INDEX x"}}}}},
+	}}
+	ex := FromTrace(supportFlow(), trace, false)
+	self := ex.Steps[0].Wait.Self
+	if self == nil || len(self.Findings) != 1 || self.Findings[0].Proposal != "CREATE INDEX x" {
+		t.Errorf("Self = %+v, want the lookup's own finding", self)
+	}
+}
+
 // A failed step's diagnosis reaches the run, so the Runs tab lays out what
 // happened and what to do instead of showing the error's one long sentence.
 func TestFromTraceCarriesAFailedStepsDiagnosis(t *testing.T) {
