@@ -1058,7 +1058,9 @@ func (r *Registry) notifyOnStatusChange(ctx context.Context, id string, update t
 	}
 
 	status := strings.ToLower(update.EngineStatus)
-	isEngineError := strings.Contains(status, "error")
+	// A gap has an alert of its own, saying what is missing (see
+	// recordChangesMissing); the generic one would only repeat its status.
+	isEngineError := strings.Contains(status, "error") && update.ChangesMissing == nil
 	isStalled := strings.Contains(status, "stalled")
 
 	// The breaker and an unreachable sink are reported per sink, not on the

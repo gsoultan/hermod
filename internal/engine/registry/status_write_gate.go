@@ -105,5 +105,6 @@ func (r *Registry) applyStatusUpdate(
 		}
 	}
 
+	r.recordChangesMissing(ctx, id, gate, update)
 	r.notifyOnStatusChange(ctx, id, update, dlqAlerted)
 }

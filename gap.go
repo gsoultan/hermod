@@ -31,6 +31,8 @@ var ErrChangesMissing = errors.New("changes are missing from the source's change
 // person chooses: re-read the tables, or accept the gap (see the source's
 // gap_accepted setting).
 type ChangesMissing struct {
+	// SourceID is the Hermod source that reported it; set by the registry.
+	SourceID string `json:"source_id,omitempty"`
 	// Engine is the source engine: "sqlserver", "postgres", "mysql".
 	Engine string `json:"engine"`
 	// Table is the table whose changes are missing; empty for all of them.
