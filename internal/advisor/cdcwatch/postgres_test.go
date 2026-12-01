@@ -170,7 +170,7 @@ func TestPostgresReportSummary(t *testing.T) {
 		{Name: "b", Type: "logical", Active: true, HeldBytes: 12 * gb},
 	}}
 	r := assessPostgres(s, pgIn(Owners{}))
-	if r.Engine != EnginePostgres || r.Unread != 1 || r.Behind != 1 || r.HeldBytes != 14*gb {
+	if r.Engine != EnginePostgres || r.Unread != 1 || r.Behind != 1 || r.HeldBytes != 12*gb {
 		t.Fatalf("summary %+v", r)
 	}
 	if r.Worst() != StatusWarn {
@@ -182,5 +182,20 @@ func TestPostgresReportSummary(t *testing.T) {
 	// Problems first, so the one that fills the disk is on top.
 	if r.Holders[0].Status == StatusOK {
 		t.Errorf("order: %+v", r.Holders)
+	}
+}
+
+// Every slot keeps WAL from its own restart point onward, so two slots hold
+// the same files: the server keeps what the oldest one needs, not the sum.
+// The summary used to add them up and showed 1.1 GB held when the slots
+// held 826 MB and 312 MB of the same WAL.
+func TestPostgresWALHeldIsTheOldestSlotsNotTheSum(t *testing.T) {
+	s := pgSnapshot{Slots: []pgSlot{
+		{Name: "debezium_orders", Type: "logical", HeldBytes: 826 << 20, InactiveSeconds: 600},
+		{Name: "hermod_slot_old", Type: "logical", HeldBytes: 312 << 20, InactiveSeconds: 600},
+	}}
+	r := assessPostgres(s, Input{}.normalized())
+	if r.HeldBytes != 826<<20 {
+		t.Fatalf("HeldBytes = %d, want %d (the most any one slot holds)", r.HeldBytes, 826<<20)
 	}
 }

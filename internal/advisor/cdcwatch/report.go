@@ -197,11 +197,22 @@ func (r *Report) finish() {
 		case StateBehind:
 			r.Behind++
 		}
-		if h.HeldBytes > 0 {
-			r.HeldBytes += h.HeldBytes
-		}
+		r.HeldBytes = r.addHeld(h.HeldBytes)
 	}
 	if r.Holders == nil {
 		r.Holders = []Holder{}
 	}
+}
+
+// addHeld adds one holder's bytes to the total. PostgreSQL slots share
+// WAL: each keeps everything from its restart point on, so the server
+// holds what the oldest slot needs, not the sum of them.
+func (r *Report) addHeld(n int64) int64 {
+	if n <= 0 {
+		return r.HeldBytes
+	}
+	if r.Engine == EnginePostgres {
+		return max(r.HeldBytes, n)
+	}
+	return r.HeldBytes + n
 }

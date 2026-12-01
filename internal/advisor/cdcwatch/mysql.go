@@ -197,7 +197,7 @@ func binlogRetention(s mySnapshot, in Input) Holder {
 func binlogReader(rd myReader, in Input) Holder {
 	owners := in.Owners.Users[strings.ToLower(rd.User)]
 	host, _, _ := strings.Cut(rd.Host, ":")
-	h := Holder{Kind: KindBinlogReader, Name: fmt.Sprintf("Binlog reader %s", host), Client: rd.User,
+	h := Holder{Kind: KindBinlogReader, Name: "Binlog reader " + host, Client: rd.User,
 		HeldBytes: -1, UnreadSeconds: -1, Owners: owners, Hermod: len(owners) > 0, State: StateOther, Status: StatusOK,
 		Facts: []Fact{{"User", rd.User}, {"Connected for", durationText(time.Duration(rd.Seconds) * time.Second)}, {"Command", rd.Command}}}
 	if h.Hermod {

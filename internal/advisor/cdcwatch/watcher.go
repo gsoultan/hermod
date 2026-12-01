@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -327,7 +328,7 @@ func entryRank(e Entry) int {
 func (w *Watcher) CheckSource(ctx context.Context, src storage.Source) (Entry, error) {
 	st := w.store()
 	if st == nil {
-		return Entry{}, fmt.Errorf("storage is not ready")
+		return Entry{}, errors.New("storage is not ready")
 	}
 	if _, ok := watchable(src); !ok {
 		return Entry{}, ErrUnsupported
@@ -351,7 +352,7 @@ func (w *Watcher) CheckSource(ctx context.Context, src storage.Source) (Entry, e
 	workflows, _, _ := st.ListWorkflows(ctx, storage.CommonFilter{})
 	e := w.checkGroup(ctx, g, located, workflows, LoadSettings(ctx, st).Thresholds())
 	if e.Error != "" {
-		return e, fmt.Errorf("%s", e.Error)
+		return e, errors.New(e.Error)
 	}
 	return e, nil
 }
