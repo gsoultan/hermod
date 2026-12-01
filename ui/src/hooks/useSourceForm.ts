@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { runPreflight, wantsPreflight, type PreflightReport } from '@/lib/preflight';
 import { useForm } from '@tanstack/react-form';
 import { useStore } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,6 +35,8 @@ export function useSourceForm({
   const updateNodeConfig = useWorkflowStore((s: any) => s.updateNodeConfig);
   const selectedNode = useWorkflowStore((s: any) => s.selectedNode);
   const [testResult, setTestResult] = useState<{ status: 'ok' | 'error', message: string } | null>(null);
+  // What the database said about change capture at the last successful Test.
+  const [preflight, setPreflight] = useState<PreflightReport | null>(null);
   const form = useForm({
     defaultValues: {
       name: initialData?.name || '', 
@@ -417,6 +420,11 @@ export function useSourceForm({
     onSuccess: (_, variables) => {
       setTestResult({ status: 'ok', message: 'Connection successful!' });
       fetchSample(variables);
+      setPreflight(null);
+      if (wantsPreflight(variables)) {
+        // A check that cannot run is not a failed Test: the panel just stays away.
+        runPreflight(variables).then(setPreflight, () => setPreflight(null));
+      }
     },
     onError: (e: any) => {
       const hErr = humanizeError(e);
@@ -501,6 +509,7 @@ export function useSourceForm({
     form,
     source,
     testResult,
+    preflight,
     setTestResult,
     discoveredDatabases,
     discoveredTables,

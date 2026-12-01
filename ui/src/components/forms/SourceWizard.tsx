@@ -5,6 +5,8 @@ import { SourceBasics } from '../workflow/Source/SourceBasics';
 import { SourceConfigFields } from '../workflow/Source/SourceConfigFields';
 import { validateName, validateType, validateVHost } from '@/hooks/useEntityBasicsForm';
 import { missingConnectionFields } from '@/lib/connectorRequirements';
+import { saveBlockedReason, type PreflightReport } from '@/lib/preflight';
+import { ChangeCaptureReadiness } from './ChangeCaptureReadiness';
 
 interface SourceWizardProps {
   source: any;
@@ -34,6 +36,8 @@ interface SourceWizardProps {
   onRefreshFields?: () => void;
   isRefreshing?: boolean;
   onRunSimulation?: (input?: any) => void;
+  /** The change capture pre-flight from the last successful Test. */
+  preflight?: PreflightReport | null;
 }
 
 export function SourceWizard({
@@ -63,7 +67,8 @@ export function SourceWizard({
   setShowSetup,
   onRefreshFields,
   isRefreshing,
-  onRunSimulation
+  onRunSimulation,
+  preflight = null
 }: SourceWizardProps) {
   const [active, setActive] = useState(0);
 
@@ -90,6 +95,9 @@ export function SourceWizard({
     return [];
   };
   const missing = missingForStep(active);
+  // A red pre-flight line would break change capture, or another
+  // application, the moment a flow started; polling needs none of it.
+  const blocked = saveBlockedReason(source, preflight);
 
   const nextStep = () => {
     if (missingForStep(active).length > 0) return;
@@ -147,6 +155,7 @@ export function SourceWizard({
                   {testResult.message}
                 </Alert>
               )}
+              {preflight && <ChangeCaptureReadiness report={preflight} />}
               <SourceConfigFields 
                 source={source}
                 updateConfig={updateConfig}
@@ -240,6 +249,7 @@ export function SourceWizard({
                 size="lg" 
                 onClick={() => submitMutation.mutate(source)} 
                 loading={submitMutation.isPending}
+                disabled={Boolean(blocked)}
               >
                 {isEditing ? 'Update Source' : 'Create Source'}
               </Button>
@@ -247,6 +257,12 @@ export function SourceWizard({
           </Card>
         </Stepper.Completed>
       </Stepper>
+
+      {blocked && (
+        <Alert color="red" variant="light" title="Change capture is not ready">
+          {blocked}
+        </Alert>
+      )}
 
       <Group justify="space-between" mt="xl">
         <Button variant="default" onClick={onCancel}>Cancel</Button>
@@ -275,7 +291,7 @@ export function SourceWizard({
                 <Button
                   onClick={() => submitMutation.mutate(source)}
                   loading={submitMutation.isPending}
-                  disabled={missing.length > 0}
+                  disabled={missing.length > 0 || Boolean(blocked)}
                   leftSection={<IconDeviceFloppy size="1rem" />}
                 >
                   Update Source
