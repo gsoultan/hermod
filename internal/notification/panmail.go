@@ -130,9 +130,12 @@ func splitAddresses(s string) []string {
 
 // sendPanmailAlert is an ordinary alert as a panmail mail.
 func (ns NotificationSettings) sendPanmailAlert(ctx context.Context, resolve Resolver, title, message string, wf storage.Workflow) error {
-	body := fmt.Sprintf("%s\n\nWorkflow: %s (%s)", message, wf.Name, wf.ID)
-	if ns.BaseURL != "" {
-		body += fmt.Sprintf("\nDetails: %s/workflows/%s", strings.TrimRight(ns.BaseURL, "/"), wf.ID)
+	body := message
+	if aboutWorkflow(wf) {
+		body += fmt.Sprintf("\n\nWorkflow: %s (%s)", wf.Name, wf.ID)
+		if ns.BaseURL != "" {
+			body += fmt.Sprintf("\nDetails: %s/workflows/%s", strings.TrimRight(ns.BaseURL, "/"), wf.ID)
+		}
 	}
 	return ns.SendPanmail(ctx, resolve, PanmailMail{Subject: "[Hermod] " + title, Text: body})
 }

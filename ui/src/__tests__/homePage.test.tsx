@@ -71,12 +71,32 @@ beforeEach(() => {
     http.get('/api/approvals', () => HttpResponse.json({ data: [{ id: 'a1' }], total: 1 })),
     http.get('/api/dead-letters/stats', () => HttpResponse.json({ queued: 42, last_24h: 42 })),
     http.get('/api/logs', () => HttpResponse.json({ data: [] })),
+    http.get('/api/cdc-watch', () => HttpResponse.json([])),
     http.get('/api/workflow-errors', () => HttpResponse.json({ data: [], open: 0 })),
     http.post('/api/infra/bootstrap-scenario', () => { bootstrapped += 1; return HttpResponse.json({ message: 'ok' }) }),
   )
 })
 
 describe('Home', () => {
+  // A change log nobody reads fills the disk under every flow on that
+  // server, so it is a Home row of its own, one per database.
+  it('names a database holding change log nobody reads, and opens its diagnosis', async () => {
+    server.use(http.get('/api/cdc-watch', () => HttpResponse.json([{
+      key: 'postgres|db:5432|orders', engine: 'postgres', checked_at: '2026-10-29T08:55:00Z',
+      sources: [{ id: 'src-orders', name: 'orders-db', type: 'postgres', vhost: 'prod' }],
+      report: { engine: 'postgres', unread: 1, behind: 0, held_bytes: 38.2 * 1024 ** 3, checked_at: '2026-10-29T08:55:00Z', holders: [{
+        kind: 'logical_slot', name: 'debezium_orders', state: 'unread', status: 'err', alert: true, hermod: false, orphan: false,
+        held_bytes: 38.2 * 1024 ** 3, limit_bytes: 0, unread_seconds: 777600, reason: 'No program has read this slot for 9 days.',
+      }] },
+    }])))
+    renderHome()
+    const needs = await screen.findByRole('list', { name: 'Needs you' })
+    const title = await within(needs).findByText('orders-db is holding 38.2 GB of change log nobody reads')
+    const row = title.closest('li') as HTMLElement
+    expect(within(row).getByText('No program has read this slot for 9 days.')).toBeInTheDocument()
+    expect(within(row).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/sources/src-orders/edit?tab=diagnosis')
+  })
+
   it('greets by name and says how the platform is doing in one line', async () => {
     renderHome()
     expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, gembit' })).toBeInTheDocument()

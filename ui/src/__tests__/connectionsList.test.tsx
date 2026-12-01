@@ -44,6 +44,7 @@ beforeEach(() => {
     http.get('/api/workers', () => HttpResponse.json({ data: [{ id: 'w1', name: 'worker-eu' }], total: 1 })),
     http.get('/api/workspaces', () => HttpResponse.json([{ id: 'ws1', name: 'Sales ops' }])),
     http.get('/api/workflows', () => HttpResponse.json({ data: [{ id: 'wf1', name: 'Orders to warehouse', active: true, nodes: [{ id: 'n1', type: 'source', ref_id: 's1' }] }], total: 1 })),
+    http.get('/api/cdc-watch', () => HttpResponse.json([])),
     http.delete('/api/sources/:id', ({ params }) => { deleted.push(String(params.id)); return HttpResponse.json({}) }),
   )
 })
@@ -64,6 +65,24 @@ describe('the connections list', () => {
     expect(within(rows[0]).getByRole('link', { name: /orders-db/ })).toHaveAttribute('href', '/sources/s1/edit')
     expect(screen.getByRole('searchbox', { name: 'Search sources' })).toBeInTheDocument()
     expect(screen.getAllByLabelText('Filter by workspace').length).toBeGreaterThan(0)
+  })
+
+  // The badge is what sends someone from Connections to the Diagnosis tab
+  // before the database's disk fills.
+  it('badges a source whose database holds change log nobody reads', async () => {
+    server.use(http.get('/api/cdc-watch', () => HttpResponse.json([{
+      key: 'k', engine: 'postgres', checked_at: '2026-12-01T08:12:00Z',
+      sources: [{ id: 's1', name: 'orders-db', type: 'postgres', vhost: 'prod' }],
+      report: { engine: 'postgres', unread: 2, behind: 0, held_bytes: 1, checked_at: '2026-12-01T08:12:00Z', holders: ['a', 'b'].map((name) => ({
+        kind: 'logical_slot', name, state: 'unread', status: 'err', alert: true, hermod: false, orphan: false,
+        held_bytes: 1, limit_bytes: 0, unread_seconds: 0, reason: '',
+      })) },
+    }])))
+    renderList()
+    await screen.findByText('orders-db')
+    const rows = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem')
+    expect(await within(rows[0]).findByText('2 change logs nobody reads')).toBeInTheDocument()
+    expect(within(rows[1]).queryByText(/change log/)).toBeNull()
   })
 
   it('asks before deleting and names the running flows that use it', async () => {
