@@ -121,10 +121,8 @@ type subquery struct {
 // readSubquery reads SELECT [DISTINCT] y FROM t [[AS] a] [WHERE c] between
 // from (the token after SELECT) and shut.
 func readSubquery(s string, toks []token, from, shut int) (subquery, bool) {
-	for j := from; j < shut; j++ {
-		if toks[j].depth == toks[from].depth && (toks[j].isAny(subqueryStops...) || toks[j].isPunct(",")) {
-			return subquery{}, false
-		}
+	if !plainSubquery(toks, from, shut) {
+		return subquery{}, false
 	}
 	i := from
 	if at(toks, i).isAny("DISTINCT", "ALL") {
@@ -134,37 +132,61 @@ func readSubquery(s string, toks []token, from, shut int) (subquery, bool) {
 	if colEnd == i || !at(toks, colEnd).is("FROM") {
 		return subquery{}, false
 	}
-	column := joinText(toks[i:colEnd])
 	tStart := colEnd + 1
-	tEnd, _ := columnRef(toks, tStart)
-	if tEnd == tStart {
+	name, fromEnd, ok := readTable(toks, tStart, shut)
+	if !ok {
 		return subquery{}, false
 	}
-	name := joinText(toks[tStart:tEnd])
-	fromEnd := tEnd
-	if at(toks, fromEnd).is("AS") {
-		fromEnd++
-	}
-	if a := at(toks, fromEnd); a.names() && !a.is("WHERE") && fromEnd < shut {
-		name = a.text
-		fromEnd++
-	}
-	if fromEnd < shut && !toks[fromEnd].is("WHERE") {
+	where, ok := readWhere(s, toks, fromEnd, shut)
+	if !ok {
 		return subquery{}, false
 	}
-	sub := subquery{column: column, from: s[toks[tStart].start:toks[fromEnd-1].end]}
+	sub := subquery{column: joinText(toks[i:colEnd]), from: s[toks[tStart].start:toks[fromEnd-1].end], where: where}
 	if !qualified {
-		sub.column = name + "." + column
-	}
-	if fromEnd < shut {
-		// WHERE with nothing after it yet: a statement still being written.
-		if fromEnd+1 >= shut {
-			return subquery{}, false
-		}
-		sub.where = strings.TrimSpace(s[toks[fromEnd+1].start:toks[shut-1].end])
-		if sub.where == "" {
-			return subquery{}, false
-		}
+		sub.column = name + "." + sub.column
 	}
 	return sub, true
+}
+
+// plainSubquery reports whether the subquery between from and shut reads one
+// table with nothing that changes which rows it returns.
+func plainSubquery(toks []token, from, shut int) bool {
+	for j := from; j < shut; j++ {
+		if toks[j].depth == toks[from].depth && (toks[j].isAny(subqueryStops...) || toks[j].isPunct(",")) {
+			return false
+		}
+	}
+	return true
+}
+
+// readTable reads t [[AS] a] at tStart, and returns the name its columns are
+// qualified with (the alias, or the table) and the index after it.
+func readTable(toks []token, tStart, shut int) (name string, end int, ok bool) {
+	tEnd, _ := columnRef(toks, tStart)
+	if tEnd == tStart {
+		return "", 0, false
+	}
+	name, end = joinText(toks[tStart:tEnd]), tEnd
+	if at(toks, end).is("AS") {
+		end++
+	}
+	if a := at(toks, end); a.names() && !a.is("WHERE") && end < shut {
+		name = a.text
+		end++
+	}
+	return name, end, true
+}
+
+// readWhere reads the subquery's own condition, from WHERE at i to shut; ""
+// when the subquery has none. WHERE with nothing after it yet is a statement
+// still being written, and is refused.
+func readWhere(s string, toks []token, i, shut int) (string, bool) {
+	if i >= shut {
+		return "", true
+	}
+	if !toks[i].is("WHERE") || i+1 >= shut {
+		return "", false
+	}
+	where := strings.TrimSpace(s[toks[i+1].start:toks[shut-1].end])
+	return where, where != ""
 }
