@@ -1,5 +1,5 @@
-import { Button, Checkbox, Code, Group, NumberInput, Paper, PasswordInput, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconBrandDiscord, IconBrandSlack, IconBrandTelegram, IconMail, IconMailForward, IconWebhook } from '@tabler/icons-react';
+import { Button, Checkbox, Code, Group, NumberInput, Paper, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { IconAlertTriangle, IconBrandDiscord, IconBrandSlack, IconBrandTelegram, IconMail, IconMailForward, IconWebhook } from '@tabler/icons-react';
 
 import type { SettingsController } from './useSettingsController';
 import { TelegramChatSetup } from '@/components/workflow/Sink/TelegramChatSetup';
@@ -16,6 +16,32 @@ export function ConnectivityTab({ ctx }: { ctx: SettingsController }) {
   return (
     <>
           <Stack gap="xl">
+            <Paper withBorder p="md" radius="md">
+              <Group gap="xs" mb="xs">
+                <IconAlertTriangle size="1.2rem" color="var(--mantine-color-red-6)" />
+                <Title order={4}>Failure alerts</Title>
+              </Group>
+              <Text size="sm" c="dimmed" mb="md">
+                Sent through every channel set up below, once per problem, and listed in Activity › Errors.
+              </Text>
+              <Stack gap="sm">
+                <Switch
+                  label="Alert when messages keep failing in a running flow"
+                  description="At most once every 15 minutes for each problem."
+                  checked={!notifSettings.failure_alerts_off}
+                  onChange={(e) => setNotifSettings({ ...notifSettings, failure_alerts_off: !e.currentTarget.checked })}
+                />
+                {!notifSettings.failure_alerts_off && (
+                  <Switch
+                    label="Tell me when it recovers"
+                    description="After 15 minutes with no new failure."
+                    checked={!notifSettings.recovery_alerts_off}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, recovery_alerts_off: !e.currentTarget.checked })}
+                  />
+                )}
+              </Stack>
+            </Paper>
+
             <Paper withBorder p="md" radius="md">
               <Group gap="xs" mb="md">
                 <IconMail size="1.2rem" color="blue" />

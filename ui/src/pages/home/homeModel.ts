@@ -3,6 +3,7 @@ import type { Workflow } from '@/types';
 import { normalizeWorkflowStatus } from '@/utils/workflowStatus';
 import type { Tone } from '@/components/rows';
 import type { Waiting } from '@/lib/approvals';
+import { errorsSummary, homeErrorLine, needsFixing, sortErrors, type WorkflowError } from '@/lib/workflowErrors';
 
 /**
  * What Home says, kept as plain functions so the words can be tested
@@ -39,6 +40,9 @@ interface AttentionInput {
   deadLettersQueued: number;
   /** What waits for this person's decision (lib/approvals). */
   waiting: Waiting;
+  /** The open problems of Activity › Errors (lib/workflowErrors). */
+  errors?: WorkflowError[];
+  now?: Date;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -50,17 +54,36 @@ export function isStopped(wf: Pick<Workflow, 'active' | 'status'>): boolean {
   return color === 'red';
 }
 
+/** The problems Home shows under its errors row: what needs fixing first, at most three. */
+export function topProblems(errors: WorkflowError[], now: Date, n = 3): WorkflowError[] {
+  return sortErrors(errors.filter((e) => needsFixing(e, now)), now).slice(0, n);
+}
+
 /**
  * The short list at the top of Home: each entry is one thing a person can
- * do something about, with the one button that does it. Stopped flows come
- * first because a stopped flow is the reason most people open Hermod; what
+ * do something about, with the one button that does it. Failing and stopped
+ * flows come first because they are the reason most people open Hermod; what
  * waits for your decision comes next, because nothing moves until you decide.
  * Each kind of approval gets its own row, worded for what approving it does.
  */
-export function attentionItems({ workflows, stats, deadLettersQueued, waiting }: AttentionInput): AttentionItem[] {
+export function attentionItems({ workflows, stats, deadLettersQueued, waiting, errors = [], now = new Date() }: AttentionInput): AttentionItem[] {
   const items: AttentionItem[] = [];
+  // Every failing or stopped flow Errors knows about, in one row.
+  const line = homeErrorLine(errorsSummary(errors, now));
+  if (line) {
+    items.push({
+      key: 'errors',
+      tone: 'err',
+      title: line.title,
+      detail: line.detail,
+      action: { label: 'See the errors', to: '/activity', search: { tab: 'errors' } },
+    });
+  }
+  const listed = new Set(errors.filter((e) => needsFixing(e, now)).map((e) => e.workflow_id));
   for (const wf of workflows) {
     if (!isStopped(wf)) continue;
+    // Missing changes wait on a choice only the flow page offers, so they keep
+    // their own row even when Errors lists the flow.
     if (normalizeWorkflowStatus(wf.status).label === 'Changes missing') {
       items.push({
         key: `wf-${wf.id}`,
@@ -71,6 +94,8 @@ export function attentionItems({ workflows, stats, deadLettersQueued, waiting }:
       });
       continue;
     }
+    // A flow that stopped before Errors recorded it still gets its own row.
+    if (listed.has(wf.id)) continue;
     items.push({
       key: `wf-${wf.id}`,
       tone: 'err',

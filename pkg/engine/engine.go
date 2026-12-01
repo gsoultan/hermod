@@ -43,7 +43,10 @@ type Engine struct {
 	// Start, like the sink itself.
 	onDeadLetter DeadLetterObserver
 	// onDelivered hears every message a sink took. Set before Start.
-	onDelivered   DeliveredObserver
+	onDelivered DeliveredObserver
+	// onFailure hears every message a step or a sink failed for good. Set
+	// before Start.
+	onFailure     FailureObserver
 	router        RouterFunc
 	validator     schema.Validator
 	traceRecorder hermod.TraceRecorder

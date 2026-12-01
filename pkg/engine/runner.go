@@ -894,6 +894,8 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 			r.engine.logger.Error("Message validation failed", "workflow_id", r.engine.workflowID, "message_id", m.ID(), "error", err)
 			r.engine.UpdateNodeErrorMetric("validator", 1)
 			r.engine.RecordTraceStep(ctx, m, "validator", vstart, nil, err)
+			r.engine.ReportFailure(Failure{NodeID: "validator", Message: m, Err: err,
+				DeadLettered: r.engine.deadLetterSink != nil && !r.engine.config.DryRun})
 			rs.conclude(reply.Failed, err.Error(), m)
 
 			// A message that fails validation fails it every time, so the only

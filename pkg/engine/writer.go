@@ -706,6 +706,10 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 		// router with every step green — which reads as a success. The step
 		// spans every attempt and carries the last error.
 		e.RecordTraceStep(ctx, msg, sinkID, writeStart, nil, lastErr)
+		// Reported before the park, so the message is still alive. Whether
+		// the park works is the dead-letter path's to say; a failed park is
+		// logged there and leaves the message on the source.
+		e.ReportFailure(Failure{SinkID: sinkID, Message: msg, Err: lastErr, DeadLettered: e.deadLetterSink != nil})
 		span.RecordError(lastErr)
 		span.SetStatus(codes.Error, lastErr.Error())
 		if e.deadLetterSink != nil {
@@ -987,6 +991,7 @@ func (e *Engine) writeEventToSink(ctx context.Context, snk hermod.BatchSink, row
 	e.logger.Error("Sink could not write an event's rows; they stay together",
 		"workflow_id", e.workflowID, "sink_id", sinkID, "message_id", rows[0].ID(),
 		"rows", len(rows), "error", lastErr)
+	e.ReportFailure(Failure{SinkID: sinkID, Message: rows[0], Err: lastErr, DeadLettered: e.deadLetterSink != nil, Count: len(rows)})
 	if e.deadLetterSink == nil {
 		return fmt.Errorf("sink write error: %w", lastErr)
 	}

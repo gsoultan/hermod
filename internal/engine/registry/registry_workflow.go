@@ -455,6 +455,9 @@ func (r *Registry) StartWorkflow(id string, wf storage.Workflow) error {
 	engCfg.TraceSampleRate = wf.TraceSampleRate
 	eng.SetConfig(engCfg)
 
+	// Every failed message is counted into Activity › Errors, kept or not.
+	eng.SetFailureObserver(r.failureObserver(wf))
+
 	// A workflow that keeps its dead letters parks them in Hermod's own store,
 	// for the Dead Letters page. One that does not leaves them on the source.
 	if dlq := r.deadLetterQueue(wf); dlq != nil {

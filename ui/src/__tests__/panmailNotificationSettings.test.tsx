@@ -12,6 +12,7 @@ function renderTab(overrides: Record<string, any> = {}) {
     panmail_url: '', panmail_api_key: '', panmail_provider_id: '', panmail_from: '', panmail_to: '',
     panmail_dead_letters: false, panmail_hide_payload: false,
     email_dead_letters: false, telegram_dead_letters: false, dead_letter_hide_payload: false,
+    failure_alerts_off: false, recovery_alerts_off: false,
     ...overrides,
   }
   const ctx: any = {
@@ -73,5 +74,27 @@ describe('Dead-letter alerts by SMTP email and Telegram', () => {
   it('offers that only once one of them is on', () => {
     renderTab()
     expect(screen.queryByRole('checkbox', { name: /leave message contents out of email and telegram/i })).toBeNull()
+  })
+})
+
+// Activity › Errors alerts once per problem when messages keep failing in a
+// running flow, and again when it recovers. Both are on unless switched off;
+// the setting is stored as "off" so a missing value means on.
+describe('Failure alerts', () => {
+  it('are both on by default and can be switched off', () => {
+    const { setNotifSettings, notifSettings } = renderTab()
+    const failing = screen.getByRole('switch', { name: /alert when messages keep failing in a running flow/i })
+    const recovered = screen.getByRole('switch', { name: /tell me when it recovers/i })
+    expect(failing).toBeChecked()
+    expect(recovered).toBeChecked()
+    fireEvent.click(failing)
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, failure_alerts_off: true })
+    fireEvent.click(recovered)
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, recovery_alerts_off: true })
+  })
+
+  it('offers no recovery switch while failure alerts are off', () => {
+    renderTab({ failure_alerts_off: true })
+    expect(screen.queryByRole('switch', { name: /tell me when it recovers/i })).toBeNull()
   })
 })
