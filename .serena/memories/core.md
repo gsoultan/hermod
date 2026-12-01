@@ -234,6 +234,10 @@ find a claim that outruns the code, fix the claim.
 - [SMTP template time helpers](smtp_template_time_helpers.md) — `.Format` and
   `.In "Asia/Jakarta"` on a column, and the two shapes (CDC text vs pgx
   `time.Time`) both of them have to read.
+- [Change capture pre-flight](cdc_preflight.md) — Test Connection also reads
+  the database's CDC readiness (`internal/advisor/preflight`); a red check
+  blocks Save with CDC on, never polling, and nothing is ever changed on the
+  database.
 - [`use_cdc` is opt-out](use_cdc_is_opt_out.md) — a source with no key is a CDC
   source; one definition (`hermod.SourceAllowsDirectQueries`) now gates both
   `db_lookup`'s `sourceId` and a `batch_sql` source's `source_id` delegate.
