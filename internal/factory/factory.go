@@ -207,6 +207,7 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		src = msSrc
 	case "mysql":
 		mySrc := mysql.NewMySQLSource(connString, useCDC)
+		mySrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		mySrc.SetTables(tables...)
 		// Off unless asked for, for the same reason as PostgreSQL above.
 		mySrc.SetInitialLoad(cfg.Config["initial_load"] == "true")

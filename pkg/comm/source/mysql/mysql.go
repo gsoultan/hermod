@@ -65,6 +65,9 @@ type MySQLSource struct {
 	// The row events themselves carry only an offset (Header.LogPos), which is
 	// meaningless without the file it is an offset into.
 	currentFile string
+	// acceptedGap is the position ("file:pos") a person agreed to continue
+	// from after the server purged binlogs the reader had not read yet.
+	acceptedGap string
 
 	// done is closed by Close, and is what lets a row handler blocked on a full
 	// buffer give up instead of holding the reader open forever.
@@ -196,6 +199,21 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		canalCfg.User = cfg.User
 		canalCfg.Password = cfg.Passwd
 		canalCfg.Dump.ExecutionPath = "" // Disable mysqldump for now
+
+		// A resumed reader whose binlog was purged fails with error 1236,
+		// which looks like an outage and is retried forever. Say what it is
+		// instead, until a person chooses to re-read or accept the gap.
+		if m.ackedPos.Name != "" {
+			oldest, err := oldestBinlog(ctx, m.db)
+			if err != nil {
+				return fmt.Errorf("failed to list the binary logs the server keeps: %w", err)
+			}
+			start, missing := binlogResume(m.ackedPos, oldest, m.acceptedGap)
+			if missing {
+				return binlogGap(m.ackedPos, oldest)
+			}
+			m.ackedPos = start
+		}
 
 		c, err := canal.NewCanal(canalCfg)
 		if err != nil {
