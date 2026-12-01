@@ -13,6 +13,7 @@ import { PageHeader, Row, RowList } from '@/components/rows';
 import { FlowRow } from '@/components/flows/FlowRow';
 import { useToggleFlow } from '@/components/flows/useToggleFlow';
 import { useWaitingApprovals } from '@/lib/approvals';
+import { cdcAttention, cdcWatchList, inVHost } from '@/lib/cdcWatch';
 import { attentionItems, greeting, isFirstRun, statusLine } from './homeModel';
 import { fromTo } from '@/pages/workflows/flowsModel';
 import { ConnectionBadge, PlatformPanel } from './PlatformPanel';
@@ -56,14 +57,22 @@ export function HomePage({ now = new Date() }: HomePageProps) {
     refetchInterval: 60_000,
   });
 
+  // What the change capture watch found on the source databases. The server
+  // leaves out what the caller may not see; the picker narrows it further.
+  const { data: cdc } = useQuery({ queryKey: ['cdc-watch'], queryFn: cdcWatchList, refetchInterval: 60_000 });
+
   const workflows = workflowsData?.data ?? [];
   const total = workflowsData?.total ?? workflows.length;
-  const items = attentionItems({
-    workflows,
-    stats,
-    deadLettersQueued: deadLetters?.queued ?? 0,
-    waiting,
-  });
+  // A database filling its disk takes every flow on it down, so it leads.
+  const items = [
+    ...cdcAttention(inVHost(cdc, selectedVHost)),
+    ...attentionItems({
+      workflows,
+      stats,
+      deadLettersQueued: deadLetters?.queued ?? 0,
+      waiting,
+    }),
+  ];
   const firstRun = !flowsLoading && isFirstRun(stats, workflows);
 
   return (
