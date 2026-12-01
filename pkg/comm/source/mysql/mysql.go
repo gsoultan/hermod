@@ -612,9 +612,12 @@ func (m *MySQLSource) IsReady(ctx context.Context) error {
 		defer db.Close()
 	}
 
+	// SHOW VARIABLES returns (Variable_name, Value); the name goes here.
+	var name string
+
 	// Check for binlog_format = ROW
 	var binlogFormat string
-	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'binlog_format'").Scan(&err, &binlogFormat)
+	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'binlog_format'").Scan(&name, &binlogFormat)
 	if err != nil {
 		return fmt.Errorf("failed to check mysql 'binlog_format': %w", err)
 	}
@@ -624,7 +627,7 @@ func (m *MySQLSource) IsReady(ctx context.Context) error {
 
 	// Check for log_bin = ON
 	var logBin string
-	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'log_bin'").Scan(&err, &logBin)
+	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'log_bin'").Scan(&name, &logBin)
 	if err != nil {
 		return fmt.Errorf("failed to check mysql 'log_bin': %w", err)
 	}
@@ -634,7 +637,7 @@ func (m *MySQLSource) IsReady(ctx context.Context) error {
 
 	// Check for binlog_row_image = FULL (recommended)
 	var binlogRowImage string
-	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'binlog_row_image'").Scan(&err, &binlogRowImage)
+	err = db.QueryRowContext(ctx, "SHOW VARIABLES LIKE 'binlog_row_image'").Scan(&name, &binlogRowImage)
 	if err == nil && binlogRowImage != "FULL" {
 		m.log("WARN", "mysql 'binlog_row_image' is not 'FULL' (currently '%s'). It is recommended to set it to 'FULL' to ensure all column values are present in events", binlogRowImage)
 	}
