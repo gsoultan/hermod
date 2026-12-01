@@ -71,6 +71,7 @@ beforeEach(() => {
     http.get('/api/approvals', () => HttpResponse.json({ data: [{ id: 'a1' }], total: 1 })),
     http.get('/api/dead-letters/stats', () => HttpResponse.json({ queued: 42, last_24h: 42 })),
     http.get('/api/logs', () => HttpResponse.json({ data: [] })),
+    http.get('/api/workflow-errors', () => HttpResponse.json({ data: [], open: 0 })),
     http.post('/api/infra/bootstrap-scenario', () => { bootstrapped += 1; return HttpResponse.json({ message: 'ok' }) }),
   )
 })
@@ -92,6 +93,38 @@ describe('Home', () => {
     expect(within(list).getByRole('link', { name: 'Retry them' })).toHaveAttribute('href', '/activity?tab=dead-letters')
     expect(within(list).getByText('1 message held for your approval')).toBeInTheDocument()
     expect(within(list).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/approvals?tab=held')
+  })
+
+  // Asked Dec 2026: "on home if I see the errors, what is the UI?" One row
+  // for every failing flow, and the top three problems under it, each a link
+  // straight to that problem on Activity › Errors.
+  it('sums up the errors in one row and lists the top three problems', async () => {
+    const recent = new Date(Date.now() - 60_000).toISOString()
+    const p = (id: string, wf: string, name: string, headline: string) => ({
+      id, vhost: 'prod', workflow_id: wf, kind: 'messages', cause_key: id, headline, error: headline, count: 5,
+      first_failed_at: recent, last_failed_at: recent, dead_lettered: false, traced: false,
+      workflow_name: name, step_name: 'Write', workflow_active: true, workflow_status: 'running',
+    })
+    server.use(http.get('/api/workflow-errors', () => HttpResponse.json({ data: [
+      p('e1', 'wf2', 'Payments to ledger', 'The ledger refused the write'),
+      p('e2', 'wf1', 'Orders to warehouse', 'Warehouse timed out'),
+      p('e3', 'wf1', 'Orders to warehouse', 'Bad SKU'),
+      p('e4', 'wf1', 'Orders to warehouse', 'Fourth problem'),
+    ], open: 4 })))
+    renderHome()
+
+    const list = await screen.findByRole('list', { name: 'Needs you' })
+    expect(await within(list).findByText('2 flows are failing')).toBeInTheDocument()
+    expect(within(list).getByRole('link', { name: 'See the errors' })).toHaveAttribute('href', '/activity?tab=errors')
+    // Payments to ledger is in Errors, so it has no row of its own any more.
+    expect(within(list).queryByText('Payments to ledger stopped')).not.toBeInTheDocument()
+
+    const top = screen.getByRole('list', { name: 'Top problems' })
+    const links = within(top).getAllByRole('link')
+    expect(links).toHaveLength(3)
+    expect(links[0]).toHaveAttribute('href', '/activity?tab=errors&error=e1')
+    expect(links[0]).toHaveTextContent('The ledger refused the write')
+    expect(links[0]).toHaveTextContent('Payments to ledger › Write')
   })
 
   it('says so when nothing needs you', async () => {

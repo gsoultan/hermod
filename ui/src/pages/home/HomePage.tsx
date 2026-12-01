@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,7 +13,8 @@ import { PageHeader, Row, RowList } from '@/components/rows';
 import { FlowRow } from '@/components/flows/FlowRow';
 import { useToggleFlow } from '@/components/flows/useToggleFlow';
 import { useWaitingApprovals } from '@/lib/approvals';
-import { attentionItems, greeting, isFirstRun, statusLine } from './homeModel';
+import { attentionItems, greeting, isFirstRun, statusLine, topProblems } from './homeModel';
+import { useWorkflowErrors, type WorkflowError } from '@/lib/workflowErrors';
 import { fromTo } from '@/pages/workflows/flowsModel';
 import { ConnectionBadge, PlatformPanel } from './PlatformPanel';
 
@@ -56,6 +57,11 @@ export function HomePage({ now = new Date() }: HomePageProps) {
     refetchInterval: 60_000,
   });
 
+  const { data: errorsData } = useWorkflowErrors(selectedVHost, 'open');
+  // Errors age by the real clock; `now` is only the greeting's.
+  const clock = new Date();
+  const errors = errorsData?.data ?? [];
+
   const workflows = workflowsData?.data ?? [];
   const total = workflowsData?.total ?? workflows.length;
   const items = attentionItems({
@@ -63,7 +69,10 @@ export function HomePage({ now = new Date() }: HomePageProps) {
     stats,
     deadLettersQueued: deadLetters?.queued ?? 0,
     waiting,
+    errors,
+    now: clock,
   });
+  const top = items.some((i) => i.key === 'errors') ? topProblems(errors, clock) : [];
   const firstRun = !flowsLoading && isFirstRun(stats, workflows);
 
   return (
@@ -114,6 +123,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
                 ))}
               </RowList>
             )}
+            {top.length > 0 && <TopProblems problems={top} />}
           </Section>
 
           <YourFlows flows={workflows} total={total} canEdit={canEdit} loading={flowsLoading} />
@@ -122,6 +132,36 @@ export function HomePage({ now = new Date() }: HomePageProps) {
 
       <PlatformPanel stats={stats} series={series} error={error} />
     </Stack>
+  );
+}
+
+/** The first three problems of Activity › Errors, each opening that problem there. */
+function TopProblems({ problems }: { problems: WorkflowError[] }) {
+  return (
+    <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+      <Text size="xs" c="dimmed" fw={600} tt="uppercase" px="md" pt="sm" pb={4}>Top problems</Text>
+      <Box component="ul" aria-label="Top problems" m={0} p={0} style={{ listStyle: 'none' }}>
+        {problems.map((e) => (
+          <Box component="li" key={e.id} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
+            <UnstyledButton component={Link} to="/activity" search={{ tab: 'errors', error: e.id } as never} display="block" px="md" py="xs">
+              <Group gap="sm" wrap="nowrap" justify="space-between">
+                <Box style={{ minWidth: 0 }}>
+                  <Text size="sm" fw={600} truncate="end">{e.headline}</Text>
+                  <Text size="xs" c="dimmed" truncate="end">
+                    {e.workflow_name || e.workflow_id}{e.step_name ? ` › ${e.step_name}` : ''}
+                  </Text>
+                </Box>
+                {e.kind === 'messages' && (
+                  <Text size="xs" c="red.7" fw={600} style={{ flex: 'none' }}>
+                    {e.count.toLocaleString('en-US')} failed
+                  </Text>
+                )}
+              </Group>
+            </UnstyledButton>
+          </Box>
+        ))}
+      </Box>
+    </Paper>
   );
 }
 

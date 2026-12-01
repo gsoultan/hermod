@@ -16,6 +16,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { EnvironmentBadge } from './EnvironmentBadge';
 import { useWaitingApprovals } from '@/lib/approvals';
+import { useErrorsNeedingYou } from '@/lib/workflowErrors';
 import { BOTTOM_TABS_HEIGHT, FLOW_ACTIONS_HEIGHT, PRIMARY_NAV, collapsesSidebar, isCanvasRoute as canvasRoute, isFlowPage as flowPage, sectionOf, type Section } from './nav';
 
 interface LayoutProps {
@@ -250,6 +251,8 @@ export function Layout({ children }: LayoutProps) {
 
   // What waits for your decision, for the Approvals badge; nothing is asked while signed out.
   const waiting = useWaitingApprovals().total;
+  // Problems still failing or flows stopped, across every flow (Activity › Errors).
+  const errorsNeedingYou = useErrorsNeedingYou(selectedVHost);
 
   if (isPublicRoute) {
     return <main>{children}</main>;
@@ -509,6 +512,9 @@ export function Layout({ children }: LayoutProps) {
   const navBadge = (key: Section) => {
     if (key === 'flows' && problems > 0) {
       return <Badge size="xs" variant="filled" color="red" aria-label={`${problems} flows with problems`}>{problems}</Badge>;
+    }
+    if (key === 'activity' && errorsNeedingYou > 0) {
+      return <Badge size="xs" variant="filled" color="red" aria-label={`${errorsNeedingYou} errors need fixing`}>{errorsNeedingYou}</Badge>;
     }
     if (key === 'approvals' && waiting > 0) {
       return <Badge size="xs" variant="filled" color="red" aria-label={`${waiting} waiting for you`}>{waiting}</Badge>;

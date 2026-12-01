@@ -159,8 +159,10 @@ export function connectionsTabs(_role: Role): HubTab[] {
   ]
 }
 
-export function activityTabs(role: Role): HubTab[] {
+/** Activity's tabs; Errors leads, counting the problems that need fixing. */
+export function activityTabs(role: Role, errorsNeedingYou = 0): HubTab[] {
   const tabs: HubTab[] = [
+    { value: 'errors', label: 'Errors', count: errorsNeedingYou },
     { value: 'logs', label: 'Logs' },
     { value: 'dead-letters', label: 'Dead letters' },
     { value: 'health', label: 'Mesh health' },

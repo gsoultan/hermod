@@ -50,6 +50,7 @@ const (
 	QueryInitAIUsageTable            = "InitAIUsageTable"
 	QueryInitAgentsTable             = "InitAgentsTable"
 	QueryInitDeadLettersTable        = "InitDeadLettersTable"
+	QueryInitWorkflowErrorsTable     = "InitWorkflowErrorsTable"
 	QueryInitWorkersTable            = "InitWorkersTable"
 	QueryInitLogsTable               = "InitLogsTable"
 	QueryInitWorkflowsTable          = "InitWorkflowsTable"
@@ -175,6 +176,11 @@ const (
 
 	// Dead letters
 	QueryInsertDeadLetter        = "InsertDeadLetter"
+	QueryInsertWorkflowError     = "InsertWorkflowError"
+	QueryUpdateWorkflowError     = "UpdateWorkflowError"
+	QuerySelectWorkflowErrors    = "SelectWorkflowErrors"
+	QueryFixWorkflowError        = "FixWorkflowError"
+	QueryPurgeWorkflowErrors     = "PurgeWorkflowErrors"
 	QueryGetDeadLetter           = "GetDeadLetter"
 	QueryListDeadLetters         = "ListDeadLetters"
 	QueryCountDeadLetters        = "CountDeadLetters"
@@ -631,6 +637,30 @@ var commonQueries = map[string]string{
 			failure_count INTEGER DEFAULT 1,
 			first_failed_at TIMESTAMP
 		)`,
+	// One row per problem: messages failing at one step or sink of one
+	// workflow for one cause, counted (storage.WorkflowError). Activity ›
+	// Errors reads it; the engine's failure reports write it, merged, a few
+	// seconds at a time.
+	QueryInitWorkflowErrorsTable: `CREATE TABLE IF NOT EXISTS workflow_errors (
+			id TEXT PRIMARY KEY,
+			vhost TEXT NOT NULL DEFAULT '',
+			workflow_id TEXT NOT NULL,
+			node_id TEXT,
+			sink_id TEXT,
+			kind TEXT,
+			cause_key TEXT,
+			headline TEXT,
+			error TEXT,
+			diagnosis TEXT,
+			failure_count BIGINT NOT NULL DEFAULT 0,
+			first_failed_at TIMESTAMP,
+			last_failed_at TIMESTAMP NOT NULL,
+			last_message_id TEXT,
+			dead_lettered BOOLEAN DEFAULT FALSE,
+			traced BOOLEAN DEFAULT FALSE,
+			fixed_at TIMESTAMP,
+			fixed_by TEXT
+		)`,
 	QueryInitWorkersTable: `CREATE TABLE IF NOT EXISTS workers (
 			id TEXT PRIMARY KEY,
 			name TEXT,
@@ -1044,6 +1074,11 @@ var commonQueries = map[string]string{
 	QueryMarkAIUsageCostWarned:   "UPDATE ai_usage SET cost_warned_at = ? WHERE id = ? AND cost_warned_at IS NULL",
 	QueryDeleteAIUsageOfVHost:    "DELETE FROM ai_usage WHERE vhost = ?",
 
+	QueryInsertWorkflowError:   "INSERT INTO workflow_errors (id, vhost, workflow_id, node_id, sink_id, kind, cause_key, headline, error, diagnosis, failure_count, first_failed_at, last_failed_at, last_message_id, dead_lettered, traced, fixed_at, fixed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	QueryUpdateWorkflowError:   "UPDATE workflow_errors SET headline = ?, error = ?, diagnosis = ?, failure_count = ?, first_failed_at = ?, last_failed_at = ?, last_message_id = ?, dead_lettered = ?, traced = ?, fixed_at = ?, fixed_by = ? WHERE id = ?",
+	QuerySelectWorkflowErrors:  "SELECT id, vhost, workflow_id, node_id, sink_id, kind, cause_key, headline, error, diagnosis, failure_count, first_failed_at, last_failed_at, last_message_id, dead_lettered, traced, fixed_at, fixed_by FROM workflow_errors",
+	QueryFixWorkflowError:      "UPDATE workflow_errors SET fixed_at = ?, fixed_by = ? WHERE id = ?",
+	QueryPurgeWorkflowErrors:   "DELETE FROM workflow_errors WHERE last_failed_at < ?",
 	QueryInsertDeadLetter:      "INSERT INTO dead_letters (id, vhost, workflow_id, message_id, node_id, sink_id, error, failed_at, payload, payload_size, truncated, metadata, origin, status, settled_at, settled_by, history, record_key, failure_count, first_failed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	QueryGetDeadLetter:         "SELECT id, vhost, workflow_id, message_id, node_id, sink_id, error, failed_at, payload, payload_size, truncated, metadata, origin, status, settled_at, settled_by, history, record_key, failure_count, first_failed_at FROM dead_letters WHERE id = ?",
 	QueryFindDeadLetterGroup:   "SELECT id, vhost, workflow_id, message_id, node_id, sink_id, error, failed_at, payload, payload_size, truncated, metadata, origin, status, settled_at, settled_by, history, record_key, failure_count, first_failed_at FROM dead_letters WHERE workflow_id = ? AND COALESCE(node_id, '') = ? AND COALESCE(sink_id, '') = ? AND record_key = ? AND status = 'queued' ORDER BY failed_at DESC, id DESC",
