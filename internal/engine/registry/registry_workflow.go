@@ -59,7 +59,7 @@ func (r *Registry) buildWorkflowSources(ctx context.Context, wf storage.Workflow
 	var srcConfigs []factory.SourceConfig
 	var subSources []*subSource
 	for _, sn := range sourceNodes {
-		dbSrc, err := r.GetSourceConfig(ctx, sn.RefID)
+		dbSrc, err := r.sourceToStart(ctx, sn.RefID)
 		if err != nil {
 			for _, ss := range subSources {
 				ss.source.Close()

@@ -38,18 +38,22 @@ export function ChangesMissingCard({ workflowId, canEdit }: Props) {
   if (!g) return null
 
   const what = g.table ? `Changes to ${g.table}` : 'Changes'
-  const from = when(g.last_read_at) || g.last_read
-  const to = when(g.oldest_kept_at) || g.oldest_kept
+  const dated = Boolean(g.last_read_at && g.oldest_kept_at)
 
   return (
     <Alert mt="md" color="red" variant="light" icon={<IconAlertTriangle size="1rem" />} aria-labelledby="changes-missing-title">
       <Stack gap="xs">
         <Title order={4} id="changes-missing-title">{what} are missing, so this flow stopped</Title>
-        <Text size="sm">
-          Hermod last read up to {from}. The oldest change the source still keeps is from {to}. {g.cause}.
-        </Text>
+        {dated ? (
+          <Text size="sm">
+            Hermod last read a change made {when(g.last_read_at)}. The oldest change the source still keeps was
+            made {when(g.oldest_kept_at)}. Everything between is gone: {g.cause}.
+          </Text>
+        ) : (
+          <Text size="sm">Everything between the two positions below is gone: {g.cause}.</Text>
+        )}
         <Text size="xs" c="dimmed">
-          Last read <Code>{g.last_read}</Code> · oldest kept <Code>{g.oldest_kept}</Code>
+          Last read <Code>{g.last_read}</Code> · oldest still kept <Code>{g.oldest_kept}</Code>
         </Text>
         <Text size="sm">{retentionFix(g.engine)}</Text>
         {canEdit ? (

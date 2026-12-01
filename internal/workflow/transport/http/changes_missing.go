@@ -65,8 +65,9 @@ func (h *WorkflowHandler) ResolveChangesMissing(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// The source reads the accepted position when it starts.
-	_ = h.Registry.StopEngine(r.Context(), id)
+	// The source reads the accepted position when it starts. StopEngine would
+	// also switch the flow off in storage, so it stayed off after the restart.
+	_ = h.Registry.StopEngineWithoutUpdate(r.Context(), id)
 	if wf.Active {
 		if err := h.Registry.StartWorkflow(id, wf); err != nil && !strings.Contains(err.Error(), "already running") {
 			h.JsonError(w, "The gap was accepted, but the flow did not start again: "+err.Error(), http.StatusInternalServerError)
