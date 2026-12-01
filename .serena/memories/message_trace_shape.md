@@ -67,6 +67,24 @@ exactly what the router step did — the finished payload sorted second, between
 the message arriving and the source node emitting it, and the source node then
 looked as though it had deleted every enriched field.
 
+## 4. Two timestamp conventions share one trace
+
+A workflow node's step (`traversal.runNode`, manual runs) is stamped when the
+node **finished**. The engine's own steps (`workflow_start`, `validator`,
+`router`), sink writes (under the sink id, not the node id) and pipeline
+sub-steps (under their transType) are stamped when they **began**. Both carry
+the full duration.
+
+Anything that turns steps into a time span must tell them apart:
+`executions.span` treats an id found among the workflow's nodes as
+finish-stamped and everything else as start-stamped. Reading every timestamp as
+a finish time doubled the Run tab's duration (the router's duration *is* the
+whole traversal) and put its start one run-length early. Fixed 2026-12-01.
+
+A sink step spans every attempt and the waits between retries, on success as on
+failure (`writeToSink`, `retryBatch`). It used to be timed from the last
+attempt only when the write eventually succeeded.
+
 ## Expected, not a bug
 
 A transformation node produces **two** steps with identical payloads:

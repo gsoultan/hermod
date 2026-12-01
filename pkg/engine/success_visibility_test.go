@@ -21,6 +21,7 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/buffer"
+	"github.com/gsoultan/hermod/pkg/comm/message"
 )
 
 // "The workflow is running, but neither the traces nor the logs say it
@@ -174,3 +175,109 @@ type failingSink struct{ err error }
 func (s *failingSink) Write(context.Context, hermod.Message) error { return s.err }
 func (s *failingSink) Ping(context.Context) error                  { return nil }
 func (s *failingSink) Close() error                                { return nil }
+
+// A sink write that succeeded after retrying used to put only its last
+// attempt on the trace: the step was timed from that attempt's start, so a
+// write that spent 200ms failing and waiting to retry read as a few
+// microseconds. A write that failed for good was already timed from its first
+// attempt; success now is too, so the step is the time the write really took.
+func TestARetriedSinkWriteIsTimedFromItsFirstAttempt(t *testing.T) {
+	src := &oneShotSource{}
+	sink := &flakySink{failures: 1, err: errors.New("connection refused")}
+	recorder := &mockTraceRecorder{}
+
+	eng := NewEngine(src, []hermod.Sink{sink}, buffer.NewRingBuffer(8))
+	eng.SetLogger(&testLogger{})
+	eng.traceRecorder = recorder
+	eng.SetIDs("wf-retried-sink", "src", []string{"snk-1"})
+	eng.config.TraceSampleRate = 1.0
+	eng.config.MaxRetries = 3
+	eng.config.RetryInterval = 200 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	go func() { _ = eng.Start(ctx) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, s := range recorder.GetSteps("m-1") {
+			if s.NodeID == "snk-1" && s.Error == "" {
+				// The retry wait is jittered down to 0.8x at the least.
+				if s.Duration < 160*time.Millisecond {
+					t.Errorf("the retried write's step lasted %v; it failed once and waited at least 160ms "+
+						"before succeeding, so it took at least that long", s.Duration)
+				}
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no successful step for the sink on the trace; steps: %+v", recorder.GetSteps("m-1"))
+}
+
+// flakySink fails its first `failures` writes, then accepts.
+type flakySink struct {
+	mu       sync.Mutex
+	failures int
+	err      error
+}
+
+func (s *flakySink) Write(context.Context, hermod.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failures > 0 {
+		s.failures--
+		return s.err
+	}
+	return nil
+}
+func (s *flakySink) Ping(context.Context) error { return nil }
+func (s *flakySink) Close() error               { return nil }
+
+// The batch path had the same fault as a single write: a batch that succeeded
+// on its second attempt put only that attempt on each message's trace.
+func TestARetriedBatchWriteIsTimedFromItsFirstAttempt(t *testing.T) {
+	recorder := &mockTraceRecorder{}
+	eng := NewEngine(&oneShotSource{}, nil, buffer.NewRingBuffer(8))
+	eng.SetLogger(&testLogger{})
+	eng.traceRecorder = recorder
+	eng.SetIDs("wf-retried-batch", "src", nil)
+	eng.config.TraceSampleRate = 1.0
+	eng.config.MaxRetries = 3
+	eng.config.RetryInterval = 200 * time.Millisecond
+
+	var msgs []hermod.Message
+	for _, id := range []string{"b-1", "b-2"} {
+		m := message.AcquireMessage()
+		t.Cleanup(m.Release)
+		m.SetID(id)
+		msgs = append(msgs, m)
+	}
+	snk := &flakyBatchSink{flakySink{failures: 1, err: errors.New("connection refused")}}
+
+	if lastErr, err := eng.retryBatch(t.Context(), snk, msgs, "snk-1", -1); lastErr != nil || err != nil {
+		t.Fatalf("retryBatch = %v, %v; want the second attempt to succeed", lastErr, err)
+	}
+	for _, id := range []string{"b-1", "b-2"} {
+		// Steps are handed to the recorder on a goroutine of their own.
+		deadline := time.Now().Add(3 * time.Second)
+		for len(recorder.GetSteps(id)) == 0 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		steps := recorder.GetSteps(id)
+		if len(steps) != 1 || steps[0].NodeID != "snk-1" {
+			t.Fatalf("steps for %s = %+v, want one for the sink", id, steps)
+		}
+		// batchRetryInterval is not jittered: the wait is the full 200ms.
+		if steps[0].Duration < 200*time.Millisecond {
+			t.Errorf("%s: the retried batch's step lasted %v; it waited 200ms before its second attempt",
+				id, steps[0].Duration)
+		}
+	}
+}
+
+type flakyBatchSink struct{ flakySink }
+
+func (s *flakyBatchSink) WriteBatch(ctx context.Context, _ []hermod.Message) error {
+	return s.Write(ctx, nil)
+}

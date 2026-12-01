@@ -596,7 +596,6 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 
 	writeStart := time.Now()
 	for j := range maxRetries {
-		start := time.Now()
 		var before map[string]any
 		if e.traceRecorder != nil && e.config.TraceSampleRate > 0 {
 			before = msg.ToMap()
@@ -654,8 +653,10 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 			}
 		}
 
-		// Record trace step for successful delivery (or failed final attempt recorded later)
-		e.RecordTraceStep(ctx, msg, sinkID, start, before, nil)
+		// The step spans every attempt and the waits between them, as a write
+		// that failed for good already does below. Timed from this attempt
+		// alone, a write that retried read as a few microseconds.
+		e.RecordTraceStep(ctx, msg, sinkID, writeStart, before, nil)
 
 		if j > 0 {
 			e.logger.Info("Sink reconnected successfully", "workflow_id", e.workflowID, "sink_id", sinkID, "action", "reconnect")
@@ -880,8 +881,10 @@ func (e *Engine) batchRetryInterval(i, j int, base time.Duration) time.Duration 
 // wait between attempts.
 func (e *Engine) retryBatch(ctx context.Context, snk hermod.BatchSink, msgs []hermod.Message, sinkID string, i int) (lastErr, err error) {
 	maxRetries, retryInterval := e.retrySettings(i)
+	// Each message's step spans every attempt and the waits between them,
+	// not only the attempt that succeeded.
+	start := time.Now()
 	for j := range maxRetries {
-		start := time.Now()
 		if err := e.waitOutBusy(ctx, sinkID, retryInterval, func() error { return snk.WriteBatch(ctx, msgs) }); err != nil {
 			lastErr = err
 			telemetry.SinkWriteErrors.WithLabelValues(e.workflowID, sinkID).Add(float64(len(msgs)))

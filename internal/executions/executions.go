@@ -128,11 +128,13 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 	var start, end time.Time
 	cums := make([]genai.Usage, len(steps))
 	for i, s := range steps {
-		if began := s.Timestamp.Add(-s.Duration); start.IsZero() || began.Before(start) {
+		_, isNode := nodes[s.NodeID]
+		began, ended := span(s, isNode)
+		if start.IsZero() || began.Before(start) {
 			start = began
 		}
-		if s.Timestamp.After(end) {
-			end = s.Timestamp
+		if ended.After(end) {
+			end = ended
 		}
 		cums[i] = usageIn(s.After)
 
@@ -162,6 +164,20 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 	}
 	ex.Status = status(ex)
 	return ex
+}
+
+// span is when a step began and ended. A trace holds two stamping
+// conventions: a workflow node's step is stamped when the node finished
+// (traversal and manual runs), while the engine's own steps (workflow_start,
+// validator, router), sink writes and pipeline sub-steps, stored under their
+// transType, are stamped when they began. Reading them all as finish times put
+// the router -- whose duration covers the whole traversal -- one run-length
+// before the message arrived, and doubled the run's duration.
+func span(s hermod.TraceStep, isNode bool) (began, ended time.Time) {
+	if isNode {
+		return s.Timestamp.Add(-s.Duration), s.Timestamp
+	}
+	return s.Timestamp, s.Timestamp.Add(s.Duration)
 }
 
 func waitOf(w *hermod.StepWait) *Wait {
