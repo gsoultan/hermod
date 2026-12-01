@@ -57,6 +57,43 @@ describe('change capture pre-flight', () => {
     expect(asked.config.tables).toBe('public.orders')
   })
 
+  /**
+   * A failed Test is when the readiness matters most: wal_level=replica or a
+   * missing publication fails the Test, and the pre-flight is what says why
+   * and how to fix it. It used to run only after a successful Test, so the
+   * panel never appeared for exactly the sources that needed it.
+   */
+  it('still runs when the Test fails', async () => {
+    server.use(
+      http.post('/api/sources/test', () => HttpResponse.json({ error: 'Test failed: publication "billing_pub" does not exist' }, { status: 400 })),
+      http.post('/api/sources/preflight', () => HttpResponse.json(red)),
+    )
+    const { result } = renderHook(() => useSourceForm({ initialData: pg as any, isEditing: false }), { wrapper })
+    act(() => { result.current.testMutation.mutate(result.current.source) })
+    await waitFor(() => expect(result.current.preflight?.blocking).toBe(true))
+  })
+
+  // Two Tests in a row: the first pre-flight answering last must not replace
+  // the report for the settings now on screen.
+  it('keeps the latest report when an earlier one answers late', async () => {
+    let n = 0
+    const green: PreflightReport = { engine: 'postgres', blocking: false, checks: [{ status: 'ok', title: 'wal_level is logical' }] }
+    server.use(
+      http.post('/api/sources/test', () => HttpResponse.json({ status: 'ok' })),
+      http.post('/api/sources/sample', () => HttpResponse.json({})),
+      http.post('/api/sources/preflight', async () => {
+        if (++n === 1) { await new Promise((r) => setTimeout(r, 150)); return HttpResponse.json(red) }
+        return HttpResponse.json(green)
+      }),
+    )
+    const { result } = renderHook(() => useSourceForm({ initialData: pg as any, isEditing: false }), { wrapper })
+    act(() => { result.current.testMutation.mutate(result.current.source) })
+    act(() => { result.current.testMutation.mutate(result.current.source) })
+    await waitFor(() => expect(result.current.preflight?.blocking).toBe(false))
+    await new Promise((r) => setTimeout(r, 250))
+    expect(result.current.preflight?.blocking).toBe(false)
+  })
+
   it('is not asked for a source that does not capture changes', async () => {
     let asked = 0
     server.use(

@@ -37,6 +37,9 @@ export function useSourceForm({
   const [testResult, setTestResult] = useState<{ status: 'ok' | 'error', message: string } | null>(null);
   // What the database said about change capture at the last successful Test.
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  // Only the latest Test's pre-flight may land; an earlier, slower one must not
+  // overwrite it with a report about settings the user has since changed.
+  const preflightRun = useRef(0);
   const form = useForm({
     defaultValues: {
       name: initialData?.name || '', 
@@ -420,10 +423,17 @@ export function useSourceForm({
     onSuccess: (_, variables) => {
       setTestResult({ status: 'ok', message: 'Connection successful!' });
       fetchSample(variables);
+    },
+    onMutate: (variables: any) => {
+      // Run beside the Test, not after it: a failed Test (wal_level, a missing
+      // publication) is when the readiness and its fixes are most needed. A
+      // check that cannot run, such as an unreachable host, just leaves the
+      // panel away; the Test already reports that.
       setPreflight(null);
+      const run = ++preflightRun.current;
+      const land = (r: PreflightReport | null) => { if (run === preflightRun.current) setPreflight(r); };
       if (wantsPreflight(variables)) {
-        // A check that cannot run is not a failed Test: the panel just stays away.
-        runPreflight(variables).then(setPreflight, () => setPreflight(null));
+        runPreflight(variables).then(land, () => land(null));
       }
     },
     onError: (e: any) => {
