@@ -13,6 +13,20 @@ a person chooses, on the flow page.
   - PostgreSQL (`pkg/comm/source/postgres/slot_lost.go`): slot `wal_status = 'lost'`,
     `invalidation_reason` (17) or `conflicting` (16) via `to_jsonb`. PG16 marks every
     invalidated logical slot conflicting, so `lost` wins when naming the cause.
+  - Failover (`pkg/comm/source/{mysql,postgres}/failover.go`): the source saves
+    the server it reads in its state. MySQL: `@@server_uuid`, or `server_id N` on
+    MariaDB (no uuid; error 1193); a resumed position on another server is a gap,
+    accepted by `server:<new>`, continuing from the new server's current position.
+    PostgreSQL: state `{server: "system N, timeline T", slot}`; a *persistent* slot
+    it read before that is now absent is a gap (a non-persistent slot is dropped on
+    every stop, so not). Without that the source made a fresh slot at the WAL head.
+    The server is remembered only after the slot is in place, and a slot dropped
+    because a lost-slot gap was accepted does not count as vanished.
+  - `ChangesMissing.Fix` carries the source's own advice; the card shows it instead
+    of the per-engine "keep the log longer", which is wrong for a failover.
+  - Source state is written only when it changed (`statefulSource.saveState`):
+    state fixed while a flow runs would otherwise cost a write per acknowledgement.
+    `init` holds `MySQLSource.mu`, and `log` takes it: use `logLocked` there.
 - `ChangesMissing.Key()` is what accepting records (`Accept`, else `OldestKept`).
   A lost slot's OldestKept is the WAL head, which moves, so it is keyed on the
   last confirmed LSN. Alerts and the engine log dedupe on Key too.
@@ -32,7 +46,9 @@ a person chooses, on the flow page.
 - UI: `ChangesMissingCard` on the flow page; Home row "stopped: changes are
   missing"; status label "Changes missing".
 - Tests on real servers: `gap_integration_test.go` (MySQL/MariaDB, purge),
-  `slot_lost_integration_test.go` (needs `max_slot_wal_keep_size` small).
+  `slot_lost_integration_test.go` (needs `max_slot_wal_keep_size` small), and
+  `failover_integration_test.go` in both packages (a saved state naming another
+  server, a dropped persistent slot).
 - A workflow start reads its sources fresh from storage (`Registry.sourceToStart`),
   falling back to the cache only when storage is unreachable. The cache held the
   state from its first fill, so stop/start in one process skipped changes.
