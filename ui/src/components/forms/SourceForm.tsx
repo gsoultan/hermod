@@ -109,6 +109,7 @@ export function SourceForm({
   const {
     source,
     testResult,
+    preflight,
     setTestResult,
     discoveredDatabases,
     discoveredTables,
@@ -231,6 +232,7 @@ export function SourceForm({
           testMutation={testMutation}
           submitMutation={submitMutation}
           testResult={testResult}
+          preflight={preflight}
           setTestResult={setTestResult}
           updateConfig={updateConfig}
           handleSourceChange={handleSourceChange}
