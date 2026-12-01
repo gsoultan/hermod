@@ -53,6 +53,10 @@ type ChangesMissing struct {
 	// PostgreSQL slot is accepted by its last confirmed position, since the
 	// WAL head it reports as OldestKept moves on.
 	Accept string `json:"accept,omitempty"`
+	// Fix says what keeps it from happening again, when the source knows
+	// better than the engine's general advice to keep the log longer: a
+	// failover is not a retention problem.
+	Fix string `json:"fix,omitempty"`
 }
 
 // Key identifies this gap: the same gap reported again has the same key, and

@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -324,6 +325,25 @@ type statefulSource struct {
 	hermod.Source
 	registry *Registry
 	sourceID string
+
+	// saved is the state last written, so an acknowledgement that leaves the
+	// state as it was costs no storage write.
+	savedMu sync.Mutex
+	saved   map[string]string
+}
+
+// saveState writes state unless it is what was written last.
+func (s *statefulSource) saveState(ctx context.Context, state map[string]string) error {
+	s.savedMu.Lock()
+	defer s.savedMu.Unlock()
+	if s.saved != nil && maps.Equal(s.saved, state) {
+		return nil
+	}
+	if err := s.registry.storage.UpdateSourceState(ctx, s.sourceID, state); err != nil {
+		return err
+	}
+	s.saved = maps.Clone(state)
+	return nil
 }
 
 func (s *statefulSource) Ack(ctx context.Context, msg hermod.Message) error {
@@ -333,7 +353,7 @@ func (s *statefulSource) Ack(ctx context.Context, msg hermod.Message) error {
 	if st, ok := s.Source.(hermod.Stateful); ok {
 		state := st.GetState()
 		if len(state) > 0 && s.registry != nil && s.registry.storage != nil {
-			if err := s.registry.storage.UpdateSourceState(ctx, s.sourceID, state); err != nil {
+			if err := s.saveState(ctx, state); err != nil {
 				return fmt.Errorf("failed to persist source state for %s: %w", s.sourceID, err)
 			}
 		}
@@ -364,7 +384,7 @@ func (s *statefulSource) RunFinished(msg hermod.Message, ok bool) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), runStateSaveTimeout)
 	defer cancel()
-	if err := s.registry.storage.UpdateSourceState(ctx, s.sourceID, state); err != nil && s.registry.logger != nil {
+	if err := s.saveState(ctx, state); err != nil && s.registry.logger != nil {
 		s.registry.logger.Error("Failed to persist source state after a run", "source_id", s.sourceID, "error", err)
 	}
 	return true
