@@ -51,7 +51,9 @@ func TestPostgresPreflightReadsARealServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _, _ = db.ExecContext(context.Background(), "DROP TABLE IF EXISTS preflight_keyless, preflight_notes") })
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), "DROP TABLE IF EXISTS preflight_keyless, preflight_notes")
+	})
 
 	r, err := Run(t.Context(), "pgx", db, Options{Slot: "preflight_none", Tables: []string{"preflight_keyless", "public.preflight_notes", "nope"}})
 	if err != nil {
@@ -109,7 +111,9 @@ func TestMySQLPreflightNamesTheMissingGrant(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _, _ = admin.ExecContext(context.Background(), "DROP USER IF EXISTS 'preflight_ro'@'%', 'preflight_ro'@'localhost'") })
+	t.Cleanup(func() {
+		_, _ = admin.ExecContext(context.Background(), "DROP USER IF EXISTS 'preflight_ro'@'%', 'preflight_ro'@'localhost'")
+	})
 	cfg := os.Getenv("MYSQL_DSN")
 	_, rest, _ := strings.Cut(cfg, "@")
 	db, err := sql.Open("mysql", "preflight_ro:ro@"+rest)
