@@ -8,6 +8,11 @@ export interface SpeedCheck {
   scans: unknown[] | null
   tables: LookupPlanTable[] | null
   findings: LookupPlanFinding[]
+  /**
+   * False when the database's plans cannot be read (anything but PostgreSQL
+   * so far): the findings then come from the statement's text alone.
+   */
+  planned?: boolean
   /** The planner's estimate of the work, in its own units. Not a duration. */
   cost: number
   /** The whole statement as written, with each faulted condition rewritten. */
@@ -39,3 +44,17 @@ export function workSaved(c: SpeedCheck): number | null {
   const times = Math.floor(c.cost / c.rewritten_cost)
   return times >= 2 ? times : null
 }
+
+/** Findings that say what is good, or that the table is unknown, suggest nothing. */
+const NOT_SUGGESTIONS = new Set(['unknown_table'])
+
+/**
+ * How many things the check suggests changing: each finding that is not
+ * already good. A rewrite is counted through the finding that offers it.
+ */
+export function suggestionCount(c: SpeedCheck | null | undefined): number {
+  return (c?.findings ?? []).filter((f) => f.severity !== 'ok' && !NOT_SUGGESTIONS.has(f.rule)).length
+}
+
+/** How long the statement must stay unchanged before it is checked by itself. */
+export const AUTO_CHECK_DELAY_MS = 1200

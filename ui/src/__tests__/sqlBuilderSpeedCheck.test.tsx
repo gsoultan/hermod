@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
 import { http, HttpResponse } from 'msw'
@@ -61,9 +61,88 @@ describe('SQL builder speed check', () => {
     expect(screen.getByText(/relation "sales_line" does not exist/)).toBeInTheDocument()
   })
 
-  it('says it reads PostgreSQL plans when the database is another', async () => {
-    renderBuilder('mysql')
+  it('checks the statement by itself once the writer pauses, and points to the advice', async () => {
+    let calls = 0
+    server.use(http.post('/api/sources/query/speed-check', () => {
+      calls++
+      return HttpResponse.json({ ...answer, planned: true })
+    }))
+    renderBuilder()
+    // Nobody clicked Check speed.
+    expect(await screen.findByText('1 way to make this faster.', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(calls).toBe(1)
+    expect(screen.getByRole('tab', { name: /Speed \(1\)/ })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show speed suggestions' }))
+    expect(screen.getByRole('tab', { name: /Speed/, selected: true })).toBeInTheDocument()
+    expect(screen.getByText('A faster way to write it')).toBeInTheDocument()
+  })
+
+  it('says nothing when there is nothing to improve', async () => {
+    let calls = 0
+    server.use(http.post('/api/sources/query/speed-check', () => {
+      calls++
+      return HttpResponse.json({
+        sql: QUERY, scans: [], tables: [], cost: 8, planned: true,
+        findings: [{ rule: 'small_table', severity: 'ok', title: 'Small table', detail: 'A full read is as quick.' }],
+      } satisfies SpeedCheck)
+    }))
+    renderBuilder()
+    await waitFor(() => expect(calls).toBe(1), { timeout: 4000 })
+    expect(screen.queryByText(/to make this faster/)).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Speed' })).toBeInTheDocument()
+  })
+
+  it('keeps a check that failed by itself out of the way', async () => {
+    let calls = 0
+    server.use(http.post('/api/sources/query/speed-check', () => {
+      calls++
+      return HttpResponse.json({ error: 'syntax error at end of input' }, { status: 422 })
+    }))
+    renderBuilder()
+    await waitFor(() => expect(calls).toBe(1), { timeout: 4000 })
     await userEvent.click(screen.getByRole('tab', { name: 'Speed' }))
-    expect(screen.getByText(/reads PostgreSQL query plans, and this database is mysql/)).toBeInTheDocument()
+    expect(screen.queryByText('Could not check the statement')).not.toBeInTheDocument()
+  })
+
+  it('gives another database the advice its text earns, and says the plan was not read', async () => {
+    server.use(http.post('/api/sources/query/speed-check', () => HttpResponse.json({
+      sql: '', scans: null, tables: null, cost: 0, planned: false,
+      findings: [{ rule: 'select_star', severity: 'info', title: 'Reads every column', detail: 'Name only the columns the flow needs.' }],
+    } satisfies SpeedCheck)))
+    renderBuilder('mysql')
+    expect(await screen.findByText('1 way to make this faster.', {}, { timeout: 4000 })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Speed/ }))
+    expect(screen.getByText('Reads every column')).toBeInTheDocument()
+    expect(screen.getByText(/Index advice needs a PostgreSQL query plan/)).toBeInTheDocument()
+  })
+
+  it('says how a NOT EXISTS rewrite differs from the NOT IN it replaces', async () => {
+    server.use(http.post('/api/sources/query/speed-check', () => HttpResponse.json({
+      sql: QUERY, scans: [], tables: [], cost: 53_535_317, planned: true, rewritten: 'SELECT 1', rewritten_cost: 5784,
+      findings: [{ rule: 'not_in_subquery', severity: 'warn', title: 'NOT IN (SELECT …) is slow', detail: 'Use NOT EXISTS.', rewrite: 'NOT EXISTS (SELECT 1)' }],
+    } satisfies SpeedCheck)))
+    renderBuilder()
+    await userEvent.click(screen.getByRole('button', { name: 'Check speed' }))
+    expect(await screen.findByText(/only when the subquery returns a NULL/)).toBeInTheDocument()
+  })
+
+  it('checks again on another connection, and drops the advice for the old one meanwhile', async () => {
+    const hosts: string[] = []
+    server.use(http.post('/api/sources/query/speed-check', async ({ request }) => {
+      const body: any = await request.json()
+      hosts.push(body.config.config.config.host)
+      return HttpResponse.json({ ...answer, planned: true })
+    }))
+    const ui = (host: string) => (
+      <MantineProvider>
+        <SQLQueryBuilder type="source" sourceType="postgres" config={{ type: 'postgres', config: { host } }} initialQuery={QUERY} />
+      </MantineProvider>
+    )
+    const { rerender } = render(ui('db-a'))
+    expect(await screen.findByText('1 way to make this faster.', {}, { timeout: 4000 })).toBeInTheDocument()
+    rerender(ui('db-b'))
+    expect(screen.queryByText('1 way to make this faster.')).not.toBeInTheDocument()
+    await waitFor(() => expect(hosts).toEqual(['db-a', 'db-b']), { timeout: 4000 })
   })
 })

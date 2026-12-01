@@ -15,7 +15,7 @@ import { VariablesPanel } from './sqlBuilder/VariablesPanel';
 import { SchemaExplorer } from './sqlBuilder/SchemaExplorer';
 import { TemplatesPanel } from './sqlBuilder/TemplatesPanel';
 import { SpeedCheckPanel } from './sqlBuilder/SpeedCheckPanel';
-import { checkSpeed, type SpeedCheck } from '@/lib/speedCheck';
+import { AUTO_CHECK_DELAY_MS, checkSpeed, suggestionCount, type SpeedCheck } from '@/lib/speedCheck';
 import { ResultsTable } from './sqlBuilder/ResultsTable';
 import { extractVariables, formatSQL } from './sqlBuilder/sqlText';
 import { buildTemplates, keywordsFor, type SqlColumn, type SqlIntent } from './sqlBuilder/templates';
@@ -90,10 +90,14 @@ export function SQLQueryBuilder({
   const [replaced, setReplaced] = useState<string | null>(null);
   const [replacedBy, setReplacedBy] = useState<'template' | 'speed check'>('template');
   // The last speed check, and the statement it checked.
-  const [speed, setSpeed] = useState<{ result: SpeedCheck; query: string } | null>(null);
+  const [speed, setSpeed] = useState<{ result: SpeedCheck; query: string; connection: string } | null>(null);
   const [checkingSpeed, setCheckingSpeed] = useState(false);
   const [speedError, setSpeedError] = useState<string | null>(null);
   const speedAbort = useRef<AbortController | null>(null);
+  // The connection and statement last checked, so a pause checks each once.
+  const lastAutoChecked = useRef<string | null>(null);
+  // Set while a clicked check runs, which a check by itself must not cancel.
+  const clickedCheck = useRef<AbortController | null>(null);
   const [expanded, { open: openExpanded, close: closeExpanded }] = useDisclosure(false);
 
   // activeEditorRef points at the textarea that last had focus, so an insert
@@ -288,21 +292,31 @@ export function SQLQueryBuilder({
   };
 
   // runSpeedCheck plans the statement on the database without running it.
-  // It opens the Speed tab, so the toolbar button shows where the answer is.
-  const runSpeedCheck = async () => {
+  // Clicked, it opens the Speed tab, so the toolbar button shows where the
+  // answer is, and says why a check failed. Run by itself after a pause it
+  // does neither: a statement half written fails to plan most of the time,
+  // and the writer did not ask.
+  const runSpeedCheck = async (auto = false) => {
     if (!query.trim()) return;
-    setTab('speed');
+    if (!auto) setTab('speed');
     speedAbort.current?.abort();
     const controller = new AbortController();
     speedAbort.current = controller;
+    if (!auto) clickedCheck.current = controller;
     const checked = query;
+    const on = connectionKey;
+    // A click covers the statement as it stands: the pause after it must
+    // not check it again, which would cancel the clicked check.
+    lastAutoChecked.current = `${on}\n${checked}`;
     setCheckingSpeed(true);
-    setSpeedError(null);
+    if (!auto) setSpeedError(null);
     try {
       const result = await checkSpeed({ config: buildConfigPayload(), query: checked }, controller.signal);
-      setSpeed({ result, query: checked });
+      setSpeed({ result, query: checked, connection: on });
+      setSpeedError(null);
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
+      if (auto) return;
       setSpeed(null);
       setSpeedError(e?.message || 'The statement could not be checked');
     } finally {
@@ -310,8 +324,30 @@ export function SQLQueryBuilder({
         setCheckingSpeed(false);
         speedAbort.current = null;
       }
+      if (clickedCheck.current === controller) clickedCheck.current = null;
     }
   };
+
+  // The statement is checked by itself once it has stayed the same for a
+  // moment, so the advice is there before anyone thinks to ask for it. Only a
+  // statement not yet checked on this connection is, and never while another
+  // check is running: that one may be a click.
+  const connectionType = sourceType || config?.type || '';
+  const connectionKey = JSON.stringify([connectionType, vhost ?? '', config ?? {}]);
+  useEffect(() => {
+    if (!query.trim() || !connectionType || lastAutoChecked.current === `${connectionKey}\n${query}`) return;
+    const timer = setTimeout(() => {
+      if (clickedCheck.current) return;
+      void runSpeedCheck(true);
+    }, AUTO_CHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+    // runSpeedCheck reads the current query and connection on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, connectionKey]);
+
+  // What the check suggests, for the statement as it stands on this
+  // connection: advice for an earlier one is not pointed to.
+  const suggestions = speed && speed.query === query && speed.connection === connectionKey ? suggestionCount(speed.result) : 0;
 
   const applyRewrite = (sql: string) => {
     setReplaced(query);
@@ -367,7 +403,7 @@ export function SQLQueryBuilder({
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Check speed: plan the statement on the database without running it">
-          <ActionIcon variant="default" size="md" onClick={runSpeedCheck} loading={checkingSpeed} aria-label="Check speed">
+          <ActionIcon variant="default" size="md" onClick={() => runSpeedCheck()} loading={checkingSpeed} aria-label="Check speed">
             <IconGauge size={16} />
           </ActionIcon>
         </Tooltip>
@@ -405,7 +441,9 @@ export function SQLQueryBuilder({
           </Tabs.Tab>
           <Tabs.Tab value="schema" leftSection={<IconTable size={14} />}>Schema</Tabs.Tab>
           <Tabs.Tab value="templates" leftSection={<IconTemplate size={14} />}>Templates</Tabs.Tab>
-          <Tabs.Tab value="speed" leftSection={<IconGauge size={14} />}>Speed</Tabs.Tab>
+          <Tabs.Tab value="speed" leftSection={<IconGauge size={14} />}>
+            Speed{suggestions > 0 ? ` (${suggestions})` : ''}
+          </Tabs.Tab>
         </Tabs.List>
 
         <ScrollArea.Autosize mah={large ? '64vh' : 340} type="auto" offsetScrollbars pt="sm">
@@ -445,13 +483,12 @@ export function SQLQueryBuilder({
           </Tabs.Panel>
           <Tabs.Panel value="speed">
             <SpeedCheckPanel
-              engine={sourceType}
               result={speed?.result ?? null}
               loading={checkingSpeed}
               error={speedError}
               stale={speed !== null && speed.query !== query}
               hasStatement={query.trim() !== ''}
-              onCheck={runSpeedCheck}
+              onCheck={() => runSpeedCheck()}
               onApply={applyRewrite}
             />
           </Tabs.Panel>
@@ -488,6 +525,18 @@ export function SQLQueryBuilder({
               <Text size="xs" c="dimmed">
                 Run executes the statement on the database with the sample message. Rows it writes are real.
               </Text>
+            )}
+
+            {suggestions > 0 && tab !== 'speed' && (
+              <Group component="output" gap="xs">
+                <IconGauge size={14} color="var(--mantine-color-orange-filled)" aria-hidden />
+                <Text size="xs" c="dimmed">
+                  {suggestions === 1 ? '1 way to make this faster.' : `${suggestions} ways to make this faster.`}
+                </Text>
+                <Anchor component="button" type="button" size="xs" onClick={() => changeTab('speed')} aria-label="Show speed suggestions">
+                  Show
+                </Anchor>
+              </Group>
             )}
 
             {replaced !== null && (

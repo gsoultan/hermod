@@ -244,7 +244,35 @@ shown, and the page says how many times less work the planner estimates for it. 
 planner's estimate in its own units, not a duration: the page never shows a time it did not
 measure. **Undo** under the editor puts the original statement back.
 
-PostgreSQL only, for now; on another database the tab says so.
+The check runs by itself once the statement has stayed the same for about a second, so the
+advice is there before anyone asks for it. When it has something to suggest, the tab reads
+**Speed (n)** and a line under the editor says *n ways to make this faster* with **Show**; when it
+has nothing, nothing is shown. A check that ran by itself and failed (a statement half written
+does not plan) stays out of the way; **Check speed** shows why. On PostgreSQL each automatic
+check is planned and audited like a clicked one.
+
+Besides the plan, the statement's text is read for what costs the database work it need not do
+(`internal/advisor/querytext`), on every database:
+
+| Rule | Fires on | Advice |
+| :--- | :--- | :--- |
+| `select_star` | `*` or `t.*` in the outermost select list | Name only the columns the flow needs |
+| `write_without_where` | `UPDATE`/`DELETE` with no `WHERE` (or `LIMIT`) | It changes the whole table once per message |
+| `not_in_subquery` | `NOT IN (SELECT …)` | Use `NOT EXISTS`; offered as a rewrite |
+| `order_by_random` | `ORDER BY random()`, `RAND()`, `NEWID()` | Narrow first, or pick by key |
+| `offset_paging` | `OFFSET` of 1000 or more, or taken from the message | Page by key |
+| `union_distinct` | `UNION` without `ALL` | `UNION ALL` when duplicates cannot occur |
+| `leading_wildcard`, `function_on_column` | `LIKE '%…'`, `LOWER(col) = …`, `YEAR(col) = …` | Only where no plan is read: on PostgreSQL the plan decides, knowing the table's size and indexes |
+
+`x NOT IN (SELECT y FROM t [WHERE c])` is rewritten as
+`NOT EXISTS (SELECT 1 FROM t WHERE t.y = x [AND (c)])` when x is a message value or a qualified
+column, y a column, and the subquery one table with at most a `WHERE`. The two differ only when
+the subquery returns a NULL (NOT IN then returns no rows), and the page says so. On PostgreSQL 16,
+with the subquery's rows past `work_mem`, NOT IN planned at a cost of 53.5 million and the
+rewrite at 5,784, returning the same rows.
+
+On a database other than PostgreSQL only the text is read; the tab says index advice needs a
+PostgreSQL plan, and nothing reaches the database, so nothing is audited.
 
 ## Workflows as MCP tools
 

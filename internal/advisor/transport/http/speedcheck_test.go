@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
+	"github.com/gsoultan/hermod/internal/advisor/querytext"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
@@ -76,7 +77,7 @@ func TestSpeedCheckPlansTheTemplateAsTheEngineSendsIt(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if got.SQL != planned || len(got.Findings) != 1 {
+	if got.SQL != planned || len(got.Findings) == 0 || got.Findings[0].Rule != queryplan.RuleWrappedColumn {
 		t.Errorf("view = %+v", got)
 	}
 }
@@ -100,18 +101,73 @@ func TestSpeedCheckIsForEditorsOfTheVHost(t *testing.T) {
 	}
 }
 
-// Only PostgreSQL can be planned so far, and the answer says so rather than
-// failing on the database.
-func TestSpeedCheckSaysWhichDatabasesItReads(t *testing.T) {
+// Only PostgreSQL can be planned so far. Every other database still gets
+// the advice its text earns, and the answer says it was not planned rather
+// than failing on the database.
+func TestSpeedCheckReadsTheTextOfOtherDatabases(t *testing.T) {
 	mux := speedMux(t, func(context.Context, storage.Source, string) (queryplan.Check, error) {
 		t.Error("a MySQL source was planned")
 		return queryplan.Check{}, nil
 	})
-	body := pgBody("SELECT 1")
+	body := pgBody("UPDATE stock SET qty = 0")
 	body["config"].(map[string]any)["type"] = "mysql"
 	rec := postSpeed(t, mux, body, storage.RoleEditor, "team-a")
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PostgreSQL") {
-		t.Errorf("status %d: %s", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var got speedCheckView
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Planned || len(got.Findings) != 1 || got.Findings[0].Rule != querytext.RuleWriteWithoutWhere {
+		t.Errorf("view = %+v", got)
+	}
+}
+
+// On PostgreSQL the text's advice comes with the plan's, without repeating
+// what the plan reads better: whether a wrapped column defeats an index
+// depends on the table, which only the plan knows.
+func TestSpeedCheckAddsTheTextsAdviceToThePlans(t *testing.T) {
+	mux := speedMux(t, func(context.Context, storage.Source, string) (queryplan.Check, error) {
+		return queryplan.Check{Findings: []queryplan.Finding{{Rule: queryplan.RuleSmallTable}}}, nil
+	})
+	rec := postSpeed(t, mux, pgBody("SELECT * FROM customers WHERE LOWER(email) = {{.email}}"), storage.RoleEditor, "team-a")
+	var got speedCheckView
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	var rules []string
+	for _, f := range got.Findings {
+		rules = append(rules, f.Rule)
+	}
+	if !got.Planned || strings.Join(rules, ",") != "small_table,select_star" {
+		t.Errorf("planned %v, rules %v", got.Planned, rules)
+	}
+}
+
+// NOT IN over a subquery is rewritten as NOT EXISTS, and offered once the
+// database has planned it.
+func TestSpeedCheckRewritesNotIn(t *testing.T) {
+	var plannedRewrite string
+	mux := speedMux(t, func(_ context.Context, _ storage.Source, sql string) (queryplan.Check, error) {
+		if strings.Contains(sql, "NOT EXISTS") {
+			plannedRewrite = sql
+			return queryplan.Check{Cost: 5784}, nil
+		}
+		return queryplan.Check{Cost: 53535317}, nil
+	})
+	q := "SELECT o.id FROM orders o WHERE o.customer_id NOT IN (SELECT b.id FROM blocked b WHERE b.since < {{.at}})"
+	rec := postSpeed(t, mux, pgBody(q), storage.RoleEditor, "team-a")
+	var got speedCheckView
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := "SELECT o.id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM blocked b WHERE b.id = o.customer_id AND (b.since < {{.at}}))"
+	if got.Rewritten != want || got.RewrittenCost != 5784 {
+		t.Errorf("view = %+v", got)
+	}
+	if plannedRewrite != "SELECT o.id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM blocked b WHERE b.id = o.customer_id AND (b.since < $1))" {
+		t.Errorf("rewrite planned as %q", plannedRewrite)
 	}
 }
 
