@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gsoultan/hermod/internal/advisor/cdcwatch"
 	advisorhttp "github.com/gsoultan/hermod/internal/advisor/transport/http"
 	"github.com/gsoultan/hermod/internal/agenthub"
 	agenthttp "github.com/gsoultan/hermod/internal/agenthub/transport/http"
@@ -104,6 +105,11 @@ type Server struct {
 	environments     *environment.Service
 	stopEnvironments func()
 
+	// cdcWatch looks for change logs on source databases that nobody reads
+	// and warns before they fill the disk. It only reads.
+	cdcWatch     *cdcwatch.Watcher
+	stopCDCWatch func()
+
 	// updater checks for and installs Hermod releases. Nil in a server built
 	// without one (tests, tools), where the update routes answer 503.
 	updater *selfupdate.Service
@@ -164,6 +170,8 @@ func NewServer(registry *registry.Registry, store storage.Storage, cfg *config.C
 	s.stopEnvironments = stopWatch
 	go s.environments.Watch(watchCtx, environmentWatchInterval)
 
+	s.startCDCWatch()
+
 	// Scheduled backups, when a destination is configured. There is no default
 	// directory: a backup carries every credential in the deployment in
 	// plaintext, so writing one unattended is something an operator asks for
@@ -219,6 +227,7 @@ func (s *Server) Routes() http.Handler {
 	executionsH := executionshttp.NewExecutionsHandler(s.Handler)
 	insightsH := advisorhttp.NewInsightsHandler(s.Handler)
 	diagnosisH := advisorhttp.NewDiagnosisHandler(s.Handler)
+	cdcWatchH := advisorhttp.NewCDCWatchHandler(s.Handler, s.cdcWatch)
 	speedCheckH := advisorhttp.NewSpeedCheckHandler(s.Handler)
 	sourceH := sourcehttp.NewSourceHandler(s.Handler)
 	sinkH := sinkhttp.NewSinkHandler(s.Handler)
@@ -268,6 +277,7 @@ func (s *Server) Routes() http.Handler {
 	executionsH.RegisterExecutionRoutes(mux)
 	insightsH.RegisterInsightsRoutes(mux)
 	diagnosisH.RegisterDiagnosisRoutes(mux)
+	cdcWatchH.RegisterCDCWatchRoutes(mux)
 	speedCheckH.RegisterSpeedCheckRoutes(mux)
 	sourceH.RegisterSourceRoutes(mux)
 	sinkH.RegisterSinkRoutes(mux)
@@ -538,6 +548,10 @@ func (s *Server) currentStorage() storage.Storage {
 }
 
 func (s *Server) Stop() {
+	if s.stopCDCWatch != nil {
+		s.stopCDCWatch()
+		s.stopCDCWatch = nil
+	}
 	if s.stopEnvironments != nil {
 		s.stopEnvironments()
 		s.stopEnvironments = nil

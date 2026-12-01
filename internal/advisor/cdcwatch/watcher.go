@@ -43,7 +43,7 @@ type Deps struct {
 	// Check checks one database. Nil opens a connection of its own, runs
 	// Run and closes it.
 	Check func(ctx context.Context, driver, connStr string, in Input) (Report, error)
-	// Alert sends a notification at level ERROR, WARNING or INFO. Nil sends
+	// Alert sends a notification at level ERROR, WARN or INFO. Nil sends
 	// none.
 	Alert func(ctx context.Context, level, title, message string)
 	// BaseURL is where the UI is reached, for links; "" for none.
