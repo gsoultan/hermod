@@ -11,6 +11,8 @@ export interface ChangesMissing {
   last_read_at?: string
   oldest_kept_at?: string
   cause: string
+  /** What keeps it from happening again, when the source knows better than retentionFix. */
+  fix?: string
 }
 
 export type GapChoice = 'reread' | 'continue'

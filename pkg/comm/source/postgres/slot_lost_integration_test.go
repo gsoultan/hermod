@@ -82,6 +82,9 @@ func TestALostSlotIsReportedUntilAccepted(t *testing.T) {
 	if err := first.Ack(ctx, msg); err != nil {
 		t.Fatalf("ack: %v", err)
 	}
+	// Carried to the later sources as the registry carries it: saved
+	// with the acknowledgement, restored on the next start.
+	state := first.GetState()
 	_ = first.Close()
 
 	// Lost: written while the slot is down, then pushed out of the WAL.
@@ -96,6 +99,7 @@ func TestALostSlotIsReportedUntilAccepted(t *testing.T) {
 	}
 
 	second := open()
+	second.SetState(state)
 	_, err = second.Read(ctx)
 	_ = second.Close()
 	gap, ok := errors.AsType[*hermod.ChangesMissing](err)
@@ -110,6 +114,7 @@ func TestALostSlotIsReportedUntilAccepted(t *testing.T) {
 	}
 
 	third := open()
+	third.SetState(state)
 	third.SetAcceptedGap(gap.Key())
 	t.Cleanup(func() { _ = third.Close() })
 	insertLater(3)

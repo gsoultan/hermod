@@ -68,6 +68,9 @@ type MySQLSource struct {
 	// acceptedGap is the position ("file:pos") a person agreed to continue
 	// from after the server purged binlogs the reader had not read yet.
 	acceptedGap string
+	// server identifies the server the binlog position belongs to, so a
+	// position is never followed on another one after a failover.
+	server string
 
 	// done is closed by Close, and is what lets a row handler blocked on a full
 	// buffer give up instead of holding the reader open forever.
@@ -130,7 +133,15 @@ func (m *MySQLSource) log(level, msg string, keysAndValues ...any) {
 	m.mu.Lock()
 	logger := m.logger
 	m.mu.Unlock()
+	logTo(logger, level, msg, keysAndValues...)
+}
 
+// logLocked logs while m.mu is already held, as init holds it.
+func (m *MySQLSource) logLocked(level, msg string, keysAndValues ...any) {
+	logTo(m.logger, level, msg, keysAndValues...)
+}
+
+func logTo(logger hermod.Logger, level, msg string, keysAndValues ...any) {
 	if logger == nil {
 		// Fallback to standard log if no structured logger is set, to ensure timestamps
 		if len(keysAndValues) > 0 {
@@ -203,6 +214,9 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		// A resumed reader whose binlog was purged fails with error 1236,
 		// which looks like an outage and is retried forever. Say what it is
 		// instead, until a person chooses to re-read or accept the gap.
+		if err := m.followServer(ctx); err != nil {
+			return err
+		}
 		if m.ackedPos.Name != "" {
 			oldest, err := oldestBinlog(ctx, m.db)
 			if err != nil {
@@ -544,7 +558,7 @@ func (m *MySQLSource) GetState() map[string]string {
 	if m.ackedPos.Name == "" && !m.initialLoadComplete {
 		return nil
 	}
-	state := make(map[string]string, 3)
+	state := make(map[string]string, 4)
 	if m.ackedPos.Name != "" {
 		state["binlog_file"] = m.ackedPos.Name
 		state["binlog_pos"] = strconv.FormatUint(uint64(m.ackedPos.Pos), 10)
@@ -555,6 +569,9 @@ func (m *MySQLSource) GetState() map[string]string {
 	// backfilled again on every restart.
 	if m.initialLoadComplete {
 		state["initial_load"] = "done"
+	}
+	if m.server != "" {
+		state["server"] = m.server
 	}
 	return state
 }
@@ -570,6 +587,7 @@ func (m *MySQLSource) SetState(state map[string]string) {
 	if state["initial_load"] == "done" {
 		m.initialLoadComplete = true
 	}
+	m.server = state["server"]
 }
 
 func (m *MySQLSource) IsReady(ctx context.Context) error {

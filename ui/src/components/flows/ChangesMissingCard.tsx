@@ -55,7 +55,7 @@ export function ChangesMissingCard({ workflowId, canEdit }: Props) {
         <Text size="xs" c="dimmed">
           Last read <Code>{g.last_read}</Code> · oldest still kept <Code>{g.oldest_kept}</Code>
         </Text>
-        <Text size="sm">{retentionFix(g.engine)}</Text>
+        <Text size="sm">{g.fix || retentionFix(g.engine)}</Text>
         {canEdit ? (
           <Group gap="xs" wrap="wrap">
             <Button size="xs" color="red" loading={resolve.isPending && resolve.variables === 'reread'}
