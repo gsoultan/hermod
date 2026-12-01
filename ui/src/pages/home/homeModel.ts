@@ -61,6 +61,16 @@ export function attentionItems({ workflows, stats, deadLettersQueued, waiting }:
   const items: AttentionItem[] = [];
   for (const wf of workflows) {
     if (!isStopped(wf)) continue;
+    if (normalizeWorkflowStatus(wf.status).label === 'Changes missing') {
+      items.push({
+        key: `wf-${wf.id}`,
+        tone: 'err',
+        title: `${wf.name} stopped: changes are missing`,
+        detail: "Its source's change log no longer holds the changes it was due to read. Re-read the table or continue with the gap.",
+        action: { label: 'Choose what to do', to: `/workflows/${wf.id}` },
+      });
+      continue;
+    }
     items.push({
       key: `wf-${wf.id}`,
       tone: 'err',
