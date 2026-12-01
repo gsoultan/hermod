@@ -14,11 +14,12 @@ package preflight
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
-	_ "github.com/go-sql-driver/mysql"
+	mysqldriver "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -86,14 +87,22 @@ func TestMySQLPreflightReadsARealServer(t *testing.T) {
 // read from the server's own SHOW GRANTS.
 func TestMySQLPreflightNamesTheMissingGrant(t *testing.T) {
 	admin := open(t, "mysql", "MYSQL_DSN")
+	// The account may read only the DSN's own database. This used to grant on
+	// shop.*, the local test database, so in CI, whose DSN names hermod_it,
+	// the connection itself was refused before any check ran.
+	parsed, err := mysqldriver.ParseDSN(os.Getenv("MYSQL_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := fmt.Sprintf("GRANT SELECT ON `%s`.* TO 'preflight_ro'@", parsed.DBName)
 	for _, q := range []string{
 		// Both hosts: a MariaDB install's anonymous ''@'localhost' would
 		// otherwise win over '%' for a connection from the same machine.
 		"DROP USER IF EXISTS 'preflight_ro'@'%', 'preflight_ro'@'localhost'",
 		"CREATE USER 'preflight_ro'@'%' IDENTIFIED BY 'ro'",
 		"CREATE USER 'preflight_ro'@'localhost' IDENTIFIED BY 'ro'",
-		"GRANT SELECT ON shop.* TO 'preflight_ro'@'%'",
-		"GRANT SELECT ON shop.* TO 'preflight_ro'@'localhost'",
+		grant + "'%'",
+		grant + "'localhost'",
 	} {
 		if _, err := admin.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
