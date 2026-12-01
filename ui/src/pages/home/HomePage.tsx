@@ -13,6 +13,7 @@ import { PageHeader, Row, RowList } from '@/components/rows';
 import { FlowRow } from '@/components/flows/FlowRow';
 import { useToggleFlow } from '@/components/flows/useToggleFlow';
 import { useWaitingApprovals } from '@/lib/approvals';
+import { cdcAttention, cdcWatchList, inVHost } from '@/lib/cdcWatch';
 import { attentionItems, greeting, isFirstRun, statusLine, topProblems } from './homeModel';
 import { useWorkflowErrors, type WorkflowError } from '@/lib/workflowErrors';
 import { fromTo } from '@/pages/workflows/flowsModel';
@@ -57,6 +58,10 @@ export function HomePage({ now = new Date() }: HomePageProps) {
     refetchInterval: 60_000,
   });
 
+  // What the change capture watch found on the source databases. The server
+  // leaves out what the caller may not see; the picker narrows it further.
+  const { data: cdc } = useQuery({ queryKey: ['cdc-watch'], queryFn: cdcWatchList, refetchInterval: 60_000 });
+
   const { data: errorsData } = useWorkflowErrors(selectedVHost, 'open');
   // Errors age by the real clock; `now` is only the greeting's.
   const clock = new Date();
@@ -64,14 +69,18 @@ export function HomePage({ now = new Date() }: HomePageProps) {
 
   const workflows = workflowsData?.data ?? [];
   const total = workflowsData?.total ?? workflows.length;
-  const items = attentionItems({
-    workflows,
-    stats,
-    deadLettersQueued: deadLetters?.queued ?? 0,
-    waiting,
-    errors,
-    now: clock,
-  });
+  // A database filling its disk takes every flow on it down, so it leads.
+  const items = [
+    ...cdcAttention(inVHost(cdc, selectedVHost)),
+    ...attentionItems({
+      workflows,
+      stats,
+      deadLettersQueued: deadLetters?.queued ?? 0,
+      waiting,
+      errors,
+      now: clock,
+    }),
+  ];
   const top = items.some((i) => i.key === 'errors') ? topProblems(errors, clock) : [];
   const firstRun = !flowsLoading && isFirstRun(stats, workflows);
 

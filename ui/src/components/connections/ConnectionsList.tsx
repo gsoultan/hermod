@@ -12,6 +12,7 @@ import { LiveStatusIndicator } from '@/components/common/LiveStatusIndicator';
 import { useWorkspaceFilterOptions, useWorkspaces } from '@/components/common/WorkspaceSelect';
 import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows';
 import type { Sink, Source, Worker, Workflow } from '@/types';
+import { cdcBadge, cdcWatchList, entryFor } from '@/lib/cdcWatch';
 import { connectionDetail, connectionState, liveStatusFor, type ConnectionKind } from './connectionModel';
 
 const PAGE_SIZE = 30;
@@ -68,6 +69,8 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
     staleTime: 30_000,
     refetchInterval: false,
   });
+  // What the change capture watch found on each source's database.
+  const { data: cdc } = useQuery({ queryKey: ['cdc-watch'], queryFn: cdcWatchList, enabled: kind === 'source', staleTime: 60_000 });
   const items = response?.data || [];
   const total = response?.total || 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
@@ -136,6 +139,7 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
           {items.map((item) => {
             const live = liveStatusFor(liveStatuses, kind, item.id);
             const state = connectionState(item, live);
+            const cdcState = kind === 'source' ? cdcBadge(entryFor(cdc, item.id)) : null;
             return (
               <Row
                 key={item.id}
@@ -146,6 +150,7 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
                 state={
                   <Group gap="md" wrap="nowrap">
                     <StatePill tone={state.tone}>{state.label}</StatePill>
+                    {cdcState && <StatePill tone={cdcState.tone}>{cdcState.label}</StatePill>}
                     <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{usedBy(usersOf(item.id).length)}</Text>
                   </Group>
                 }
