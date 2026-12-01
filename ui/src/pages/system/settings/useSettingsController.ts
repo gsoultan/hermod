@@ -114,6 +114,9 @@ export function useSettingsController() {
     email_dead_letters: false,
     telegram_dead_letters: false,
     dead_letter_hide_payload: false,
+    // Stored as "off" so a server without them reads as on.
+    failure_alerts_off: false,
+    recovery_alerts_off: false,
   })
 
   // Settings holds dozens of independent fields across six tabs with no single

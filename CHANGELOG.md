@@ -7,6 +7,22 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — every error in every flow, in one place
+
+Seeing why flows failed meant opening each flow and reading its log, runs and dead letters one by one;
+a failure was summed nowhere. **Activity › Errors**, now the first tab of Activity, lists every
+problem across every flow: messages failing at one step or sink for one cause, grouped and counted,
+and flows that stopped on an error. Each row reads where it stands ("Still failing", "Stopped", "No
+failures since 14:33"), how many messages failed and since when, and opens in place to show the
+error or Hermod's diagnosis with its best fix, and links to the flow, a failed run and the flow's dead
+letters. Editors can mark a problem fixed; it comes back if it fails again. Home replaces its row per
+stopped flow with one row ("2 flows are failing, 1 has stopped") and the top three problems, and the
+Activity sidebar item shows how many need fixing. A new alert goes through the configured channels
+when messages keep failing in a running flow, at most once every 15 minutes per problem, and another
+when it has been quiet for 15 minutes. Both are on by default and can be switched off under Settings ›
+Connectivity › Failure alerts. A flow that stops still gets only the existing Workflow Error alert.
+Problems are kept for 30 days in a new `workflow_errors` table (SQL) or collection (MongoDB).
+
 ### Changed — a timed-out lookup says what to do, laid out, instead of one long sentence
 
 When a DB Lookup ran out of time, Hermod already checked why, but showed what it found as one

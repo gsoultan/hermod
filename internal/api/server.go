@@ -66,6 +66,7 @@ import (
 	workerhttp "github.com/gsoultan/hermod/internal/worker/transport/http"
 	builderhttp "github.com/gsoultan/hermod/internal/workflow/builder/transport/http"
 	workflowhttp "github.com/gsoultan/hermod/internal/workflow/transport/http"
+	workflowerrorshttp "github.com/gsoultan/hermod/internal/workflowerrors/transport/http"
 	wshttp "github.com/gsoultan/hermod/internal/ws/transport/http"
 	agentpb "github.com/gsoultan/hermod/pkg/agent/proto"
 	grpcsource "github.com/gsoultan/hermod/pkg/comm/source/grpc"
@@ -251,6 +252,7 @@ func (s *Server) Routes() http.Handler {
 	aiBudgetH := aibudgethttp.NewHandler(s.Handler)
 	agentH := agenthttp.NewHandler(s.Handler, agenthub.Default)
 	deadLetterH := deadletterhttp.NewHandler(s.Handler)
+	workflowErrorsH := workflowerrorshttp.NewHandler(s.Handler)
 	lineageH := lineagehttp.NewHandler(s.Handler)
 	if s.environments == nil {
 		s.environments = envhttp.NewService(s.Handler, environment.NewHTTPRemote())
@@ -283,6 +285,7 @@ func (s *Server) Routes() http.Handler {
 	sinkH.RegisterSinkRoutes(mux)
 	approvalH.RegisterApprovalRoutes(mux)
 	deadLetterH.RegisterRoutes(mux)
+	workflowErrorsH.RegisterRoutes(mux)
 	authH.RegisterAuthRoutes(mux)
 	infraH.RegisterInfrastructureRoutes(mux)
 	schemaH.RegisterSchemaRoutes(mux)

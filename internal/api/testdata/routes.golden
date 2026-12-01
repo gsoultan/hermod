@@ -126,6 +126,7 @@ GET /api/worker/vhosts/{vhost}/secrets/{name}
 GET /api/workers
 GET /api/workers/recommend
 GET /api/workers/{id}
+GET /api/workflow-errors
 GET /api/workflows
 GET /api/workflows/pii-stats
 GET /api/workflows/{export_id}/export
@@ -292,6 +293,7 @@ POST /api/workers/{id}/heartbeat
 POST /api/workers/{id}/live-status
 POST /api/workers/{id}/shutdown
 POST /api/workers/{id}/start
+POST /api/workflow-errors/{id}/fix
 POST /api/workflows
 POST /api/workflows/batch/delete
 POST /api/workflows/batch/toggle

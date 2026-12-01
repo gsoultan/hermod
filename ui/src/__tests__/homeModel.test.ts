@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EMPTY_STATS } from '@/hooks/useDashboardStream'
-import { attentionItems, greeting, isFirstRun, statusLine } from '@/pages/home/homeModel'
+import { attentionItems, greeting, isFirstRun, statusLine, topProblems } from '@/pages/home/homeModel'
+import type { WorkflowError } from '@/lib/workflowErrors'
 
 const NONE = { releases: 0, held: 0, requests: 0, total: 0 }
 
@@ -84,6 +85,55 @@ describe('what needs you', () => {
       '1 message is waiting in Dead letters',
       '1 sink stopped accepting writes',
     ])
+  })
+})
+
+const NOW = new Date('2026-12-01T10:00:00')
+const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString()
+const problem = (over: Partial<WorkflowError>): WorkflowError => ({
+  id: 'e', vhost: 'default', workflow_id: 'wf', kind: 'messages', cause_key: 'text:x', headline: 'It failed', error: 'boom',
+  count: 1, first_failed_at: minutesAgo(10), last_failed_at: minutesAgo(1), dead_lettered: false, traced: false,
+  workflow_name: 'Flow', step_name: 'Step', workflow_active: true, workflow_status: 'running', ...over,
+})
+
+describe('errors on Home', () => {
+  // Asked Dec 2026: "on home if I see the errors, what is the UI?" One row
+  // says how many flows fail and opens Activity › Errors, instead of a row
+  // per stopped flow that each led somewhere different.
+  const errors = [
+    problem({ id: 'e1', workflow_id: 'inv', workflow_name: 'Invoices to SAP', headline: 'SAP refused the connection', count: 214 }),
+    problem({ id: 'e2', workflow_id: 'ord', workflow_name: 'Orders sync', headline: 'Lookup too slow', count: 3 }),
+    problem({ id: 'e3', workflow_id: 'crm', workflow_name: 'CRM contacts', kind: 'stopped', workflow_status: 'error', last_failed_at: minutesAgo(30) }),
+    // Quiet now, but its message still failed today: 214 + 3 + 1.
+    problem({ id: 'e4', workflow_id: 'old', workflow_name: 'Quiet one', last_failed_at: minutesAgo(120) }),
+  ]
+
+  it('says it in one row that opens Activity › Errors', () => {
+    const items = attentionItems({
+      workflows: [wf({ id: 'crm', name: 'CRM contacts', status: 'error' })],
+      stats: EMPTY_STATS, deadLettersQueued: 0, waiting: NONE, errors, now: NOW,
+    })
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      key: 'errors',
+      tone: 'err',
+      title: '2 flows are failing, 1 has stopped',
+      detail: 'Invoices to SAP, Orders sync and CRM contacts. 218 messages failed today.',
+      action: { label: 'See the errors', to: '/activity', search: { tab: 'errors' } },
+    })
+  })
+
+  it('still names a flow that stopped before Errors knew about it', () => {
+    const items = attentionItems({
+      workflows: [wf({ id: 'a', name: 'Orders to warehouse', status: 'error' })],
+      stats: EMPTY_STATS, deadLettersQueued: 0, waiting: NONE, errors: [errors[0]], now: NOW,
+    })
+    expect(items.map((i) => i.title)).toEqual(['1 flow is failing', 'Orders to warehouse stopped'])
+  })
+
+  it('picks the top three problems to show under it', () => {
+    expect(topProblems(errors, NOW).map((e) => e.id)).toEqual(['e1', 'e2', 'e3'])
+    expect(topProblems([errors[3]], NOW)).toEqual([])
   })
 })
 

@@ -88,6 +88,14 @@ type NotificationSettings struct {
 	// DeadLetterHidePayload leaves message contents out of the digest on
 	// every channel.
 	DeadLetterHidePayload bool `json:"dead_letter_hide_payload"`
+
+	// FailureAlertsOff silences the alert sent when messages keep failing at
+	// a step of a running workflow (Activity › Errors). Off rather than on so
+	// that settings saved before the switch existed keep the alert.
+	FailureAlertsOff bool `json:"failure_alerts_off"`
+	// RecoveryAlertsOff silences the follow-up sent once such a problem has
+	// stopped failing.
+	RecoveryAlertsOff bool `json:"recovery_alerts_off"`
 }
 
 // smtpConfigured reports whether email has a server and a recipient.

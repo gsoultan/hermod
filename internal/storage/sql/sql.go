@@ -226,6 +226,7 @@ func (s *sqlStorage) Init(ctx context.Context) error {
 		s.queries.get(QueryInitAIUsageTable),
 		s.queries.get(QueryInitAgentsTable),
 		s.queries.get(QueryInitDeadLettersTable),
+		s.queries.get(QueryInitWorkflowErrorsTable),
 		s.queries.get(QueryInitWorkersTable),
 		s.queries.get(QueryInitApprovalsTable),
 		s.queries.get(QueryInitSettingsTable),
@@ -410,6 +411,10 @@ func (s *sqlStorage) Init(ctx context.Context) error {
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_vhost_failed ON dead_letters(vhost, failed_at DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_wf_failed ON dead_letters(workflow_id, failed_at DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_failed ON dead_letters(failed_at)",
+		// Activity › Errors lists a vhost's problems, latest failure first;
+		// the purge removes them by age.
+		"CREATE INDEX IF NOT EXISTS idx_workflow_errors_vhost_last ON workflow_errors(vhost, last_failed_at DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_workflow_errors_last ON workflow_errors(last_failed_at)",
 		// Every park looks for the waiting row of its record in its workflow.
 		// MySQL refuses an unprefixed TEXT column in an index, and errors here
 		// are ignored, so there it falls back to idx_dead_letters_wf_failed.

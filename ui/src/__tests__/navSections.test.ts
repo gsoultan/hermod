@@ -115,10 +115,18 @@ describe('hub tabs follow the role', () => {
   })
 
   it('keeps the audit log and machine learning behind their roles', () => {
-    expect(activityTabs('Viewer').map((t) => t.value)).toEqual(['logs', 'dead-letters', 'health', 'lineage', 'compliance', 'ai-budget'])
+    expect(activityTabs('Viewer').map((t) => t.value)).toEqual(['errors', 'logs', 'dead-letters', 'health', 'lineage', 'compliance', 'ai-budget'])
     expect(activityTabs('Editor').map((t) => t.value)).toContain('ml')
     expect(activityTabs('Editor').map((t) => t.value)).not.toContain('audit')
-    expect(activityTabs('Administrator').map((t) => t.value)).toEqual(['logs', 'dead-letters', 'health', 'audit', 'lineage', 'compliance', 'ml', 'ai-budget'])
+    expect(activityTabs('Administrator').map((t) => t.value)).toEqual(['errors', 'logs', 'dead-letters', 'health', 'audit', 'lineage', 'compliance', 'ml', 'ai-budget'])
+  })
+
+  // Asked Dec 2026: "do we need to go through the workflows one by one to see
+  // the errors?" Errors is the first tab so the answer is one click, and it
+  // carries how many problems need fixing.
+  it('opens Activity on Errors, counting what needs fixing', () => {
+    expect(activityTabs('Viewer', 3)[0]).toEqual({ value: 'errors', label: 'Errors', count: 3 })
+    expect(activityTabs('Viewer')[0].count).toBe(0)
   })
 
   it('shows secrets only to those who may change them', () => {
