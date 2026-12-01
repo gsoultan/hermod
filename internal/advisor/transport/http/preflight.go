@@ -70,7 +70,7 @@ func (h *PreflightHandler) Preflight(w http.ResponseWriter, r *http.Request) {
 		h.JsonError(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	case err != nil:
-		h.JsonError(w, err.Error(), http.StatusBadGateway)
+		h.JsonError(w, "Pre-flight failed: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

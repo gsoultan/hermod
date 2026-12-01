@@ -4,7 +4,7 @@
 database?" before a flow ever starts. `POST /api/sources/preflight`
 (EditorOnly, vhost checked with `AllowConnectorVHost`) takes `{type, vhost,
 config}`; 204 when `use_cdc` is `"false"`, 422 for a type it does not know,
-502 when the database cannot be read.
+400 when the database cannot be read, as for Test Connection: an unreachable host is the form's problem, not a server fault.
 
 Shape: `Run` reads facts (`readPostgres`, `readMySQL`, `readSQLServer`) into
 plain structs, and pure `assess*` functions turn facts into checks. Tests drive

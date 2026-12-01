@@ -81,7 +81,11 @@ func TestPreflightAnswers(t *testing.T) {
 		{"another vhost's editor", pgSource, storage.RoleEditor, []string{"team-b"}, nil, http.StatusForbidden},
 		{"change capture off", `{"type":"postgres","vhost":"team-a","config":{"use_cdc":"false"}}`, storage.RoleEditor, []string{"team-a"}, nil, http.StatusNoContent},
 		{"a type with no checks", pgSource, storage.RoleEditor, []string{"team-a"}, preflight.ErrUnsupported, http.StatusUnprocessableEntity},
-		{"a database that does not answer", pgSource, storage.RoleEditor, []string{"team-a"}, errors.New("dial tcp: refused"), http.StatusBadGateway},
+		// The database named in the form not answering is the form's problem,
+		// as it is for Test Connection, not Hermod's: a 502 here read as a
+		// server fault, to monitoring and to the E2E suite, on every Test of
+		// an unreachable host.
+		{"a database that does not answer", pgSource, storage.RoleEditor, []string{"team-a"}, errors.New("dial tcp: refused"), http.StatusBadRequest},
 		{"a bad body", `{`, storage.RoleEditor, []string{"team-a"}, nil, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
