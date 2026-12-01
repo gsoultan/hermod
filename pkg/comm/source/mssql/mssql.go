@@ -45,8 +45,11 @@ type MSSQLSource struct {
 	tableLSNs map[string][]byte // table name -> last acked LSN
 	buffer    []hermod.Message
 	captures  map[string]string // table name -> capture instance name
-	logger    hermod.Logger
-	msgChan   chan hermod.Message
+	// acceptedGap is the oldest LSN a person agreed to continue from after
+	// changes went missing; nil when none (see SetAcceptedGap).
+	acceptedGap []byte
+	logger      hermod.Logger
+	msgChan     chan hermod.Message
 }
 
 func NewMSSQLSource(connString string, tables []string, autoEnableCDC bool, useCDC bool) *MSSQLSource {
@@ -682,20 +685,20 @@ func (m *MSSQLSource) pollTable(ctx context.Context, table, capture string, maxL
 
 	m.mu.Lock()
 	fromLSN := m.tableLSNs[table]
+	accepted := m.acceptedGap
 	m.mu.Unlock()
 
-	if fromLSN == nil {
+	switch resume(fromLSN, minLSN, accepted) {
+	case resumeAtOldest:
 		fromLSN = minLSN
-	} else {
-		// Use the max of lastLSN and minLSN to handle log truncation
-		if bytes.Compare(fromLSN, minLSN) < 0 {
-			fromLSN = minLSN
-		} else {
-			err = db.QueryRowContext(ctx, queryIncrementLSN, fromLSN).Scan(&fromLSN)
-			if err != nil {
-				return nil, fmt.Errorf("failed to increment lsn: %w", err)
-			}
+	case resumeAfterLast:
+		err = db.QueryRowContext(ctx, queryIncrementLSN, fromLSN).Scan(&fromLSN)
+		if err != nil {
+			return nil, fmt.Errorf("failed to increment lsn: %w", err)
 		}
+	case resumeMissing:
+		// Skipping ahead here used to lose the changes without a word.
+		return nil, changesMissing(ctx, db, table, fromLSN, minLSN)
 	}
 
 	if bytes.Compare(fromLSN, maxLSN) > 0 {

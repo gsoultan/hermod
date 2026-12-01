@@ -52,6 +52,8 @@ const (
 
 	queryIncrementLSN = "SELECT sys.fn_cdc_increment_lsn(@p1)"
 
+	queryMapLSNToTime = "SELECT sys.fn_cdc_map_lsn_to_time(@p1)"
+
 	queryGetTableChangesFormat = "SELECT * FROM cdc.fn_cdc_get_all_changes_%s(@p1, @p2, 'all') ORDER BY __$start_lsn, __$seqval"
 	queryDiscoverDatabases     = "SELECT name FROM sys.databases WHERE name NOT IN ('master', 'tempdb', 'model', 'msdb')"
 	queryDiscoverTables        = "SELECT s.name + '.' + t.name FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id WHERE s.name NOT IN ('sys', 'information_schema', 'cdc')"

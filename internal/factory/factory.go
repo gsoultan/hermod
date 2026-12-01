@@ -201,7 +201,10 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		src = pgSrc
 	case "mssql":
 		autoEnable := cfg.Config["auto_enable_cdc"] != "false"
-		src = mssql.NewMSSQLSource(connString, tables, autoEnable, useCDC)
+		msSrc := mssql.NewMSSQLSource(connString, tables, autoEnable, useCDC)
+		// Set when a person chose to continue past missing changes.
+		msSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
+		src = msSrc
 	case "mysql":
 		mySrc := mysql.NewMySQLSource(connString, useCDC)
 		mySrc.SetTables(tables...)

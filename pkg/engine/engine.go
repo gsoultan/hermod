@@ -58,6 +58,8 @@ type Engine struct {
 	sinkTypes []string
 
 	onStatusChange func(telemetry.StatusUpdate)
+	// changesMissing is the gap the source last reported; nil when none.
+	changesMissing atomic.Pointer[hermod.ChangesMissing]
 	// onStall is the supervisor hook: see SetOnStall.
 	onStall func(reason string)
 	// unroutableCount/unroutableLastLog track messages acknowledged with no sink
@@ -436,6 +438,7 @@ func (e *Engine) GetStatus() telemetry.StatusUpdate {
 		AvgLatency:      latency,
 		Lag:             lag,
 		Throughput:      e.statusTracker.GetMPS(),
+		ChangesMissing:  e.changesMissing.Load(),
 
 		SinkCBStatuses: make(map[string]string),
 		SinkBufferFill: make(map[string]float64)}
