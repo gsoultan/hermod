@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
+import { useSessionStore } from '@/auth/session'
 import type { Diagnosis } from '@/lib/diagnosis'
 import type { Tone } from '@/components/rows'
 
@@ -137,9 +138,15 @@ export const workflowErrorKeys = {
   list: (vhost: string, status: 'open' | 'all', days: number) => ['workflow-errors', vhost, status, days] as const,
 }
 
-/** The problems of the selected vhost; refreshed every 30 seconds. */
+/**
+ * The problems of the selected vhost; refreshed every 30 seconds. Nothing is
+ * asked before someone signs in: the sidebar's count is rendered on the
+ * sign-in page too, and a 401 there sends the app back to sign-in, in a loop.
+ */
 export function useWorkflowErrors(vhost: string, status: 'open' | 'all' = 'open', days = 7) {
+  const signedIn = useSessionStore((s) => s.status === 'authenticated')
   return useQuery({
+    enabled: signedIn,
     queryKey: workflowErrorKeys.list(vhost, status, days),
     queryFn: async () => {
       const v = encodeURIComponent(vhost || 'all')
