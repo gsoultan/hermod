@@ -155,6 +155,11 @@ What the agent can do is fixed by the workflow, not by the data:
 
 Live runs appear when the workflow's trace sample rate is above 0; manual runs are always traced.
 
+A run's duration is the wall-clock time from the moment its message arrived to the moment its last step
+finished. A step's duration is that step's own time, including any wait for a free connection; a sink step
+covers every attempt and the waits between retries. The built-in `router` step and a pipeline's sub-steps
+overlap the steps inside them, so adding up the steps of a run counts some time twice.
+
 Any node can retry on its own: `config.retry = {"maxAttempts": 3, "backoff": "1s", "maxBackoff": "30s",
 "on": "<error regexp>"}`. After the last attempt the record goes to the dead-letter queue as before. A failure the
 node marks permanent (`hermod.ErrPermanent`, e.g. a refusal Metis Decision got from Metis) is not retried.

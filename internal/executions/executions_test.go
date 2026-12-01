@@ -260,3 +260,58 @@ func TestFromTraceCarriesAFailedStepsDiagnosis(t *testing.T) {
 		t.Errorf("diagnoses = %+v, %+v; want only the failed step's", ex.Steps[0].Diagnosis, ex.Steps[1].Diagnosis)
 	}
 }
+
+// TestFromTraceDurationIsTheRealSpanWhateverWayStepsAreStamped is the trace a
+// real engine wrote for a workflow whose one node took half a second (an API
+// lookup inside it). Two stamping conventions share one trace: a workflow
+// node's step is stamped when it finished, but the engine's own steps
+// (workflow_start, router), a sink write and a pipeline sub-step (stored
+// under its transType) are stamped when they began.
+//
+// The run took 502ms. The Run tab used to read every timestamp as a finish
+// time, so the router -- whose duration covers the whole traversal -- was
+// taken to have begun 502ms before the message arrived: the run showed
+// 1.00 s and started half a second early.
+func TestFromTraceDurationIsTheRealSpanWhateverWayStepsAreStamped(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 13, 58, 235_000_000, time.UTC)
+	done := t0.Add(502 * time.Millisecond)
+	wf := storage.Workflow{ID: "wf", Nodes: []storage.WorkflowNode{
+		{ID: "src", Type: "source"},
+		{ID: "enrich", Type: "transformation", Config: map[string]any{"transType": "api_lookup"}},
+		{ID: "out", Type: "sink"},
+	}}
+	trace := storage.MessageTrace{MessageID: "run-1", WorkflowID: "wf", Steps: []hermod.TraceStep{
+		{NodeID: "src", Timestamp: t0},
+		{NodeID: "workflow_start", Timestamp: t0, Duration: 11 * time.Microsecond},
+		{NodeID: "enrich", Timestamp: done, Duration: 502 * time.Millisecond},
+		{NodeID: "api_lookup", Timestamp: t0, Duration: 502 * time.Millisecond},
+		{NodeID: "router", Timestamp: t0, Duration: 502 * time.Millisecond},
+		{NodeID: "out", Timestamp: done, Duration: 26 * time.Microsecond},
+		{NodeID: "snk-out", Timestamp: done, Duration: 8 * time.Microsecond},
+	}}
+
+	ex := FromTrace(wf, trace, false)
+
+	if !ex.StartedAt.Equal(t0) {
+		t.Errorf("started %v, want %v: the run began when the message arrived", ex.StartedAt, t0)
+	}
+	if ex.DurationMs != 502 {
+		t.Errorf("duration %dms, want 502: the run's real span", ex.DurationMs)
+	}
+}
+
+// TestFromTraceEndsAtAStartStampedStepsFinish: a sink write is stamped when it
+// began, so when it is the run's last step the run ends when it finished, not
+// when it started.
+func TestFromTraceEndsAtAStartStampedStepsFinish(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	wf := storage.Workflow{ID: "wf", Nodes: []storage.WorkflowNode{{ID: "src", Type: "source"}}}
+	trace := storage.MessageTrace{MessageID: "run-1", WorkflowID: "wf", Steps: []hermod.TraceStep{
+		{NodeID: "src", Timestamp: t0},
+		{NodeID: "snk-out", Timestamp: t0.Add(100 * time.Millisecond), Duration: 400 * time.Millisecond},
+	}}
+
+	if ex := FromTrace(wf, trace, false); ex.DurationMs != 500 {
+		t.Errorf("duration %dms, want 500: the sink write ended 500ms after the run began", ex.DurationMs)
+	}
+}
