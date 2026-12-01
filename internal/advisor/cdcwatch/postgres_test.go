@@ -199,3 +199,19 @@ func TestPostgresWALHeldIsTheOldestSlotsNotTheSum(t *testing.T) {
 		t.Fatalf("HeldBytes = %d, want %d (the most any one slot holds)", r.HeldBytes, 826<<20)
 	}
 }
+
+// Before PostgreSQL 17 the only clock is Hermod's own: when it first saw
+// the slot unread. Right after Hermod restarts that is seconds ago, and the
+// reason used to say "No program has read this slot for 19 seconds" about
+// a slot nobody had read for days.
+func TestPostgresUnreadTimeFromTheWatcherSaysSo(t *testing.T) {
+	now := time.Now()
+	s := pgSnapshot{MaxSlotWALKeep: gb, Slots: []pgSlot{{Name: "debezium_orders", Type: "logical", HeldBytes: 900 << 20, InactiveSeconds: -1}}}
+	in := pgIn(Owners{})
+	in.Now = now
+	in.InactiveSince = map[string]time.Time{"debezium_orders": now.Add(-19 * time.Second)}
+	h := assessPostgres(s, in).Holders[0]
+	if !strings.HasPrefix(h.Reason, "No program has read this slot in the 19 seconds Hermod has watched it") {
+		t.Fatalf("reason = %q", h.Reason)
+	}
+}

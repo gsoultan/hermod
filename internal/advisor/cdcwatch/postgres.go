@@ -129,14 +129,17 @@ func pgNotes(s pgSnapshot) []string {
 // stay one condition each.
 type slotView struct {
 	pgSlot
-	limit    int64
-	owners   []Owner
-	flows    []string
-	running  bool
-	hermod   bool
-	unread   time.Duration // -1 unknown
-	pressure bool          // holds enough to warn about
-	critical bool          // about to be invalidated
+	limit   int64
+	owners  []Owner
+	flows   []string
+	running bool
+	hermod  bool
+	unread  time.Duration // -1 unknown
+	// watched: unread is only as long as Hermod has watched the slot
+	// (before PostgreSQL 17), so it may well be longer.
+	watched  bool
+	pressure bool // holds enough to warn about
+	critical bool // about to be invalidated
 }
 
 func newSlotView(sl pgSlot, limit int64, in Input) slotView {
@@ -148,6 +151,7 @@ func newSlotView(sl pgSlot, limit int64, in Input) slotView {
 		v.unread = time.Duration(sl.InactiveSeconds * float64(time.Second))
 	case !in.InactiveSince[sl.Name].IsZero():
 		v.unread = in.Now.Sub(in.InactiveSince[sl.Name])
+		v.watched = true
 	}
 	held := sl.HeldBytes
 	// Past max_slot_wal_keep_size PostgreSQL invalidates the slot, so the
@@ -263,7 +267,10 @@ func unreadSlot(h *Holder, v slotView, staleAfter time.Duration) {
 	h.State, h.Status, h.Alert = StateUnread, v.severity(), true
 	h.Fix = dropSlotSQL(v.Name)
 	since := "No program is reading this slot"
-	if v.unread >= 0 {
+	switch {
+	case v.unread >= 0 && v.watched:
+		since = "No program has read this slot in the " + durationText(v.unread) + " Hermod has watched it"
+	case v.unread >= 0:
 		since = "No program has read this slot for " + durationText(v.unread)
 	}
 	h.Reason = since + ", so PostgreSQL keeps every WAL file written since then, for every database on this server" +
