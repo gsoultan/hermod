@@ -41,6 +41,20 @@ describe('ChangesMissingCard', () => {
     expect(screen.getByText(/sp_cdc_change_job/)).toBeInTheDocument()
   })
 
+  // A failover is not a retention problem: "keep binary logs longer" would
+  // send the reader after the wrong fix. The source's own advice wins.
+  it("gives the source's own fix when it has one", async () => {
+    server.use(http.get('/api/workflows/wf-1/changes-missing', () => HttpResponse.json({
+      ...gap, engine: 'mysql', table: undefined, last_read_at: undefined, oldest_kept_at: undefined,
+      last_read: 'binlog.000007:120 on old-uuid', oldest_kept: 'the current position on new-uuid',
+      cause: 'the database moved to another server',
+      fix: 'A failover moves the binary log to another server. Re-read the tables.',
+    })))
+    renderIt()
+    expect(await screen.findByText(/A failover moves the binary log/)).toBeInTheDocument()
+    expect(screen.queryByText(/binlog_expire_logs_seconds/)).toBeNull()
+  })
+
   it('re-reads the table when asked', async () => {
     let body: unknown
     server.use(

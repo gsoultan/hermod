@@ -71,6 +71,7 @@ func (p *PostgresSource) joinHub(ctx context.Context) error {
 func (p *PostgresSource) newHubStream(logs hermod.Logger) hubStream {
 	p.mu.Lock()
 	persistent, initialLoad, afterEmit, acceptedGap := p.persistentSlot, p.initialLoad, p.afterEmit, p.acceptedGap
+	server, seenSlot := p.server, p.seenSlot
 	p.mu.Unlock()
 	stream := NewPostgresSource(p.connString, p.slotName, p.publicationName, p.tableList(), true, "", p.pollInterval)
 	stream.hubOwned = true
@@ -78,6 +79,7 @@ func (p *PostgresSource) newHubStream(logs hermod.Logger) hubStream {
 	stream.initialLoad = initialLoad
 	stream.afterEmit = afterEmit
 	stream.acceptedGap = acceptedGap
+	stream.server, stream.seenSlot = server, seenSlot
 	stream.logger = logs
 	return stream
 }

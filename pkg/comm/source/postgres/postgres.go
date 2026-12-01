@@ -137,6 +137,11 @@ type PostgresSource struct {
 	// acceptedGap is the last confirmed LSN of a lost slot whose changes a
 	// person accepted losing; see SetAcceptedGap.
 	acceptedGap string
+	// server is the server this source last read ("system N, timeline T")
+	// and seenSlot the slot it read there, so a slot that has vanished, as
+	// it does in a failover to a standby without it, is noticed.
+	server   string
+	seenSlot string
 
 	// initialLoad asks for the rows already in the watched tables to be carried
 	// across before streaming begins. Off by default: turning it on for an
@@ -540,16 +545,25 @@ func (p *PostgresSource) runInitialLoad(ctx context.Context, tables []string) {
 	p.log("INFO", "Initial load complete; streaming changes from the slot's consistent point")
 }
 
-func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) error {
+func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) (err error) {
 	var exists bool
-	err := p.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = $1)", p.slotName).Scan(&exists)
+	err = p.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = $1)", p.slotName).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if replication slot exists: %w", err)
 	}
 
+	// Remembered only once the slot is in place: a gap leaves the old
+	// server on record, so the next start reports it again.
+	now := p.readServer(ctx)
+	defer func() {
+		if err == nil {
+			p.rememberServer(now)
+		}
+	}()
+
+	dropped := false
 	if exists {
-		dropped, err := p.checkSlotLost(ctx)
-		if err != nil {
+		if dropped, err = p.checkSlotLost(ctx); err != nil {
 			return err
 		}
 		exists = !dropped
@@ -560,6 +574,14 @@ func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) error {
 		// there is nothing to backfill. This is also why the backfill needs no
 		// separate "already done" record.
 		return nil
+	}
+
+	// A slot dropped just above, because a person accepted losing it, did
+	// not vanish.
+	if !dropped {
+		if err := p.checkSlotVanished(now); err != nil {
+			return err
+		}
 	}
 
 	if p.wantsInitialLoad() {
