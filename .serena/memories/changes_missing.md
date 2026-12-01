@@ -33,3 +33,8 @@ a person chooses, on the flow page.
   missing"; status label "Changes missing".
 - Tests on real servers: `gap_integration_test.go` (MySQL/MariaDB, purge),
   `slot_lost_integration_test.go` (needs `max_slot_wal_keep_size` small).
+- A workflow start reads its sources fresh from storage (`Registry.sourceToStart`),
+  falling back to the cache only when storage is unreachable. The cache held the
+  state from its first fill, so stop/start in one process skipped changes.
+- Resolving stops the engine with `StopEngineWithoutUpdate`; `StopEngine` also
+  switches the flow off in storage.
