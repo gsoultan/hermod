@@ -43,6 +43,51 @@ type Holder struct {
 	NodeID     string        `json:"node_id,omitempty"`
 	Kind       string        `json:"kind"`
 	Running    time.Duration `json:"running"`
+	// Verdict is what the query's plan says about why it is slow, when Hermod
+	// could read the plan (Busy.Explain); empty otherwise.
+	Verdict string `json:"verdict,omitempty"`
+	// Findings are the plan's findings worth acting on: indexes to add and
+	// conditions to rewrite. Empty when the plan finds nothing to change.
+	Findings []PlanFinding `json:"findings,omitempty"`
+}
+
+// clone copies h with its own findings, so a caller cannot reach the slot.
+func (h Holder) clone() Holder {
+	h.Findings = slices.Clone(h.Findings)
+	for i := range h.Findings {
+		h.Findings[i].Defeats = slices.Clone(h.Findings[i].Defeats)
+	}
+	return h
+}
+
+func cloneHolders(hs []Holder) []Holder {
+	if hs == nil {
+		return nil
+	}
+	out := make([]Holder, len(hs))
+	for i, h := range hs {
+		out[i] = h.clone()
+	}
+	return out
+}
+
+// WithoutPlans is w without what the holders' plans say, for a reader that
+// cannot tell whether the caller may see the holders' workflows: findings name
+// their tables. Nil stays nil.
+func (w *StepWait) WithoutPlans() *StepWait {
+	if w == nil {
+		return nil
+	}
+	out := *w
+	out.Holders = make([]Holder, len(w.Holders))
+	for i, h := range w.Holders {
+		h.Verdict, h.Findings = "", nil
+		out.Holders[i] = h
+	}
+	if w.Holders == nil {
+		out.Holders = nil
+	}
+	return &out
 }
 
 // stepWaitSlot collects one step's waits. It is locked because a step that
@@ -64,22 +109,34 @@ func WithStepWait(ctx context.Context) context.Context {
 
 // AddStepWait records that the step running on ctx waited d after the busy
 // answer err. Waits add up; the first answer's reason is kept, and holders
-// come from the first answer that named any. Without a slot -- a preview, a
-// test -- it does nothing.
+// come from the first answer that named any. That answer's Explain, when it
+// has one, then reads the holders' plans, once per step, outside the slot's
+// lock because it asks the database. Without a slot -- a preview, a test -- it
+// does nothing.
 func AddStepWait(ctx context.Context, d time.Duration, err error) {
 	slot, ok := ctx.Value(stepWaitKey{}).(*stepWaitSlot)
 	if !ok {
 		return
 	}
+	b, _ := errors.AsType[*Busy](err)
 	slot.mu.Lock()
-	defer slot.mu.Unlock()
 	slot.waited = true
 	slot.wait.For += d
 	if slot.wait.Reason == "" && err != nil {
 		slot.wait.Reason = err.Error()
 	}
-	if len(slot.wait.Holders) == 0 {
-		slot.wait.Holders = slices.Clone(holdersOf(err))
+	named := len(slot.wait.Holders) == 0 && b != nil && len(b.Holders) > 0
+	if named {
+		slot.wait.Holders = cloneHolders(b.Holders)
+	}
+	slot.mu.Unlock()
+	if !named || b.Explain == nil {
+		return
+	}
+	if explained := b.Explain(ctx); len(explained) > 0 {
+		slot.mu.Lock()
+		slot.wait.Holders = cloneHolders(explained)
+		slot.mu.Unlock()
 	}
 }
 
@@ -96,14 +153,6 @@ func StepWaitFrom(ctx context.Context) *StepWait {
 		return nil
 	}
 	w := slot.wait
-	w.Holders = slices.Clone(w.Holders)
+	w.Holders = cloneHolders(w.Holders)
 	return &w
-}
-
-func holdersOf(err error) []Holder {
-	var b *Busy
-	if errors.As(err, &b) {
-		return b.Holders
-	}
-	return nil
 }

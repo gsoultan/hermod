@@ -22,6 +22,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/lookup"
+	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -52,6 +53,36 @@ func (r *Registry) PlanSlowLookup(ctx context.Context, db *sql.DB, query string)
 		return lookup.SlowLookupPlan{}, err
 	}
 	return lookup.SlowLookupPlan{Verdict: c.Summary(), Findings: planFindings(c.Findings)}, nil
+}
+
+// Registry reads the plans of the queries steps wait behind.
+var _ dbactivity.Planner = (*Registry)(nil)
+
+// PlanHeld reads the plan of a statement Hermod has running that another step
+// waited behind, so the wait can say why it was slow and what would fix it:
+// the same reading a timed-out lookup gets (PlanSlowLookup), which never runs
+// the statement. A plan with no findings is a verdict and nothing to change.
+func (r *Registry) PlanHeld(ctx context.Context, db *sql.DB, statement string) (dbactivity.Plan, error) {
+	p, err := r.PlanSlowLookup(ctx, db, statement)
+	if err != nil {
+		return dbactivity.Plan{}, err
+	}
+	return dbactivity.Plan{Verdict: heldVerdict(p), Findings: p.Findings}, nil
+}
+
+// heldVerdict is the plan's verdict for a query that was running long, not
+// one that timed out. Findings carry their own reasons and SQL, so a plan with
+// findings has no verdict to repeat them; one with nothing to change says so
+// plainly rather than guess that it waited on a lock.
+func heldVerdict(p lookup.SlowLookupPlan) string {
+	if len(p.Findings) > 0 {
+		return ""
+	}
+	if p.Locked {
+		return p.Verdict
+	}
+	return "its plan reaches every table it reads through an index or reads a small table, so there is no index to add: " +
+		"it is long because of how much it reads or writes"
 }
 
 // planFindings are the plan's findings worth acting on, as a diagnosis

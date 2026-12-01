@@ -51,6 +51,11 @@ type Busy struct {
 	// when the answer was given, for the run to show what a step waited
 	// behind. Empty when the answer cannot tell.
 	Holders []Holder
+	// Explain, when set, returns Holders with what each query's plan says
+	// (Holder.Verdict, Holder.Findings). It asks the database, so it is not
+	// run when the answer is made: AddStepWait runs it once for the step that
+	// waited, on that step's context. Nil when the holders' plans cannot be read.
+	Explain func(context.Context) []Holder
 }
 
 func (b *Busy) Error() string {

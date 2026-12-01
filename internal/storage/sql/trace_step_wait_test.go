@@ -11,6 +11,7 @@
 package sql
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,7 +24,10 @@ func TestTraceStepKeepsItsWait(t *testing.T) {
 	s, _ := newTraceStorage(t)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	wait := &hermod.StepWait{For: 42 * time.Second, Reason: "no free connection",
-		Holders: []hermod.Holder{{WorkflowID: "wf-report", NodeID: "n3", Kind: "SQL step", Running: 25 * time.Second}}}
+		Holders: []hermod.Holder{{WorkflowID: "wf-report", NodeID: "n3", Kind: "SQL step", Running: 25 * time.Second,
+			// What the holder's plan says is kept too, for the Runs tab.
+			Findings: []hermod.PlanFinding{{Rule: "seq_scan", Severity: "warn", Table: "public.sales",
+				Proposal: "CREATE INDEX CONCURRENTLY ON public.sales (updated_at);"}}}}}
 	for i, step := range []hermod.TraceStep{
 		{NodeID: "lookup", Timestamp: base, Duration: 43 * time.Second, After: map[string]any{"a": 1}, Wait: wait},
 		{NodeID: "sink", Timestamp: base.Add(time.Millisecond), After: map[string]any{"a": 1}},
@@ -40,7 +44,7 @@ func TestTraceStepKeepsItsWait(t *testing.T) {
 		t.Fatalf("got %d steps, want 2", len(tr.Steps))
 	}
 	got := tr.Steps[0].Wait
-	if got == nil || got.For != wait.For || got.Reason != wait.Reason || len(got.Holders) != 1 || got.Holders[0] != wait.Holders[0] {
+	if got == nil || got.For != wait.For || got.Reason != wait.Reason || !reflect.DeepEqual(got.Holders, wait.Holders) {
 		t.Errorf("Wait = %+v, want %+v", got, wait)
 	}
 	if tr.Steps[1].Wait != nil {

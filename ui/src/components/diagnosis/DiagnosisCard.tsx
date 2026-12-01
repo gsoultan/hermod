@@ -56,7 +56,7 @@ function Finding({ finding }: { finding: DiagnosisFinding }) {
 }
 
 /** A step's findings, grouped by the table they are about. */
-function Findings({ findings }: { findings: DiagnosisFinding[] }) {
+export function Findings({ findings }: { findings: DiagnosisFinding[] }) {
   const [all, setAll] = useState(false)
   const shown = all ? findings : findings.slice(0, SHOWN)
   const tables = [...new Set(findings.map((f) => f.table ?? ''))]
@@ -90,7 +90,7 @@ function Findings({ findings }: { findings: DiagnosisFinding[] }) {
   )
 }
 
-function CopyAll({ findings }: { findings: DiagnosisFinding[] }) {
+export function CopyAll({ findings }: { findings: DiagnosisFinding[] }) {
   const sql = findings.map((f) => f.proposal).filter(Boolean) as string[]
   if (sql.length < 2) return null
   return (

@@ -204,6 +204,35 @@ func TestFromTraceShowsWhatAStepWaitedBehind(t *testing.T) {
 	}
 }
 
+// A step that waited behind long queries used to be told only which they
+// were. What their plans say -- why each is slow, the indexes to add and the
+// conditions to rewrite -- now reaches the run beside each holder. A holder in
+// a workflow the caller cannot see keeps none of it: findings name its tables.
+func TestFromTraceCarriesWhatTheHoldersPlansSay(t *testing.T) {
+	findings := []hermod.PlanFinding{{Rule: "seq_scan", Severity: "warn", Table: "public.sales",
+		Title: "Full scan", Proposal: "CREATE INDEX CONCURRENTLY ON public.sales (updated_at);"}}
+	report := storage.Workflow{ID: "wf-dwh", Name: "DWH", Nodes: []storage.WorkflowNode{{ID: "n7", Type: "transformation"}}}
+	trace := storage.MessageTrace{MessageID: "m", WorkflowID: "wf", Steps: []hermod.TraceStep{
+		{NodeID: "classify", Timestamp: time.Unix(143, 0), Duration: 16 * time.Second, Wait: &hermod.StepWait{
+			For: 15 * time.Second,
+			Holders: []hermod.Holder{
+				{WorkflowID: "wf-dwh", NodeID: "n7", Kind: "SQL step", Running: 35 * time.Second, Verdict: "reads every row", Findings: findings},
+				{WorkflowID: "wf-other", NodeID: "n1", Kind: "SQL step", Running: 8 * time.Second, Verdict: "reads every row", Findings: findings},
+			},
+		}},
+	}}
+	ex := FromTrace(supportFlow(), trace, false)
+	NameHolders(&ex, func(id string) (storage.Workflow, bool) { return report, id == "wf-dwh" })
+
+	hs := ex.Steps[0].Wait.Holders
+	if hs[0].Verdict != "reads every row" || len(hs[0].Findings) != 1 || hs[0].Findings[0].Proposal == "" {
+		t.Errorf("Holders[0] = %+v, want its plan's verdict and finding", hs[0])
+	}
+	if hs[1].Verdict != "" || hs[1].Findings != nil {
+		t.Errorf("a holder the caller cannot see shows its plan: %+v", hs[1])
+	}
+}
+
 // A failed step's diagnosis reaches the run, so the Runs tab lays out what
 // happened and what to do instead of showing the error's one long sentence.
 func TestFromTraceCarriesAFailedStepsDiagnosis(t *testing.T) {

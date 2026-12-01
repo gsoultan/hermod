@@ -75,6 +75,15 @@ type Holder struct {
 	Node       string `json:"node,omitempty"`
 	Kind       string `json:"kind"`
 	RunningMs  int64  `json:"running_ms"`
+	// Verdict and Findings are what the query's plan says: why it is slow,
+	// the indexes to add and the conditions to rewrite. Only NameHolders sets
+	// them, and only for a workflow the caller can see, because findings name
+	// its tables.
+	Verdict  string               `json:"verdict,omitempty"`
+	Findings []hermod.PlanFinding `json:"findings,omitempty"`
+
+	// plan is what the trace recorded, held back until NameHolders.
+	plan hermod.Holder
 }
 
 // Execution is one run of a workflow.
@@ -148,15 +157,15 @@ func waitOf(w *hermod.StepWait) *Wait {
 	out := &Wait{ForMs: w.For.Milliseconds(), Reason: w.Reason}
 	for _, h := range w.Holders {
 		out.Holders = append(out.Holders, Holder{
-			WorkflowID: h.WorkflowID, NodeID: h.NodeID, Kind: h.Kind, RunningMs: h.Running.Milliseconds(),
+			WorkflowID: h.WorkflowID, NodeID: h.NodeID, Kind: h.Kind, RunningMs: h.Running.Milliseconds(), plan: h,
 		})
 	}
 	return out
 }
 
 // NameHolders names the workflow and step of every query ex's steps waited
-// behind, through lookup. A holder whose workflow lookup does not find keeps
-// its ids and no names.
+// behind, through lookup, with what each query's plan says. A holder whose
+// workflow lookup does not find keeps its ids, and no names and no plan.
 func NameHolders(ex *Execution, lookup func(workflowID string) (storage.Workflow, bool)) {
 	found := map[string]*storage.Workflow{}
 	find := func(id string) *storage.Workflow {
@@ -179,12 +188,14 @@ func NameHolders(ex *Execution, lookup func(workflowID string) (storage.Workflow
 	}
 }
 
-// name fills in the holder's workflow and step names from wf, when known.
+// name fills in the holder's workflow and step names, and what its plan says,
+// from wf, when known.
 func (h *Holder) name(wf *storage.Workflow) {
 	if wf == nil {
 		return
 	}
 	h.Workflow = wf.Name
+	h.Verdict, h.Findings = h.plan.Verdict, slices.Clone(h.plan.Findings)
 	if i := slices.IndexFunc(wf.Nodes, func(n storage.WorkflowNode) bool { return n.ID == h.NodeID }); i >= 0 {
 		h.Node, _ = wf.Nodes[i].Config["label"].(string)
 	}

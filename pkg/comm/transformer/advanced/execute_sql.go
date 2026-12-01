@@ -152,7 +152,7 @@ func (t *ExecuteSQLTransformer) run(ctx context.Context, registry dbByID, msg he
 		return msg, errors.New("empty queryTemplate after processing")
 	}
 
-	end, err := beginStatement(ctx, pool)
+	end, err := beginStatement(ctx, pool, sqlText)
 	if err != nil {
 		return msg, err
 	}
@@ -245,10 +245,13 @@ func (t *ExecuteSQLTransformer) queryInto(ctx context.Context, db sqlutil.Querie
 // Running out of time while waiting is busy: the statement never reached the
 // database, so it is safe to wait out and run again, unlike a statement that
 // timed out while running.
+//
+// The statement is recorded with its values as parameters, never bound, so a
+// step that waits behind it can have its plan read (dbactivity.Explain).
 // slotHoldersNamed is how many of the bulk slots' holders a refused step names.
 const slotHoldersNamed = 3
 
-func beginStatement(ctx context.Context, pool *sql.DB) (func(), error) {
+func beginStatement(ctx context.Context, pool *sql.DB, statement string) (func(), error) {
 	d := dbactivity.OfPool(pool)
 	if d == nil || sqlutil.Sandboxed(ctx) {
 		return func() {}, nil
@@ -257,12 +260,16 @@ func beginStatement(ctx context.Context, pool *sql.DB) (func(), error) {
 		Kind:       dbactivity.SQLStep,
 		WorkflowID: stepWorkflow(ctx),
 		NodeID:     contextString(ctx, hermod.NodeIDKey),
+		Statement:  statement,
+		Pool:       pool,
 	})
 	if err != nil {
+		holders := d.LongestBulk(slotHoldersNamed, 0)
+		now := time.Now()
 		return nil, &hermod.Busy{Err: fmt.Errorf("execute_sql: waited for one of the %d connections Hermod lets "+
 			"source polls and SQL steps hold on this database at once, the rest being kept free for lookups; "+
 			"it waits its turn and runs once one is free: %w", d.Limit(), err),
-			Holders: dbactivity.Holders(d.LongestBulk(slotHoldersNamed, 0), time.Now())}
+			Holders: dbactivity.Holders(holders, now), Explain: d.Explainer(holders, now)}
 	}
 	return end, nil
 }

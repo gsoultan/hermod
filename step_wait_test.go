@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestStepWaitCollectsWhatTheStepWaitedBehind(t *testing.T) {
 	if got.Reason != "lookup: no connection free" {
 		t.Errorf("Reason = %q, want the first busy answer", got.Reason)
 	}
-	if len(got.Holders) != 1 || got.Holders[0] != holders[0] {
+	if !reflect.DeepEqual(got.Holders, holders) {
 		t.Errorf("Holders = %+v, want %+v", got.Holders, holders)
 	}
 }
@@ -81,5 +82,69 @@ func TestStepWaitIsSafeForConcurrentSteps(t *testing.T) {
 	wg.Wait()
 	if got := hermod.StepWaitFrom(ctx); got.For != 50*time.Millisecond {
 		t.Errorf("For = %s, want 50ms", got.For)
+	}
+}
+
+// A step that waited behind Hermod's own long queries used to say only which
+// queries they were: nothing about why they were slow or what would fix them,
+// though a timed-out lookup already got index suggestions. The busy answer now
+// carries a way to check the holders' plans, and the first wait that names
+// holders runs it once, keeping what it finds on each holder.
+func TestStepWaitKeepsWhatTheHoldersPlansSay(t *testing.T) {
+	ctx := hermod.WithStepWait(t.Context())
+	calls := 0
+	explained := []hermod.Holder{{WorkflowID: "wf-dwh", NodeID: "n7", Kind: "SQL step", Running: 35 * time.Second,
+		Verdict: "reads every row of public.sales",
+		Findings: []hermod.PlanFinding{{Rule: "seq_scan", Severity: "warn", Table: "public.sales",
+			Title: "Full scan", Proposal: "CREATE INDEX CONCURRENTLY ON public.sales (updated_at);"}}}}
+	busy := &hermod.Busy{
+		Holders: []hermod.Holder{{WorkflowID: "wf-dwh", NodeID: "n7", Kind: "SQL step", Running: 35 * time.Second}},
+		Explain: func(context.Context) []hermod.Holder { calls++; return explained },
+	}
+	hermod.AddStepWait(ctx, time.Second, busy)
+	hermod.AddStepWait(ctx, time.Second, busy)
+
+	got := hermod.StepWaitFrom(ctx)
+	if calls != 1 {
+		t.Errorf("Explain ran %d times, want once per step", calls)
+	}
+	if len(got.Holders) != 1 || got.Holders[0].Verdict != explained[0].Verdict ||
+		len(got.Holders[0].Findings) != 1 || got.Holders[0].Findings[0].Proposal == "" {
+		t.Errorf("Holders = %+v, want the explained holders", got.Holders)
+	}
+	got.Holders[0].Findings[0].Proposal = "changed"
+	if again := hermod.StepWaitFrom(ctx); again.Holders[0].Findings[0].Proposal == "changed" {
+		t.Error("a caller's change to a finding reached the slot")
+	}
+}
+
+// Explaining is best effort: when it finds nothing the holders the answer
+// named are kept as they were.
+func TestStepWaitKeepsTheNamedHoldersWhenExplainFindsNothing(t *testing.T) {
+	ctx := hermod.WithStepWait(t.Context())
+	hermod.AddStepWait(ctx, time.Second, &hermod.Busy{
+		Holders: []hermod.Holder{{WorkflowID: "wf", Kind: "SQL step"}},
+		Explain: func(context.Context) []hermod.Holder { return nil },
+	})
+	if got := hermod.StepWaitFrom(ctx); len(got.Holders) != 1 || got.Holders[0].WorkflowID != "wf" {
+		t.Errorf("Holders = %+v, want the named holder kept", got.Holders)
+	}
+}
+
+// The raw trace is served to anyone who can see the waiting workflow, not the
+// holders' ones, so it drops what their plans say: findings name their tables.
+func TestStepWaitWithoutPlansDropsVerdictsAndFindings(t *testing.T) {
+	w := &hermod.StepWait{For: time.Second, Holders: []hermod.Holder{
+		{WorkflowID: "wf", Kind: "SQL step", Verdict: "slow", Findings: []hermod.PlanFinding{{Rule: "seq_scan"}}},
+	}}
+	got := w.WithoutPlans()
+	if got.Holders[0].Verdict != "" || got.Holders[0].Findings != nil || got.Holders[0].WorkflowID != "wf" {
+		t.Errorf("WithoutPlans = %+v", got.Holders)
+	}
+	if w.Holders[0].Verdict != "slow" {
+		t.Error("WithoutPlans changed the original")
+	}
+	if (*hermod.StepWait)(nil).WithoutPlans() != nil {
+		t.Error("nil.WithoutPlans() is not nil")
 	}
 }
