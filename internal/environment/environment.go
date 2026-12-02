@@ -178,6 +178,9 @@ type Link struct {
 	// asks again (see AddVHosts).
 	Pending bool   `json:"pending,omitempty"`
 	Via     string `json:"via,omitempty"`
+	// Rename is the rename of this vhost the other instance was asked to
+	// follow, and where it stands there; nil when there is none.
+	Rename *LinkRename `json:"rename,omitempty"`
 }
 
 // Peer is an instance allowed to send promotions to this one.

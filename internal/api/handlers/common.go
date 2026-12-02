@@ -72,6 +72,13 @@ type Handler struct {
 	// of the lifecycle. Setup only announces that a database now exists.
 	OnSetupComplete func(storage.Storage)
 
+	// VHostRenamed, if set, is called after a vhost was renamed, with the
+	// old and new names and who renamed it: the environment links, pairings
+	// and rules kept under the old name follow it, and the instances those
+	// links promote to are asked to rename theirs. main sets it to the
+	// environment service's.
+	VHostRenamed func(ctx context.Context, from, to, by string) error
+
 	// StoreMu guards concurrent reads/writes to storage during hot-swap.
 	StoreMu sync.RWMutex
 

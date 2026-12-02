@@ -21,6 +21,7 @@ import { AddVHostsDialog } from './AddVHostsDialog'
 import { ServerCard } from './ServerCard'
 import { LinkWizard } from './LinkWizard'
 import { PeerDecideSwitch } from './PeerDecideSwitch'
+import { RenameRequests } from './RenameRequests'
 
 /**
  * The Setup tab of Settings › Environments: what this install is, where each
@@ -412,6 +413,7 @@ function PeersCard() {
           </Alert>
         )}
         <VHostRequests />
+        <RenameRequests />
         {(peers ?? []).length === 0 ? (
           <Text size="sm" c="dimmed">Nothing is linked to this instance yet.</Text>
         ) : (

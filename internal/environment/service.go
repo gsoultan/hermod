@@ -39,6 +39,9 @@ type Store interface {
 	ListWorkflows(ctx context.Context, filter storage.CommonFilter) ([]storage.Workflow, int, error)
 	ListVHosts(ctx context.Context, filter storage.CommonFilter) ([]storage.VHost, int, error)
 	CreateVHost(ctx context.Context, vhost storage.VHost) error
+	// UpdateVHost renames a vhost and everything it holds, as the vhost
+	// page does; see rename.go.
+	UpdateVHost(ctx context.Context, vhost storage.VHost) error
 }
 
 // Applier is the workflow update path: the same validation, stored row and
@@ -78,12 +81,15 @@ type Service struct {
 	// reset; see Pair.
 	pairFailures int
 	now          func() time.Time
+	// renameKick wakes Watch to deliver a rename saved here; see rename.go.
+	renameKick chan struct{}
 }
 
 // NewService builds the service. remote is how this instance calls the ones
 // it links to; version is this build's version, reported to them.
 func NewService(store Store, applier Applier, remote Remote, secrets SecretChecker, version string) *Service {
-	return &Service{store: store, applier: applier, remote: remote, secrets: secrets, version: version, now: time.Now}
+	return &Service{store: store, applier: applier, remote: remote, secrets: secrets, version: version, now: time.Now,
+		renameKick: make(chan struct{}, 1)}
 }
 
 // Instance returns how this instance is described.

@@ -53,6 +53,40 @@ func (m *memStore) CreateVHost(_ context.Context, v storage.VHost) error {
 	return nil
 }
 
+// UpdateVHost renames a vhost and moves what it holds, as storage does.
+func (m *memStore) UpdateVHost(_ context.Context, v storage.VHost) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(m.vhosts, func(x storage.VHost) bool { return x.ID == v.ID })
+	if i < 0 {
+		return storage.ErrNotFound
+	}
+	from := m.vhosts[i].Name
+	if from != v.Name && slices.ContainsFunc(m.vhosts, func(x storage.VHost) bool { return x.Name == v.Name }) {
+		return storage.ErrVHostNameTaken
+	}
+	m.vhosts[i] = v
+	for id, wf := range m.workflows {
+		if wf.VHost == from {
+			wf.VHost = v.Name
+			m.workflows[id] = wf
+		}
+	}
+	for id, src := range m.sources {
+		if src.VHost == from {
+			src.VHost = v.Name
+			m.sources[id] = src
+		}
+	}
+	for id, snk := range m.sinks {
+		if snk.VHost == from {
+			snk.VHost = v.Name
+			m.sinks[id] = snk
+		}
+	}
+	return nil
+}
+
 func (m *memStore) hasVHost(name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -344,6 +378,17 @@ func (l *loopback) Decide(ctx context.Context, _, token string, d Decision) (Pro
 		return Promotion{}, err
 	}
 	return l.target.PeerDecide(ctx, p, d)
+}
+
+func (l *loopback) RenameVHost(ctx context.Context, _, token string, req RenameRequest) (RenameResult, error) {
+	p, err := l.peer(ctx, token)
+	if err != nil {
+		return RenameResult{}, err
+	}
+	if l.old {
+		return RenameResult{}, &RemoteError{Status: 404, Message: "404 page not found"}
+	}
+	return l.target.PeerRename(ctx, p, req)
 }
 
 func (l *loopback) Unpair(ctx context.Context, _, token string) error {

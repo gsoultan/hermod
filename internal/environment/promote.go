@@ -204,6 +204,9 @@ func (s *Service) workflowAt(ctx context.Context, id string, version int) (stora
 		}
 	}
 	wf.ID = id
+	// The vhost is where the workflow is now; the version keeps the name it
+	// had when saved, which a rename since has left behind.
+	wf.VHost = current.VHost
 	wf.Nodes, wf.Edges = v.Nodes, v.Edges
 	wf.TraceRetention, wf.AuditRetention = v.TraceRetention, v.AuditRetention
 	return wf, v.Version, v.CreatedAt, nil

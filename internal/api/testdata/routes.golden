@@ -60,6 +60,7 @@ GET /api/environments/peer/promotions
 GET /api/environments/peers
 GET /api/environments/promotions
 GET /api/environments/ready
+GET /api/environments/renames
 GET /api/environments/rules
 GET /api/environments/self
 GET /api/environments/sent
@@ -195,6 +196,7 @@ POST /api/environments/connections/{kind}/{id}/secret
 POST /api/environments/links
 POST /api/environments/links/{id}/preview
 POST /api/environments/links/{id}/promotions
+POST /api/environments/links/{id}/rename
 POST /api/environments/links/{id}/test
 POST /api/environments/links/{id}/vhosts
 POST /api/environments/pair
@@ -203,12 +205,15 @@ POST /api/environments/peer/check
 POST /api/environments/peer/decisions
 POST /api/environments/peer/promotions
 POST /api/environments/peer/releases
+POST /api/environments/peer/vhost-rename
 POST /api/environments/peer/vhosts
 POST /api/environments/promotions/{id}/approve
 POST /api/environments/promotions/{id}/reject
 POST /api/environments/promotions/{id}/rollback
 POST /api/environments/releases
 POST /api/environments/releases/preview
+POST /api/environments/renames/{id}/approve
+POST /api/environments/renames/{id}/decline
 POST /api/environments/sent/{id}/approve
 POST /api/environments/sent/{id}/reject
 POST /api/environments/sent/{id}/rollback

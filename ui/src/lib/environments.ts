@@ -58,6 +58,38 @@ export interface Link {
   pending?: boolean
   /** The link whose token asked for it. */
   via?: string
+  /** A rename of this vhost the other instance was asked to follow, and where it stands there. */
+  rename?: LinkRename
+}
+
+export type RenameStatus = 'pending' | 'waiting' | 'renamed' | 'refused' | 'declined' | 'withdrawn'
+
+/** Where a rename of a link's vhost stands on the instance the link promotes to. */
+export interface LinkRename {
+  to: string
+  status: RenameStatus
+  reason?: string
+  by?: string
+  at: string
+  decided_by?: string
+}
+
+/** A rename a linked instance asked of a vhost here. */
+export interface VHostRename {
+  id: string
+  peer_id: string
+  from_env: string
+  from: string
+  to: string
+  sender?: string
+  status: RenameStatus
+  reason?: string
+  created_at: string
+  decided_by?: string
+  decided_at?: string
+  /** What the vhost held when it was renamed; the running ones restarted once under the new name. */
+  workflows?: number
+  running?: number
 }
 
 export interface Peer {
@@ -315,6 +347,7 @@ export const environmentKeys = {
   sent: ['environments', 'sent'] as const,
   ready: ['environments', 'ready'] as const,
   vhostRequests: ['environments', 'vhost-requests'] as const,
+  renames: ['environments', 'renames'] as const,
   matching: (linkId: string, vhost: string) => ['environments', 'matching', linkId, vhost] as const,
 }
 
@@ -357,6 +390,15 @@ export async function declineVHostRequest(requestId: string): Promise<void> {
   await apiFetch(`${api}/vhost-requests/${id(requestId)}`, { method: 'DELETE', silent: true })
 }
 
+/** Asks again for a link's rename, or approves or declines it from here when the other instance allows that. */
+export const renameLink = (linkId: string, action: '' | 'approve' | 'decline' = '') =>
+  requestJson<Link>(`${api}/links/${id(linkId)}/rename`, { method: 'POST', ...json({ action }) })
+export const listRenames = async (signal?: AbortSignal) =>
+  (await requestJson<VHostRename[] | null>(`${api}/renames`, { signal })) ?? []
+export const approveRename = (renameId: string) =>
+  requestJson<VHostRename>(`${api}/renames/${id(renameId)}/approve`, { method: 'POST' })
+export const declineRename = (renameId: string) =>
+  requestJson<VHostRename>(`${api}/renames/${id(renameId)}/decline`, { method: 'POST' })
 export const listLinks = async (signal?: AbortSignal) => (await requestJson<Link[] | null>(`${api}/links`, { signal })) ?? []
 export const createLink = (url: string, code: string, vhost: string) =>
   requestJson<Link>(`${api}/links`, { method: 'POST', ...json({ url, code, self_url: window.location.origin, vhost }) })
@@ -466,6 +508,46 @@ export function usePeers(enabled = true) {
 
 export function useVHostRequests(enabled = true) {
   return useQuery({ queryKey: environmentKeys.vhostRequests, queryFn: ({ signal }) => listVHostRequests(signal), enabled })
+}
+
+export function useRenames(enabled = true) {
+  return useQuery({ queryKey: environmentKeys.renames, queryFn: ({ signal }) => listRenames(signal), enabled })
+}
+
+/** Renames waiting here for an administrator, oldest first so the first asked is the first answered. */
+export const waitingRenames = (rs: VHostRename[] | undefined) =>
+  (rs ?? []).filter((r) => r.status === 'waiting').sort((a, b) => a.created_at.localeCompare(b.created_at))
+
+/** Says where a link's rename stands on the other instance, in a line an administrator can act on. */
+export function renameLine(r: LinkRename, there: string): string {
+  switch (r.status) {
+    case 'pending': return `Renaming to ${r.to} on ${there}. ${r.reason || 'Not reached yet. Hermod keeps trying.'}`
+    case 'waiting': return `Renaming to ${r.to} on ${there} waits for an administrator there.`
+    case 'renamed': return `Renamed to ${r.to} on ${there}${r.decided_by ? ` by ${r.decided_by}` : ''}.`
+    case 'refused': return `Not renamed on ${there}: ${r.reason || 'it refused.'}`
+    case 'declined': return `${there} declined renaming it to ${r.to}${r.decided_by ? ` (${r.decided_by})` : ''}. It keeps its name there.`
+    case 'withdrawn': return `Rename to ${r.to} was cancelled.`
+  }
+}
+
+/**
+ * The links that ask the other instance to follow when this vhost is renamed:
+ * those whose vhost is named the same there. A link into a vhost named
+ * differently there keeps that name, and one still waiting to be allowed has
+ * nothing there to rename yet.
+ */
+export const followingLinks = (links: Link[] | undefined, vhost: string) =>
+  (links ?? []).filter((l) => !l.pending && l.vhost === vhost && !!l.target_vhost && (
+    l.target_vhost === vhost || (!!l.rename && ['pending', 'waiting'].includes(l.rename.status) && l.rename.to === vhost)))
+
+/** The colour of a rename's badge: settled well, settled badly, or still on its way. */
+export const renameColor: Record<RenameStatus, string> = {
+  pending: 'gray', waiting: 'yellow', renamed: 'green', refused: 'red', declined: 'orange', withdrawn: 'gray',
+}
+
+export const renameLabel: Record<RenameStatus, string> = {
+  pending: 'Not reached yet', waiting: 'Waiting', renamed: 'Renamed', refused: 'Not renamed', declined: 'Declined',
+  withdrawn: 'Cancelled',
 }
 
 export function useReady(enabled = true) {

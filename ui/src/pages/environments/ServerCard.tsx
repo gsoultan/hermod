@@ -5,7 +5,10 @@ import { notifications } from '@mantine/notifications'
 import { IconArrowRight, IconLinkOff, IconPlugConnected, IconPlus, IconRefresh } from '@tabler/icons-react'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { formatDateTime } from '@/utils/dateUtils'
-import { deleteLink, environmentKeys, roleColor, roleLabel, testLink, type Link, type Server } from '@/lib/environments'
+import {
+  deleteLink, environmentKeys, renameColor, renameLabel, renameLine, renameLink, roleColor, roleLabel, testLink, type Link,
+  type Server,
+} from '@/lib/environments'
 import { ConnectionMatching } from './ConnectionMatching'
 
 /**
@@ -52,6 +55,42 @@ export function ServerCard({ server, onAddVHosts }: { server: Server; onAddVHost
   )
 }
 
+/**
+ * Where a rename of this vhost stands on the other instance. A rename that
+ * did not get through is tried again every minute; "Try now" just does not
+ * wait. Approving from here only works when the other instance allows it.
+ */
+function RenameState({ link }: { link: Link }) {
+  const queryClient = useQueryClient()
+  const r = link.rename
+  const act = useMutation({
+    mutationFn: (action: '' | 'approve' | 'decline') => renameLink(link.id, action),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: environmentKeys.links }),
+    onError: (err: Error) => notifications.show({ color: 'red', title: 'Not renamed', message: err.message }),
+  })
+  if (!r || r.status === 'withdrawn') return null
+  const retry = r.status === 'pending' || r.status === 'refused'
+  const decide = r.status === 'waiting' && link.decide
+  return (
+    <Group gap={6} wrap="wrap" mt={2}>
+      <Badge size="sm" color={renameColor[r.status]} variant="light">{renameLabel[r.status]}</Badge>
+      <Text size="xs" c={r.status === 'refused' ? 'red' : 'dimmed'}>{renameLine(r, link.name)}</Text>
+      {retry && (
+        <Button size="compact-xs" variant="subtle" loading={act.isPending} onClick={() => act.mutate('')}
+          aria-label={`Try renaming ${link.vhost} on ${link.name} now`}>Try now</Button>
+      )}
+      {decide && (
+        <>
+          <Button size="compact-xs" variant="default" loading={act.isPending && act.variables === 'decline'}
+            onClick={() => act.mutate('decline')} aria-label={`Decline renaming ${link.vhost} on ${link.name}`}>Decline</Button>
+          <Button size="compact-xs" loading={act.isPending && act.variables === 'approve'}
+            onClick={() => act.mutate('approve')} aria-label={`Approve renaming ${link.vhost} on ${link.name}`}>Approve rename</Button>
+        </>
+      )}
+    </Group>
+  )
+}
+
 function VHostRow({ link, first }: { link: Link; first: boolean }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -93,6 +132,7 @@ function VHostRow({ link, first }: { link: Link; first: boolean }) {
         {link.check_note && (link.pending || !link.reachable) && (
           <Text size="xs" c={link.pending ? 'dimmed' : 'red'}>{link.check_note}</Text>
         )}
+        <RenameState link={link} />
       </Stack>
       <Group gap="xs" wrap="nowrap">
         {!link.pending && (

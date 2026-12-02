@@ -498,6 +498,11 @@ func (s *Service) TestLink(ctx context.Context, id string) (Link, PeerInfo, erro
 		links[i].Role = info.Instance.Role
 		links[i].Version = info.Version
 		links[i].Decide = slices.Contains(info.Features, FeatureDecide)
+		// The vhost there may have been renamed since, by hand or by
+		// following a rename here.
+		if info.VHost != "" && links[i].VHost != "" {
+			links[i].TargetVHost = info.VHost
+		}
 	}
 	if err := putJSON(ctx, s.store, keyLinks, links); err != nil {
 		return Link{}, PeerInfo{}, err

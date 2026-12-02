@@ -99,3 +99,38 @@ func TestUpdateVHostAnswersForEachWayARenameCanFail(t *testing.T) {
 		})
 	}
 }
+
+// Links, pairings and rules are kept by vhost name in settings, outside
+// storage's rename. Renaming a vhost used to leave them under the old name:
+// its workflows had nowhere to promote to, and the instance it promotes to
+// never heard of the rename.
+func TestRenamingAVHostTellsTheEnvironmentLinks(t *testing.T) {
+	type call struct{ from, to, by string }
+	cases := []struct {
+		name string
+		body string
+		want []call
+	}{
+		{"renamed", `{"name":"revenue"}`, []call{{"sales", "revenue", "root"}}},
+		{"description only", `{"name":"sales","description":"x"}`, nil},
+		{"refused", `{"name":"ops"}`, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &vhostRenameStore{vhosts: map[string]storage.VHost{
+				"vh-1": {ID: "vh-1", Name: "sales"},
+				"vh-2": {ID: "vh-2", Name: "ops"},
+			}}
+			var got []call
+			h := &AuthHandler{Handler: &handlers.Handler{Storage: store, LogStorage: store,
+				VHostRenamed: func(_ context.Context, from, to, by string) error {
+					got = append(got, call{from, to, by})
+					return nil
+				}}}
+			putVHost(t.Context(), h, "vh-1", tc.body)
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("hook calls = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

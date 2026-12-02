@@ -43,6 +43,7 @@ func (h *Handler) registerPeerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/environments/peer/self", h.peer(h.PeerUnpair))
 	mux.HandleFunc("POST /api/environments/peer/vhosts", h.peer(h.PeerAddVHost))
 	mux.HandleFunc("POST /api/environments/peer/decisions", h.peer(h.PeerDecide))
+	mux.HandleFunc("POST /api/environments/peer/vhost-rename", h.peer(h.PeerRename))
 }
 
 type peerKey struct{}

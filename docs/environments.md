@@ -285,6 +285,41 @@ staging install, which can receive from development too):
 it. It is offered only while the release is still the newest deploy of each of its workflows, so
 an older release cannot undo a newer one. A workflow the release created is stopped.
 
+## Renaming a vhost
+
+Renaming a vhost on staging (Settings › VHosts › edit its name) asks every instance it promotes to
+to rename theirs too, right away, without waiting for the next release. Only links whose vhost has
+the same name on the other side follow: a link from `orders` into `orders-prod` keeps sending into
+`orders-prod`.
+
+Production then follows its approval rule for that vhost:
+
+- **Nobody approves**: production renames its vhost at once.
+- **An administrator approves**: the rename waits as a card under Approvals and Settings ›
+  Environments › Setup › **Receives from**. Under the default rule the person who renamed it on
+  staging cannot approve it. When production lets staging decide, staging's link shows
+  **Approve rename** too.
+
+Approving moves the vhost with everything in it, like a rename made by hand: workflows, sources,
+sinks, users, secrets and history. Running workflows restart once under the new name and keep
+their position. Nothing is dropped and nothing stops for longer than that restart.
+
+The link on staging shows where the rename stands:
+
+| State | Meaning |
+| --- | --- |
+| Renamed | Done on production. |
+| Waiting | An administrator on production has to approve it. |
+| Not reached yet | Production was offline, or its version cannot follow renames yet. Hermod tries again every minute; **Try now** does not wait. Releases sent meanwhile land under the old name there. |
+| Not renamed | Production refused, for example because the new name is taken there or the link no longer works. The reason is shown; fix it and **Try now**. |
+| Declined | Production keeps its name. Releases still land in it. It is not asked again for the same name. |
+| Cancelled | The vhost was renamed back before production renamed it. |
+
+Renaming twice before production follows sends only the latest name. Renaming a vhost on
+production by hand keeps its link and pairing working: the token is tied to the vhost, not its
+name. A rename on a middle instance (development → staging → production) passes on to the next
+one the same way.
+
 ## Security
 
 - The link is a token production issues once, when the pairing code is redeemed. Production
@@ -326,6 +361,9 @@ All under `/api/environments`. Session routes need an administrator unless marke
 | `GET /peers`, `DELETE /peers/{id}` | administrator | Instances linked to this one; `?all=true` cuts off the whole connection |
 | `PATCH /peers/{id}` | administrator | `{"decide": bool}`: let its administrators approve, reject and roll back what it sends, from there |
 | `GET /vhost-requests`, `POST /vhost-requests/{id}/allow`, `DELETE /vhost-requests/{id}` | administrator | Vhosts a connection asked to add: list, allow, decline |
+| `GET /renames` | Editor | Renames other instances asked of vhosts here, newest first |
+| `POST /renames/{id}/approve`, `/decline` | administrator | Decide a waiting rename |
+| `POST /links/{id}/rename` | administrator | `{"action": ""}` asks again now; `"approve"` or `"decline"` decides it there, when that instance allows it |
 | `GET /promotions` | Editor | What arrived, in the vhosts you may see |
 | `POST /promotions/{id}/approve`, `/reject`, `/rollback` | administrator | Decide |
 | `GET /links` | Editor | Where this instance promotes to |
