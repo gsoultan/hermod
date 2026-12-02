@@ -23,11 +23,15 @@ import { CanvasControls } from '@/components/flows/CanvasControls';
 import { stepTitle } from '@/components/flows/stepTitle';
 import { transformationLabel } from '../nodes/transformationLabel';
 import { StepProblem, StepSample, stepStats, useStepLive } from '../nodes/stepLive';
+import { RunBadge, RunFoot, useStepRun } from '../nodes/stepRun';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 import { isEngineLive } from '../live/liveHealth';
 import { LiveEdge } from './LiveEdge';
 import { SimulationOverlay } from '../simulation/SimulationOverlay';
 import { SIMULATION_STATUS_STYLE, SimulationStatusBadge } from '../simulation/SimulationStatusBadge';
+import { RunStrip } from '../live/RunStrip';
+import { RunPanel, RunSheet } from '../live/RunTimeline';
+import type { FlowSchedule } from '@/lib/flowSchedule';
 
 /**
  * A step as the read-only view draws it: the same card as the editor's (see
@@ -44,7 +48,10 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
   endpoint?: 'source' | 'sink';
 }) {
   const live = useStepLive(id, data);
-  const stats = stepStats({ cbStatus: live.cbStatus, metric: live.metric, errorCount: live.errorCount, dlqCount: data.dlqCount, bufferFill: live.bufferFill });
+  // On a scheduled flow the card says what it is doing in this run, or did in
+  // the last, in place of lifetime counts that read "1 processed" forever.
+  const run = useStepRun(id);
+  const stats = run ? [] : stepStats({ cbStatus: live.cbStatus, metric: live.metric, errorCount: live.errorCount, dlqCount: data.dlqCount, bufferFill: live.bufferFill });
   const status = endpoint === 'source' ? live.sourceStatus : endpoint === 'sink' ? live.sinkStatus : null;
   // After a test simulation the card says what it did here, as the editor's
   // does: its ring and corner badge, and a step the message never reached is
@@ -52,12 +59,13 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
   const simulation = live.simulation;
   const simulationColor = simulation ? SIMULATION_STATUS_STYLE[simulation.status].color : null;
   const reached = simulation && simulation.status !== 'skipped';
-  const ring = live.cbStatus === 'open' ? 'red' : simulationColor ?? live.problemColor ?? (live.errorCount > 0 ? 'orange' : null);
+  const ring = live.cbStatus === 'open' ? 'red' : simulationColor ?? live.problemColor ?? (!run && live.errorCount > 0 ? 'orange' : null);
   return (
     <Paper
       radius="md"
       className="hermod-step"
       data-simulation={simulation?.status}
+      data-run={run?.state}
       style={{
         border: ring ? `${live.problemColor ? 3 : 2}px solid var(--mantine-color-${ring}-6)` : undefined,
         boxShadow: reached ? `0 0 0 4px var(--mantine-color-${simulationColor}-light)` : undefined,
@@ -83,7 +91,10 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
         {detail && <Text size="xs" c="dimmed" truncate>{detail}</Text>}
         {live.sample != null && <StepSample nodeId={id} sample={live.sample} />}
         {stats.length > 0 && <Group className="hermod-step-stats" gap={6} wrap="wrap">{stats}</Group>}
+        {run && <RunFoot view={run} usualMs={run.usualMs} />}
       </Stack>
+      {run && <RunBadge view={run} />}
+      {run?.state === 'running' && <div className="hermod-run-bar" aria-hidden />}
       {live.problemColor && live.problemText && <StepProblem color={live.problemColor} text={live.problemText} />}
       {simulation && <SimulationStatusBadge result={simulation} />}
     </Paper>
@@ -249,12 +260,27 @@ interface DetailFlowCanvasProps {
   setNodes: (nds: any) => void;
   /** Connection names by id, for steps that have no label of their own. */
   connectionNames?: Record<string, string>;
+  /** A scheduled flow's next runs: with one, the canvas draws runs rather than rates. */
+  schedule?: FlowSchedule;
+  /** Opens a run in the Runs tab. */
+  onOpenRun?: (runId: string) => void;
 }
 
-export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames }: DetailFlowCanvasProps) {
+/** Each step's name as its card shows it. */
+function stepNames(nodes: readonly Node[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const n of nodes) {
+    const data = n.data as any;
+    const kind = n.type === 'source' ? 'Source' : n.type === 'sink' ? 'Sink' : kindOf(n.type, data);
+    out[n.id] = stepTitle(data, kind, data?.connectionName);
+  }
+  return out;
+}
+
+export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames, schedule, onOpenRun }: DetailFlowCanvasProps) {
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === 'dark';
-  const { zoomIn, zoomOut, fitView, setViewport, getNodesBounds } = useReactFlow();
+  const { zoomIn, zoomOut, fitView, setViewport, getNodesBounds, setCenter } = useReactFlow();
   const zoom = useStore((s) => s.transform[2]);
   const paneWidth = useStore((s) => s.width);
 
@@ -297,9 +323,56 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
     setViewport({ x: paneWidth / 2 - rootCentre * z, y: 60 - bounds.y * z, zoom: z });
   }, [named, edges, paneWidth, getNodesBounds, setViewport]);
 
+
+  // A scheduled flow draws its runs: the strip, each step's state in the run,
+  // the lines it crossed, and the run step by step beside the canvas.
+  const { runView, hasRun, live, stale, simulated, follow, runningKey } = useWorkflowStore(useShallow((s) => ({
+    runView: s.runView,
+    hasRun: s.shownRun != null,
+    live: isEngineLive(s.workflowStatus),
+    stale: s.statusFeedStale,
+    simulated: s.testResults != null,
+    follow: s.runFollow,
+    // The steps working now, as one comparable value.
+    runningKey: s.runView && s.shownRun && s.shownRun.status === 'running'
+      ? Object.entries(s.shownRun.steps).filter(([, st]) => st.state === 'running').map(([id]) => id).sort().join('|')
+      : '',
+  })));
+  const runIds = useMemo(() => named.filter((n) => n.type !== 'note').map((n) => n.id), [named]);
+  const names = useMemo(() => stepNames(named), [named]);
+  const viewEdges = useMemo(() => edges.map((e) => ({ id: e.id, source: e.source, target: e.target })), [edges]);
+  const drawRun = runView && !simulated;
+  const showStrip = drawRun && live && !stale && !!schedule;
+
+  /** Brings a step to the middle of the canvas, at a size it can be read. */
+  const showStep = useCallback((nodeId: string, keepZoom = false) => {
+    const n = named.find((x) => x.id === nodeId);
+    if (!n) return;
+    const w = n.measured?.width ?? 240;
+    const h = n.measured?.height ?? 84;
+    void setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: keepZoom ? zoom : Math.max(zoom, 0.8), duration: 400 });
+  }, [named, setCenter, zoom]);
+
+  // Follow: keep the step working now in view as the run moves on.
   useEffect(() => {
-    const t = setTimeout(() => (phone ? placePhone() : fitView({ padding: 0.2 })), 0);
+    if (!drawRun || !follow || !runningKey) return;
+    showStep(runningKey.split('|')[0], true);
+    // Only a change of working step moves the view; zooming does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runningKey, follow, drawRun]);
+
+  // Where the canvas opens, again as steps are measured. While a run is
+  // followed the working step is where it opens: placing the flow afresh
+  // would scroll it off a phone's screen as soon as a card was measured.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (drawRun && follow && runningKey) showStep(runningKey.split('|')[0], true);
+      else if (phone) placePhone();
+      else fitView({ padding: 0.2 });
+    }, 0);
     return () => clearTimeout(t);
+    // The working step changing is the follow effect's to handle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, placePhone, fitView]);
 
   const onLayout = useCallback(() => {
@@ -332,7 +405,8 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
   }, [nodes, edges, setNodes]);
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div style={{ width: '100%', height: '100%', display: 'flex' }}>
+    <div style={{ flex: 1, minWidth: 0, height: '100%', position: 'relative' }}>
       <ReactFlow
         nodes={named}
         edges={edges}
@@ -365,8 +439,21 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
         {/* The last test simulation's summary, as the editor shows it. */}
         <SimulationOverlay />
       </ReactFlow>
-      <LiveNote compact={phone} />
-      <Box className="hermod-canvas-bottom-left" style={{ bottom: 12 }}>
+      {showStrip ? (
+        <RunStrip
+          nodeIds={runIds}
+          edges={viewEdges}
+          schedule={schedule!}
+          names={names}
+          compact={phone}
+          onShowStep={(id) => showStep(id)}
+          onOpenRun={onOpenRun}
+        />
+      ) : (
+        <LiveNote compact={phone} />
+      )}
+      {drawRun && hasRun && phone && <RunSheet nodeIds={runIds} names={names} onShowStep={(id) => showStep(id)} />}
+      <Box className="hermod-canvas-bottom-left" style={{ bottom: drawRun && hasRun && phone ? 96 : 12 }}>
         <CanvasControls
           zoom={zoom}
           onZoomIn={() => zoomIn()}
@@ -375,6 +462,8 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
           onTidy={phone ? undefined : onLayout}
         />
       </Box>
+    </div>
+    {drawRun && hasRun && !phone && <RunPanel nodeIds={runIds} names={names} onShowStep={(id) => showStep(id)} />}
     </div>
   );
 }

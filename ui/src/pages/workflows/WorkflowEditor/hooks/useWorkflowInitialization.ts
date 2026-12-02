@@ -128,6 +128,9 @@ export function noLiveState() {
     nodeHeld: {},
     nodeLatencies: {},
     statusFeedStale: false,
+    liveRun: null,
+    shownRun: null,
+    runReplay: null,
     selectedNode: null,
   };
 }

@@ -38,6 +38,7 @@ func NewExecutionsHandler(h *handlers.Handler) *ExecutionsHandler {
 func (h *ExecutionsHandler) RegisterExecutionRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/workflows/{id}/run", h.EditorOnly(h.RunWorkflow))
 	mux.HandleFunc("GET /api/workflows/{id}/executions", h.ListExecutions)
+	mux.HandleFunc("GET /api/workflows/{id}/schedule", h.GetSchedule)
 	mux.HandleFunc("GET /api/workflows/{id}/executions/{run_id}", h.GetExecution)
 	mux.Handle("POST /api/workflows/{id}/executions/{run_id}/replay", h.EditorOnly(h.ReplayExecution))
 }

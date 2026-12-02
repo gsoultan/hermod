@@ -58,6 +58,7 @@ import { useInstance } from '@/lib/environments';
 import { PromoteStrip, usePromoteTarget } from '../environments/PromoteStrip';
 import { useProposals } from '@/lib/proposals';
 import { connectWithReconnect } from '@/lib/reconnectingSocket';
+import { useFlowSchedule } from '@/lib/flowSchedule';
 const API_BASE = '/api';
 
 export function WorkflowDetailPage() {
@@ -302,6 +303,16 @@ export function WorkflowDetailPage() {
     });
   }, [id]);
   useWorkflowWebSockets(id, false, true, setEngineStatus);
+
+  // A flow fed by a schedule draws its runs on the canvas: which step is
+  // working, the lines a record crossed, and between runs when the next one
+  // starts. A streaming flow keeps its rates. The editor shares the store, so
+  // it is switched off again on the way out.
+  const schedule = useFlowSchedule(id);
+  useEffect(() => {
+    useWorkflowStore.setState({ runView: schedule.scheduled });
+  }, [schedule.scheduled]);
+  useEffect(() => () => useWorkflowStore.setState({ runView: false, runReplay: null }), []);
 
   const logs = useMemo(() => {
     const fetchedLogs = (logsResponse as any)?.data || [];
@@ -562,6 +573,9 @@ export function WorkflowDetailPage() {
               <ReactFlowProvider>
                 <DetailFlowCanvas 
                   connectionNames={connectionNames}
+                  schedule={schedule}
+                  // A run can be opened only when its trace was kept.
+                  onOpenRun={(workflow as any)?.trace_sample_rate > 0 ? openRun : undefined}
                   nodes={nodes}
                   edges={edges}
                   onNodesChange={onNodesChange}

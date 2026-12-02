@@ -184,6 +184,16 @@ export function useWorkflowWebSockets(id: string, active: boolean, logsPaused: b
                 nextState.workflowDeadLetterCount = update.dead_letter_count;
               }
             }
+            // The run in progress, or the last one: what the canvas draws on
+            // a scheduled flow. A replay keeps drawing its own moment until
+            // it ends.
+            if ('run' in update || fullFrame) {
+              const run = update.run ?? null;
+              if (!sameJson(currentStore.liveRun, run)) {
+                nextState.liveRun = run;
+                if (!currentStore.runReplay) nextState.shownRun = run;
+              }
+            }
             if (update.engine_status) {
               if (currentStore.workflowStatus !== update.engine_status) {
                 nextState.workflowStatus = update.engine_status;

@@ -10,6 +10,7 @@ import {
 } from '@/pages/workflows/WorkflowEditor/simulation/simulationPath';
 import { TAKEN_EDGE_MARKER_ID } from '@/pages/workflows/WorkflowEditor/simulation/SimulationOverlay';
 import { edgeLiveView, type EdgeLiveState } from '@/pages/workflows/WorkflowEditor/live/liveHealth';
+import { edgeRunState, type EdgeRunState } from '@/pages/workflows/WorkflowEditor/live/runProgress';
 import { REPLAY_HOP_MS } from '@/pages/workflows/WorkflowEditor/simulation/SimulationReplay';
 import { applyDebuggerEvent, pausesOnEdge, type EdgePause } from '@/pages/workflows/WorkflowEditor/live/edgePauses';
 import { sendDebuggerCommand } from '@/pages/workflows/WorkflowEditor/live/breakpointSocket';
@@ -24,7 +25,7 @@ function formatPreview(val: any): string {
   }
 }
 
-type Tone = 'muted' | 'warning' | 'error' | 'success' | undefined;
+type Tone = 'muted' | 'warning' | 'error' | 'success' | 'done' | undefined;
 
 const color = (name: string) => `var(--mantine-color-${name})`;
 
@@ -48,6 +49,24 @@ const DOTS_COLOR: Partial<Record<EdgeLiveState, string>> = {
 };
 
 /** The simulation states drawn as the message having crossed the edge. */
+/**
+ * A line on a scheduled flow's run: green where a record crossed, blue and
+ * moving into the step working now, red into a failure, grey and dotted where
+ * nothing has gone yet or the branch was not taken. Between runs the last
+ * run's path stays faintly green.
+ */
+const RUN_LOOK: Record<EdgeRunState, { stroke: string; width: number; dash?: string; opacity?: number; tone: Tone }> = {
+  crossed: { stroke: color('green-6'), width: 2.5, tone: 'done' },
+  transit: { stroke: color('blue-6'), width: 2.6, dash: '7 6', tone: undefined },
+  failed: { stroke: color('red-6'), width: 2.5, tone: 'error' },
+  pending: { stroke: color('gray-5'), width: 1.5, dash: '2 5', tone: 'muted' },
+  nottaken: { stroke: color('gray-4'), width: 1.4, dash: '2 6', opacity: 0.55, tone: 'muted' },
+  last: { stroke: color('green-6'), width: 1.8, opacity: 0.55, tone: 'done' },
+  lastnot: { stroke: color('gray-4'), width: 1.4, dash: '2 6', opacity: 0.55, tone: 'muted' },
+};
+
+const records = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'record' : 'records'}`;
+
 const CROSSED: ReadonlySet<EdgeSimulationState> = new Set(['taken', 'into-error', 'into-filtered']);
 
 /** Lets held messages go, and drops each one the engine was told about. */
@@ -85,6 +104,11 @@ export const LiveEdge = memo((props: EdgeProps) => {
   const [hovered, setHovered] = useState(false);
 
   const pulseEnabled = useWorkflowStore(s => s.pulseEnabled);
+  // On a scheduled flow the line says what the run did along it.
+  const run = useWorkflowStore(useShallow(s => {
+    if (!s.runView || !s.shownRun || s.testResults) return null;
+    return { state: edgeRunState(s.shownRun, { id, source, target }), crossed: s.shownRun.edges?.[id] ?? 0 };
+  }));
   // Each edge reads only what decides its own look, compared field by field,
   // so a status frame re-renders an edge only when its state, speed or chip
   // text changes.
@@ -111,6 +135,7 @@ export const LiveEdge = memo((props: EdgeProps) => {
   let tail: string | null = null;
   let dots: string | null = null;
   let crossing = false;
+  let comet = false;
   let markerUrl = markerEnd;
 
   if (simulation) {
@@ -128,6 +153,13 @@ export const LiveEdge = memo((props: EdgeProps) => {
     } else if (simulation.state === 'crossing') {
       crossing = true;
     }
+  } else if (run) {
+    const look = RUN_LOOK[run.state];
+    pathStyle = { stroke: look.stroke, strokeWidth: look.width, strokeDasharray: look.dash ?? 'none', opacity: look.opacity ?? 1 };
+    if (run.state === 'failed') chip = { text: 'failed here', tone: 'error' };
+    else if (run.crossed > 0) chip = { text: records(run.crossed), tone: look.tone };
+    // One dot travels the line into the step working now.
+    comet = run.state === 'transit' && pulseEnabled;
   } else {
     const look = LIVE_LOOK[live.state];
     pathStyle = {
@@ -170,7 +202,8 @@ export const LiveEdge = memo((props: EdgeProps) => {
         data-simulation-end={simulation?.state === 'into-error' ? 'error' : simulation?.state === 'into-filtered' ? 'filtered' : undefined}
         data-hop={simulation?.hop ?? undefined}
         data-outdated={simulation && outdated ? 'true' : undefined}
-        data-flow-state={simulation ? undefined : paused ? 'paused' : live.state}
+        data-flow-state={simulation ? undefined : run ? undefined : paused ? 'paused' : live.state}
+        data-run={run?.state}
         data-flow-band={simulation ? undefined : live.band}
         style={{
           ...pathStyle,
@@ -186,6 +219,11 @@ export const LiveEdge = memo((props: EdgeProps) => {
           style={{ stroke: dots }}
           aria-hidden="true"
         />
+      )}
+      {comet && (
+        <circle r={4.5} className="hermod-run-comet" aria-hidden="true">
+          <animateMotion dur="1.6s" repeatCount="indefinite" path={edgePath} />
+        </circle>
       )}
       {tail && (
         <path d={edgePath} pathLength={100} className="hermod-edge-tail" style={{ stroke: tail, strokeWidth: 3.5 }} aria-hidden="true" />

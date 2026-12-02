@@ -46,7 +46,13 @@ type StatusTracker struct {
 
 	// now is the clock GetMPS reads. nil means time.Now; tests set it.
 	now func() time.Time
+
+	// runs follows the workflow's runs one at a time; see RunTracker.
+	runs RunTracker
 }
+
+// Runs is the tracker of the workflow's runs.
+func (s *StatusTracker) Runs() *RunTracker { return &s.runs }
 
 func (s *StatusTracker) clock() time.Time {
 	if s.now != nil {

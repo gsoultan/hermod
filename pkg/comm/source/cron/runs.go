@@ -51,9 +51,9 @@ func (s *CronSource) SetMaxRunDuration(d time.Duration) {
 	s.maxRun = d
 }
 
-// stateLastSuccess is the source-state key that keeps the last success across
+// StateLastSuccess is the source-state key that keeps the last success across
 // restarts.
-const stateLastSuccess = "last_success_at"
+const StateLastSuccess = "last_success_at"
 
 // fire is one tick of the schedule. It queues a run, unless the last one has
 // not finished: then the tick is skipped and counted. Runs of a schedule used
@@ -135,14 +135,14 @@ func (s *CronSource) GetState() map[string]string {
 	if s.lastSuccess.IsZero() {
 		return nil
 	}
-	return map[string]string{stateLastSuccess: stamp(s.lastSuccess)}
+	return map[string]string{StateLastSuccess: stamp(s.lastSuccess)}
 }
 
 // SetState restores what GetState saved. A value that does not parse is
 // ignored: the next run then reads its whole default window, which is the
 // safe direction.
 func (s *CronSource) SetState(state map[string]string) {
-	t, err := time.Parse(time.RFC3339Nano, state[stateLastSuccess])
+	t, err := time.Parse(time.RFC3339Nano, state[StateLastSuccess])
 	if err != nil {
 		return
 	}

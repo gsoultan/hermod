@@ -667,6 +667,15 @@ func (r *Registry) setupWorkflowRouter(
 		t := traversal.Acquire(r, eng, id, nodeMap, adj, nodeIndex, edgeLabels, edgeBreakpoints, effectiveInDegree, sinkNodeToIndex)
 		t.Telemetry = tel
 		t.EdgeIDs = edgeIDs
+		// The canvas follows one run at a time: each step's state and time
+		// and the lines it crossed go out on the status frame. Nil for a
+		// message that arrives while another run is followed. Finished by a
+		// defer, so a walk that panics does not leave the run open and stop
+		// every later one being recorded.
+		run := eng.Runs().Begin(msg.ID(), time.Now())
+		t.Run = run
+		interrupted := false
+		defer func() { run.Finish(time.Now(), interrupted) }()
 		msg.Retain()
 		t.CurrentMessages[nodeIndex[sourceNodeID]] = msg
 
@@ -696,6 +705,7 @@ func (r *Registry) setupWorkflowRouter(
 		// acknowledging would lose the one that did not, so none is delivered
 		// and the source keeps the message for the next run.
 		if t.Interrupted.Load() {
+			interrupted = true
 			for _, rm := range t.Routed {
 				rm.Message.Release()
 			}
