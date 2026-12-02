@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pglogrepl"
+	"github.com/gsoultan/caduceus/replication"
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgproto3"
 )
 
 func TestPostgresSource_DefaultSlotAndPublication(t *testing.T) {
@@ -104,9 +104,9 @@ func TestPostgresSource_CloseUninitializedIsSafeAndIdempotent(t *testing.T) {
 
 // buildKeepalive constructs a Primary Keepalive Message CopyData payload.
 // Layout (after the 'k' byte): ServerWALEnd (8) | ServerTime (8) | ReplyRequested (1).
-func buildKeepalive(walEnd pglogrepl.LSN, replyRequested bool) []byte {
+func buildKeepalive(walEnd replication.LSN, replyRequested bool) []byte {
 	data := make([]byte, 1+8+8+1)
-	data[0] = pglogrepl.PrimaryKeepaliveMessageByteID
+	data[0] = replication.PrimaryKeepalive
 	binary.BigEndian.PutUint64(data[1:9], uint64(walEnd))
 	binary.BigEndian.PutUint64(data[9:17], uint64(time.Now().UnixMicro()))
 	if replyRequested {
@@ -118,9 +118,9 @@ func buildKeepalive(walEnd pglogrepl.LSN, replyRequested bool) []byte {
 func TestPostgresSource_HandleCopyData_KeepaliveAdvancesLSN(t *testing.T) {
 	tests := []struct {
 		name    string
-		start   pglogrepl.LSN
-		walEnd  pglogrepl.LSN
-		wantLSN pglogrepl.LSN
+		start   replication.LSN
+		walEnd  replication.LSN
+		wantLSN replication.LSN
 	}{
 		{"advances on higher WAL end", 100, 200, 200},
 		{"does not regress on lower WAL end", 300, 200, 300},
@@ -156,7 +156,8 @@ func TestPostgresSource_HandleCopyData_EmptyIsSafe(t *testing.T) {
 
 func TestPostgresSource_HandleReplicationMessage_ErrorResponse(t *testing.T) {
 	s := NewPostgresSource("postgres://user:pass@localhost:5432/db", "slot", "pub", nil, true, "", 0)
-	err := s.handleReplicationMessage(t.Context(), nil, &pgproto3.ErrorResponse{Message: "boom"})
+	body := []byte("SERROR\x00C55000\x00Mboom\x00\x00")
+	err := s.handleReplicationMessage(t.Context(), nil, wire.MsgErrorResponse, body)
 	if err == nil {
 		t.Fatal("expected error for ErrorResponse, got nil")
 	}
@@ -164,7 +165,7 @@ func TestPostgresSource_HandleReplicationMessage_ErrorResponse(t *testing.T) {
 
 func TestPostgresSource_Dispatch_DeliversMessage(t *testing.T) {
 	s := NewPostgresSource("postgres://user:pass@localhost:5432/db", "slot", "pub", nil, true, "", 0)
-	msg := s.handleInsert(42, &pglogrepl.InsertMessage{})
+	msg := s.handleInsert(42, &replication.InsertMessage{})
 
 	if err := s.dispatch(t.Context(), 42, msg); err != nil {
 		t.Fatalf("dispatch returned error: %v", err)
@@ -183,13 +184,13 @@ func TestPostgresSource_Dispatch_RespectsCancellation(t *testing.T) {
 	s := NewPostgresSource("postgres://user:pass@localhost:5432/db", "slot", "pub", nil, true, "", 0)
 	// Fill the buffered channel so dispatch must block, then cancel.
 	for i := range cap(s.msgChan) {
-		s.msgChan <- s.handleInsert(pglogrepl.LSN(i), &pglogrepl.InsertMessage{})
+		s.msgChan <- s.handleInsert(replication.LSN(i), &replication.InsertMessage{})
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := s.dispatch(ctx, 1, s.handleInsert(1, &pglogrepl.InsertMessage{}))
+	err := s.dispatch(ctx, 1, s.handleInsert(1, &replication.InsertMessage{}))
 	if err == nil {
 		t.Fatal("expected context error when channel is full and ctx cancelled")
 	}
@@ -202,10 +203,11 @@ func TestIsSlotActiveError(t *testing.T) {
 		want bool
 	}{
 		{"nil error", nil, false},
-		{"sqlstate 55006", &pgconn.PgError{Code: "55006", Message: "boom"}, true},
+		{"sqlstate 55006", &wire.Error{Code: "55006", Message: "boom"}, true},
+		{"sqlstate 55006 from pgx", &pgconn.PgError{Code: "55006", Message: "boom"}, true},
 		{"message is active for pid", errors.New(`replication slot "hermod_slot" is active for PID 1234`), true},
 		{"message already active", errors.New("replication slot already active"), true},
-		{"unrelated pg error", &pgconn.PgError{Code: "42601", Message: "syntax error"}, false},
+		{"unrelated pg error", &wire.Error{Code: "42601", Message: "syntax error"}, false},
 		{"unrelated error", errors.New("connection refused"), false},
 	}
 

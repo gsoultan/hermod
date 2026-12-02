@@ -13,8 +13,8 @@ package postgres
 import (
 	"testing"
 
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pglogrepl"
 )
 
 // Replication lag and outstanding work are different quantities, and the stall
@@ -44,7 +44,7 @@ func TestPendingWorkTracksDeliveredButUnacknowledgedChanges(t *testing.T) {
 
 	t.Run("a delivered change is outstanding until it is acknowledged", func(t *testing.T) {
 		s := newSource()
-		msg := s.handleInsert(4096, &pglogrepl.InsertMessage{})
+		msg := s.handleInsert(4096, &replication.InsertMessage{})
 		if msg == nil {
 			t.Skip("handleInsert filtered the change; nothing to dispatch")
 		}

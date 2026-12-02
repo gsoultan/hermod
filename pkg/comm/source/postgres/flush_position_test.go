@@ -13,7 +13,7 @@ package postgres
 import (
 	"testing"
 
-	"github.com/jackc/pglogrepl"
+	"github.com/gsoultan/caduceus/replication"
 )
 
 // The flush position reported to Postgres is what advances the slot's
@@ -131,7 +131,7 @@ func TestFlushPositionNeverOutrunsUnacknowledgedWork(t *testing.T) {
 func TestFlushPositionAgreesWithPendingWork(t *testing.T) {
 	cases := []struct {
 		name                     string
-		received, emitted, acked pglogrepl.LSN
+		received, emitted, acked replication.LSN
 	}{
 		{"nothing delivered", 9000, 0, 0},
 		{"all delivered work acknowledged", 9000, 500, 500},

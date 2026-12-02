@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/jackc/pglogrepl"
 )
 
 // fakeStream is a hub's stream with the changes a test feeds it.
@@ -33,38 +33,38 @@ type fakeStream struct {
 	closed   bool
 	tableErr error
 
-	confirmedAt pglogrepl.LSN
-	hold        pglogrepl.LSN
+	confirmedAt replication.LSN
+	hold        replication.LSN
 	holding     bool
 	rewound     int
-	rewoundFrom pglogrepl.LSN
+	rewoundFrom replication.LSN
 }
 
-func (f *fakeStream) confirmed() pglogrepl.LSN {
+func (f *fakeStream) confirmed() replication.LSN {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.confirmedAt
 }
 
-func (f *fakeStream) setConfirmed(lsn pglogrepl.LSN) {
+func (f *fakeStream) setConfirmed(lsn replication.LSN) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.confirmedAt = lsn
 }
 
-func (f *fakeStream) setHold(lsn pglogrepl.LSN, ok bool) {
+func (f *fakeStream) setHold(lsn replication.LSN, ok bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.hold, f.holding = lsn, ok
 }
 
-func (f *fakeStream) heldAt() (pglogrepl.LSN, bool) {
+func (f *fakeStream) heldAt() (replication.LSN, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.hold, f.holding
 }
 
-func (f *fakeStream) rewind(from pglogrepl.LSN) {
+func (f *fakeStream) rewind(from replication.LSN) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rewound++

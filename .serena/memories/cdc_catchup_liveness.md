@@ -23,5 +23,6 @@ kept, slot "catchup" for hours, restarts did nothing).
   (user-settable; reaches both the metadata and the replication connection; Hermod reads it from
   pg_settings, so the silence deadline becomes 45 min).
 - caduceus already carries `ReplyRequested` on `replication.StandbyStatusUpdate` and `Keepalive`;
-  when to ask is stream-owner policy, so it stays out of the driver. Hermod's CDC uses pgx +
-  pglogrepl, not caduceus.
+  when to ask is stream-owner policy, so it stays out of the driver. Hermod's replication stream
+  runs on caduceus (`wire` + `replication`) since the pglogrepl removal; see
+  [[caduceus_migration]].

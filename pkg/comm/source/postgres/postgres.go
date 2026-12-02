@@ -26,17 +26,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus/replication"
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pglogrepl"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgproto3"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -117,11 +115,11 @@ type PostgresSource struct {
 	activity *dbactivity.Database
 	// hold caps the position confirmed to the slot while holding, so the
 	// slot can replay to a workflow that stopped. Guarded by mu. See slotHub.
-	hold    pglogrepl.LSN
+	hold    replication.LSN
 	holding bool
 	// rewindFrom caps the confirmed position too, from a rewind until the
 	// stream has reconnected and the slot's replay has started there.
-	rewindFrom pglogrepl.LSN
+	rewindFrom replication.LSN
 	rewinding  bool
 	rewindGen  uint64
 	// rewindConn ends the current replication connection, so streamLoop
@@ -130,9 +128,9 @@ type PostgresSource struct {
 	rewindConn context.CancelFunc
 	// txnCommitLSN is the commit position of the transaction being received,
 	// from its Begin. Belongs to the stream goroutine.
-	txnCommitLSN pglogrepl.LSN
+	txnCommitLSN replication.LSN
 	pool         *pgxpool.Pool // Shared connection pool for metadata
-	replConn     *pgx.Conn     // Replication connection for streaming
+	replConn     *wire.Conn    // Replication connection for streaming
 
 	// acceptedGap is the last confirmed LSN of a lost slot whose changes a
 	// person accepted losing; see SetAcceptedGap.
@@ -150,18 +148,17 @@ type PostgresSource struct {
 	// snapshotHoldConn is the replication connection that created the slot and
 	// exported the snapshot. The snapshot stays valid only while it is open, so
 	// it is held for the backfill and closed straight after.
-	snapshotHoldConn *pgx.Conn
+	snapshotHoldConn *wire.Conn
 	// exportedSnapshot is the snapshot the slot exported when it was created,
 	// valid only while replConn stays open. Empty when there is no backfill to
 	// run — because none was asked for, or because the slot already existed and
 	// a consistent one is no longer obtainable.
 	exportedSnapshot string
-	typeMap          *pgtype.Map
-	relations        map[uint32]*pglogrepl.RelationMessage
+	relations        map[uint32]*replication.RelationMessage
 	mu               sync.Mutex
 	initialized      bool
-	lastReceivedLSN  pglogrepl.LSN
-	lastAckedLSN     pglogrepl.LSN
+	lastReceivedLSN  replication.LSN
+	lastAckedLSN     replication.LSN
 	// lastStreamActivity (unix nanos) is when anything last arrived on the
 	// replication stream, keepalives included. Read without the mutex by the
 	// engine's liveness watcher, so it is atomic.
@@ -241,7 +238,7 @@ func NewPostgresSource(connString, slotName, publicationName string, tables []st
 		pooled:          pgxutil.IsPooledConnString(connString),
 		persistentSlot:  true, // Default to persistent for reliability
 		appName:         buildReplicationAppName(hostnameOrUnknown(), slotName, os.Getpid(), sessionID),
-		relations:       make(map[uint32]*pglogrepl.RelationMessage),
+		relations:       make(map[uint32]*replication.RelationMessage),
 		msgChan:         make(chan hermod.Message, sourcebuf.DefaultSourceBuffer),
 		errChan:         make(chan error, 10),
 	}
@@ -627,16 +624,6 @@ func validSlotName(name string) bool {
 	return true
 }
 
-// isSyntaxError reports whether the server rejected the command as malformed,
-// which is how a pre-15 server answers the modern option-list spelling and how
-// a modern one answers the legacy keyword.
-func isSyntaxError(err error) bool {
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
-		return pgErr.Code == "42601"
-	}
-	return strings.Contains(strings.ToLower(err.Error()), "syntax error")
-}
-
 func (p *PostgresSource) wantsInitialLoad() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -677,22 +664,18 @@ func (p *PostgresSource) createSlotWithExportedSnapshot(ctx context.Context) err
 		}
 	}()
 
-	// The command is issued here rather than through pglogrepl's helper, which
-	// still emits the pre-15 form ("... pgoutput EXPORT_SNAPSHOT"). PostgreSQL 15
-	// replaced that with a parenthesised option list and removed the old
-	// keyword, so the helper fails with a syntax error on any current server.
-	// Both spellings are tried, newest first.
 	if !validSlotName(p.slotName) {
 		return fmt.Errorf("slot name %q is not a valid replication slot name; "+
 			"only lower-case letters, digits and underscores are allowed", p.slotName)
 	}
 
-	res, err := pglogrepl.ParseCreateReplicationSlot(conn.PgConn().Exec(ctx,
-		fmt.Sprintf("CREATE_REPLICATION_SLOT %s LOGICAL pgoutput (SNAPSHOT 'export')", p.slotName)))
-	if err != nil && isSyntaxError(err) {
-		res, err = pglogrepl.ParseCreateReplicationSlot(conn.PgConn().Exec(ctx,
-			fmt.Sprintf("CREATE_REPLICATION_SLOT %s LOGICAL pgoutput EXPORT_SNAPSHOT", p.slotName)))
-	}
+	// The slot is created with no snapshot keyword: in the grammar every
+	// server from PostgreSQL 10 on reads, a logical slot exports its snapshot
+	// unless told otherwise. The keyword itself is what differs between
+	// versions (EXPORT_SNAPSHOT before 15, (SNAPSHOT 'export') from 15), so
+	// leaving it out works on all of them.
+	res, err := replication.CreateReplicationSlot(ctx, conn, p.slotName, "pgoutput",
+		replication.SlotOptions{Snapshot: "export"})
 	if err != nil {
 		if strings.Contains(err.Error(), "wal_level") {
 			return fmt.Errorf("wal_level must be set to 'logical': %w", err)
@@ -843,7 +826,7 @@ func (p *PostgresSource) streamLoop(ctx context.Context) {
 		// teardownStream set initialized = false, and nothing decoded WAL ever
 		// again. Read then blocked forever on a message that could not arrive,
 		// so the whole pipeline sat idle — worker pool idle, sink writer idle,
-		// no errors logged — while pgx's background reader kept draining the
+		// no errors logged — while the driver kept draining the
 		// socket, advancing sent_lsn and making the source look alive. The only
 		// cure was restarting the workflow, which built a new source.
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
@@ -885,7 +868,7 @@ func (p *PostgresSource) waitStreamBackoff(ctx context.Context, err error, backo
 // source only after its drain has acknowledged what it delivered, so this is
 // the position that covers them. The stream context is already cancelled, so
 // it gets its own short one.
-func (p *PostgresSource) confirmFinalPosition(conn *pgx.Conn) {
+func (p *PostgresSource) confirmFinalPosition(conn *wire.Conn) {
 	if conn == nil {
 		return
 	}
@@ -919,40 +902,33 @@ const finalCommitWait = time.Second
 // It stops short, leaving the transaction to be replayed, in the two cases
 // where confirming past it would lose data: a row was received and not handed
 // over, or another row arrives now, when there is no one left to hand it to.
-func (p *PostgresSource) receiveOpenCommit(conn *pgx.Conn) {
+func (p *PostgresSource) receiveOpenCommit(conn *wire.Conn) {
 	if conn == nil || !p.mayFinishOpenTxn() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), finalCommitWait)
 	defer cancel()
 	for p.inTxn {
-		msg, err := conn.PgConn().ReceiveMessage(ctx)
-		if err != nil {
+		kind, body, err := receiveStream(ctx, conn, time.Time{})
+		if err != nil || kind == 0 || kind == wire.MsgErrorResponse {
 			return
 		}
-		cd, ok := msg.(*pgproto3.CopyData)
-		if !ok {
-			if _, failed := msg.(*pgproto3.ErrorResponse); failed {
-				return
-			}
-			continue
-		}
-		if len(cd.Data) == 0 || cd.Data[0] != pglogrepl.XLogDataByteID {
+		if kind != wire.MsgCopyData || len(body) == 0 || body[0] != replication.XLogData {
 			continue // a keepalive
 		}
-		xld, err := pglogrepl.ParseXLogData(cd.Data[1:])
+		xld, err := replication.ParseXLogData(body)
 		if err != nil {
 			return
 		}
-		logicalMsg, err := pglogrepl.Parse(xld.WALData)
+		logicalMsg, err := replication.ParseMessage(xld.Data, false)
 		if err != nil {
 			return
 		}
 		switch logicalMsg.(type) {
-		case *pglogrepl.CommitMessage:
-			p.noteReceived(xld.WALStart + pglogrepl.LSN(len(xld.WALData)))
+		case *replication.CommitMessage:
+			p.noteReceived(xld.End())
 			p.inTxn = false
-		case *pglogrepl.RelationMessage, *pglogrepl.TypeMessage, *pglogrepl.OriginMessage:
+		case *replication.RelationMessage, *replication.TypeMessage, *replication.OriginMessage:
 			// Describes rows; carries none.
 		default:
 			return
@@ -967,7 +943,7 @@ func (p *PostgresSource) mayFinishOpenTxn() bool {
 }
 
 // noteReceived advances the received position to lsn.
-func (p *PostgresSource) noteReceived(lsn pglogrepl.LSN) {
+func (p *PostgresSource) noteReceived(lsn replication.LSN) {
 	p.mu.Lock()
 	if lsn > p.lastReceivedLSN {
 		p.lastReceivedLSN = lsn
@@ -1006,7 +982,7 @@ func (p *PostgresSource) closeReplConnLocked() {
 // acquireStreamConn returns a live replication connection that has an active
 // logical replication stream. If the current connection is healthy it is
 // reused; otherwise the publication, slot and stream are re-established.
-func (p *PostgresSource) acquireStreamConn(ctx context.Context) (*pgx.Conn, error) {
+func (p *PostgresSource) acquireStreamConn(ctx context.Context) (*wire.Conn, error) {
 	p.mu.Lock()
 	conn := p.replConn
 	p.mu.Unlock()
@@ -1077,7 +1053,7 @@ func (p *PostgresSource) noteStreamActivity() {
 }
 
 // noteEmitted records the WAL position of a change actually handed to consumers.
-func (p *PostgresSource) noteEmitted(lsn pglogrepl.LSN) {
+func (p *PostgresSource) noteEmitted(lsn replication.LSN) {
 	if lsn == 0 {
 		return
 	}
@@ -1177,7 +1153,7 @@ func (p *PostgresSource) refreshWalSenderTimeout(ctx context.Context) {
 // context is cancelled. It uses a deadline-bounded receive so it can send
 // periodic Standby Status Updates (heartbeats) even when no changes arrive,
 // keeping the connection alive within Postgres' wal_sender_timeout window.
-func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) error {
+func (p *PostgresSource) consumeStream(ctx context.Context, conn *wire.Conn) error {
 	nextStandby := time.Now().Add(p.standbyEvery())
 	nextHeartbeatLog := time.Now().Add(idleHeartbeatLogInterval)
 	// A stream always starts at a transaction boundary.
@@ -1193,11 +1169,11 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) erro
 			return err
 		}
 
-		msg, err := p.receiveMessage(ctx, conn, nextStandby)
+		kind, body, err := receiveStream(ctx, conn, nextStandby)
 		if err != nil {
 			return err
 		}
-		if msg == nil {
+		if kind == 0 {
 			// Deadline reached without a message: time to send the next
 			// heartbeat. The connection is still usable, so keep streaming.
 			// Periodically surface an INFO heartbeat to the live log so an
@@ -1214,7 +1190,7 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) erro
 		// that fails to parse still counts as the stream being alive.
 		p.noteStreamActivity()
 
-		if err := p.handleReplicationMessage(ctx, conn, msg); err != nil {
+		if err := p.handleReplicationMessage(ctx, conn, kind, body); err != nil {
 			return err
 		}
 	}
@@ -1222,7 +1198,7 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) erro
 
 // snapshotLastReceivedLSN returns the last received LSN under lock, for safe
 // inclusion in diagnostic log lines from the streaming goroutine.
-func (p *PostgresSource) snapshotLastReceivedLSN() pglogrepl.LSN {
+func (p *PostgresSource) snapshotLastReceivedLSN() replication.LSN {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastReceivedLSN
@@ -1230,7 +1206,7 @@ func (p *PostgresSource) snapshotLastReceivedLSN() pglogrepl.LSN {
 
 // maybeSendStandby sends a heartbeat Standby Status Update when the deadline
 // pointed to by next has elapsed, advancing it to the next interval.
-func (p *PostgresSource) maybeSendStandby(ctx context.Context, conn *pgx.Conn, next *time.Time) error {
+func (p *PostgresSource) maybeSendStandby(ctx context.Context, conn *wire.Conn, next *time.Time) error {
 	if time.Now().Before(*next) {
 		return nil
 	}
@@ -1239,25 +1215,6 @@ func (p *PostgresSource) maybeSendStandby(ctx context.Context, conn *pgx.Conn, n
 	}
 	*next = time.Now().Add(p.standbyEvery())
 	return nil
-}
-
-// receiveMessage performs a deadline-bounded receive. It returns (nil, nil)
-// when the deadline elapses (signalling it is time to send a heartbeat) so the
-// connection can be kept alive during idle periods.
-func (p *PostgresSource) receiveMessage(ctx context.Context, conn *pgx.Conn, deadline time.Time) (pgproto3.BackendMessage, error) {
-	recvCtx, cancel := context.WithDeadline(ctx, deadline)
-	msg, err := conn.PgConn().ReceiveMessage(recvCtx)
-	cancel()
-	if err == nil {
-		return msg, nil
-	}
-	if errors.Is(err, context.DeadlineExceeded) || pgconn.Timeout(err) {
-		return nil, nil
-	}
-	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return nil, err
 }
 
 // sendStandbyStatus reports the current write/flush positions to Postgres,
@@ -1281,7 +1238,7 @@ func (p *PostgresSource) receiveMessage(ctx context.Context, conn *pgx.Conn, dea
 // message that has not been acknowledged might still be in flight, buffered in a
 // sink, or waiting on a retry, and confirming past it would discard the only
 // copy. So the position stays pinned at the acknowledgement.
-func (p *PostgresSource) flushPosition() pglogrepl.LSN {
+func (p *PostgresSource) flushPosition() replication.LSN {
 	p.mu.Lock()
 	received := p.lastReceivedLSN
 	acked := p.lastAckedLSN
@@ -1302,23 +1259,23 @@ func (p *PostgresSource) flushPosition() pglogrepl.LSN {
 	return acked
 }
 
-func (p *PostgresSource) sendStandbyStatus(ctx context.Context, conn *pgx.Conn) error {
+func (p *PostgresSource) sendStandbyStatus(ctx context.Context, conn *wire.Conn) error {
 	return p.sendStandbyUpdate(ctx, conn, false)
 }
 
 // sendStandbyUpdate reports the positions, and with requestReply asks the
 // server to answer with a keepalive straight away.
-func (p *PostgresSource) sendStandbyUpdate(ctx context.Context, conn *pgx.Conn, requestReply bool) error {
-	return pglogrepl.SendStandbyStatusUpdate(ctx, conn.PgConn(), p.standbyStatus(requestReply))
+func (p *PostgresSource) sendStandbyUpdate(ctx context.Context, conn *wire.Conn, requestReply bool) error {
+	return replication.SendStandbyStatusUpdate(ctx, conn, p.standbyStatus(requestReply))
 }
 
 // standbyStatus builds the standby status update for the current positions.
-func (p *PostgresSource) standbyStatus(requestReply bool) pglogrepl.StandbyStatusUpdate {
+func (p *PostgresSource) standbyStatus(requestReply bool) replication.StandbyStatusUpdate {
 	p.mu.Lock()
 	write := p.lastReceivedLSN
 	p.mu.Unlock()
 	flush := p.flushPosition()
-	return pglogrepl.StandbyStatusUpdate{
+	return replication.StandbyStatusUpdate{
 		WALWritePosition: write,
 		WALFlushPosition: flush,
 		WALApplyPosition: flush,
@@ -1329,12 +1286,15 @@ func (p *PostgresSource) standbyStatus(requestReply bool) pglogrepl.StandbyStatu
 // handleReplicationMessage dispatches a single backend message received on the
 // replication stream. A returned error signals the stream should be torn down
 // and reconnected.
-func (p *PostgresSource) handleReplicationMessage(ctx context.Context, conn *pgx.Conn, msg pgproto3.BackendMessage) error {
-	switch m := msg.(type) {
-	case *pgproto3.ErrorResponse:
-		return fmt.Errorf("postgres error: %s", m.Message)
-	case *pgproto3.CopyData:
-		return p.handleCopyData(ctx, conn, m.Data)
+//
+// body aliases the connection's read buffer: it is valid until the next
+// receive, so nothing that outlives this call may keep a slice of it.
+func (p *PostgresSource) handleReplicationMessage(ctx context.Context, conn *wire.Conn, kind byte, body []byte) error {
+	switch kind {
+	case wire.MsgErrorResponse:
+		return fmt.Errorf("postgres error: %w", wire.ParseError(body))
+	case wire.MsgCopyData:
+		return p.handleCopyData(ctx, conn, body)
 	default:
 		return nil
 	}
@@ -1342,20 +1302,20 @@ func (p *PostgresSource) handleReplicationMessage(ctx context.Context, conn *pgx
 
 // handleCopyData processes the CopyData payloads that carry keepalives and
 // WAL data on the logical replication stream.
-func (p *PostgresSource) handleCopyData(ctx context.Context, conn *pgx.Conn, data []byte) error {
+func (p *PostgresSource) handleCopyData(ctx context.Context, conn *wire.Conn, data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
 	switch data[0] {
-	case pglogrepl.PrimaryKeepaliveMessageByteID:
-		pka, err := pglogrepl.ParsePrimaryKeepaliveMessage(data[1:])
+	case replication.PrimaryKeepalive:
+		pka, err := replication.ParseKeepalive(data)
 		if err != nil {
 			p.log("ERROR", "Failed to parse keepalive", "error", err)
 			return nil
 		}
 		p.mu.Lock()
-		if pka.ServerWALEnd > p.lastReceivedLSN {
-			p.lastReceivedLSN = pka.ServerWALEnd
+		if pka.ServerEnd > p.lastReceivedLSN {
+			p.lastReceivedLSN = pka.ServerEnd
 		}
 		p.mu.Unlock()
 		if pka.ReplyRequested {
@@ -1364,8 +1324,8 @@ func (p *PostgresSource) handleCopyData(ctx context.Context, conn *pgx.Conn, dat
 			}
 		}
 		return nil
-	case pglogrepl.XLogDataByteID:
-		return p.handleXLogData(ctx, data[1:])
+	case replication.XLogData:
+		return p.handleXLogData(ctx, data)
 	default:
 		return nil
 	}
@@ -1374,40 +1334,40 @@ func (p *PostgresSource) handleCopyData(ctx context.Context, conn *pgx.Conn, dat
 // handleXLogData parses a WAL data chunk and forwards any resulting change
 // (insert/update/delete) to consumers, tracking relation metadata along the way.
 func (p *PostgresSource) handleXLogData(ctx context.Context, data []byte) error {
-	xld, err := pglogrepl.ParseXLogData(data)
+	xld, err := replication.ParseXLogData(data)
 	if err != nil {
 		p.log("ERROR", "Failed to parse xlog data", "error", err)
 		return nil
 	}
 
-	logicalMsg, err := pglogrepl.Parse(xld.WALData)
+	logicalMsg, err := replication.ParseMessage(xld.Data, false)
 	if err != nil {
 		p.log("ERROR", "Failed to parse logical replication message", "error", err)
 		return nil
 	}
 
-	currentLSN := xld.WALStart + pglogrepl.LSN(len(xld.WALData))
+	currentLSN := xld.End()
 
 	p.noteReceived(currentLSN)
 
 	switch lm := logicalMsg.(type) {
-	case *pglogrepl.BeginMessage:
+	case *replication.BeginMessage:
 		p.inTxn, p.txnRowDropped = true, false
 		p.txnCommitLSN = lm.FinalLSN
 		return nil
-	case *pglogrepl.CommitMessage:
+	case *replication.CommitMessage:
 		p.inTxn = false
 		return p.markCommitted(ctx, lm.CommitLSN)
-	case *pglogrepl.RelationMessage:
+	case *replication.RelationMessage:
 		p.mu.Lock()
 		p.relations[lm.RelationID] = lm
 		p.mu.Unlock()
 		return nil
-	case *pglogrepl.InsertMessage:
+	case *replication.InsertMessage:
 		return p.emit(ctx, currentLSN, p.handleInsert(currentLSN, lm))
-	case *pglogrepl.UpdateMessage:
+	case *replication.UpdateMessage:
 		return p.emit(ctx, currentLSN, p.handleUpdate(currentLSN, lm))
-	case *pglogrepl.DeleteMessage:
+	case *replication.DeleteMessage:
 		return p.emit(ctx, currentLSN, p.handleDelete(currentLSN, lm))
 	default:
 		return nil
@@ -1415,7 +1375,7 @@ func (p *PostgresSource) handleXLogData(ctx context.Context, data []byte) error 
 }
 
 // emit dispatches a row change and then runs the afterEmit hook, if any.
-func (p *PostgresSource) emit(ctx context.Context, lsn pglogrepl.LSN, msg hermod.Message) error {
+func (p *PostgresSource) emit(ctx context.Context, lsn replication.LSN, msg hermod.Message) error {
 	if msg != nil && p.hubOwned && p.txnCommitLSN != 0 {
 		// The hub tells a replay from new changes by it.
 		msg.SetMetadata("commit_lsn", p.txnCommitLSN.String())
@@ -1433,7 +1393,7 @@ func (p *PostgresSource) emit(ctx context.Context, lsn pglogrepl.LSN, msg hermod
 // markCommitted tells the hub a transaction's changes have all been handed
 // over, in order behind them, so it knows the transaction whole. It carries no
 // change and is never acknowledged, so it does not count as emitted.
-func (p *PostgresSource) markCommitted(ctx context.Context, commit pglogrepl.LSN) error {
+func (p *PostgresSource) markCommitted(ctx context.Context, commit replication.LSN) error {
 	if !p.hubOwned {
 		return nil
 	}
@@ -1464,7 +1424,7 @@ const dispatchBlockedWarnAfter = 15 * time.Second
 // otherwise "running" workflow.
 //
 // So: still never drop, but stop being silent about it.
-func (p *PostgresSource) dispatch(ctx context.Context, lsn pglogrepl.LSN, msg hermod.Message) error {
+func (p *PostgresSource) dispatch(ctx context.Context, lsn replication.LSN, msg hermod.Message) error {
 	if msg == nil {
 		return nil
 	}
@@ -1509,7 +1469,7 @@ func (p *PostgresSource) dispatch(ctx context.Context, lsn pglogrepl.LSN, msg he
 	}
 }
 
-func (p *PostgresSource) handleInsert(lsn pglogrepl.LSN, lm *pglogrepl.InsertMessage) hermod.Message {
+func (p *PostgresSource) handleInsert(lsn replication.LSN, lm *replication.InsertMessage) hermod.Message {
 	res := message.AcquireMessage()
 	res.SetID(lsn.String())
 	res.SetOperation(hermod.OpCreate)
@@ -1538,7 +1498,7 @@ func (p *PostgresSource) handleInsert(lsn pglogrepl.LSN, lm *pglogrepl.InsertMes
 	return res
 }
 
-func (p *PostgresSource) handleUpdate(lsn pglogrepl.LSN, lm *pglogrepl.UpdateMessage) hermod.Message {
+func (p *PostgresSource) handleUpdate(lsn replication.LSN, lm *replication.UpdateMessage) hermod.Message {
 	res := message.AcquireMessage()
 	res.SetID(lsn.String())
 	res.SetOperation(hermod.OpUpdate)
@@ -1585,7 +1545,7 @@ func (p *PostgresSource) handleUpdate(lsn pglogrepl.LSN, lm *pglogrepl.UpdateMes
 	return res
 }
 
-func (p *PostgresSource) handleDelete(lsn pglogrepl.LSN, lm *pglogrepl.DeleteMessage) hermod.Message {
+func (p *PostgresSource) handleDelete(lsn replication.LSN, lm *replication.DeleteMessage) hermod.Message {
 	res := message.AcquireMessage()
 	res.SetID(lsn.String())
 	res.SetOperation(hermod.OpDelete)
@@ -1905,27 +1865,7 @@ func (p *PostgresSource) ensureReplConn(ctx context.Context) error {
 	isPooled := p.pooled
 	p.mu.Unlock()
 
-	// Strip the custom pooler markers (pgbouncer/pool_mode) before handing the
-	// string to pgx; otherwise pgx forwards them as Postgres startup parameters
-	// and the connection handshake fails.
-	connConfig, _, err := pgxutil.ParseConfig(p.connString)
-	if err != nil {
-		return fmt.Errorf("failed to parse connection string for replication: %w", err)
-	}
-	if connConfig.RuntimeParams == nil {
-		connConfig.RuntimeParams = make(map[string]string)
-	}
-	connConfig.RuntimeParams["replication"] = "database"
-
-	p.mu.Lock()
-	appName := p.appName
-	p.mu.Unlock()
-
-	if strings.TrimSpace(appName) != "" {
-		connConfig.RuntimeParams["application_name"] = appName
-	}
-
-	replConn, err := pgx.ConnectConfig(ctx, connConfig)
+	replConn, err := p.dialReplication(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to connect to postgres for replication: %w", explainReplicationRefusal(isPooled, err))
 	}
@@ -1938,29 +1878,43 @@ func (p *PostgresSource) ensureReplConn(ctx context.Context) error {
 }
 
 // openReplicationConn dials a fresh replication connection. The caller owns it.
-func (p *PostgresSource) openReplicationConn(ctx context.Context) (*pgx.Conn, error) {
-	connConfig, pooled, err := pgxutil.ParseConfig(p.connString)
+func (p *PostgresSource) openReplicationConn(ctx context.Context) (*wire.Conn, error) {
+	conn, err := p.dialReplication(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse connection string for replication: %w", err)
-	}
-	pooled = pooled || p.isPooled()
-	if connConfig.RuntimeParams == nil {
-		connConfig.RuntimeParams = make(map[string]string)
-	}
-	connConfig.RuntimeParams["replication"] = "database"
-
-	p.mu.Lock()
-	appName := p.appName
-	p.mu.Unlock()
-	if strings.TrimSpace(appName) != "" {
-		connConfig.RuntimeParams["application_name"] = appName
-	}
-
-	conn, err := pgx.ConnectConfig(ctx, connConfig)
-	if err != nil {
+		pooled := pgxutil.IsPooledConnString(p.connString) || p.isPooled()
 		return nil, explainReplicationRefusal(pooled, err)
 	}
 	return conn, nil
+}
+
+// replicationConfig is the connection string parsed for a replication
+// connection: Hermod's own keys stripped, which a server refuses as startup
+// parameters, replication=database, and this source's instance-unique
+// application_name, which is how a restarted worker recognises its own
+// orphaned walsender (see isOwnOrphanLocked).
+func (p *PostgresSource) replicationConfig(appName string) (*wire.Config, error) {
+	cfg, _, err := pgxutil.ParseWireConfig(p.connString, pgxutil.ApplicationName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse connection string for replication: %w", err)
+	}
+	cfg.RuntimeParams["replication"] = "database"
+	if strings.TrimSpace(appName) != "" {
+		cfg.RuntimeParams["application_name"] = appName
+	}
+	return cfg, nil
+}
+
+// dialReplication opens a replication connection named this source's
+// application_name. The caller owns it.
+func (p *PostgresSource) dialReplication(ctx context.Context) (*wire.Conn, error) {
+	p.mu.Lock()
+	appName := p.appName
+	p.mu.Unlock()
+	cfg, err := p.replicationConfig(appName)
+	if err != nil {
+		return nil, err
+	}
+	return wire.Connect(ctx, cfg)
 }
 
 func (p *PostgresSource) isPooled() bool {
@@ -1985,8 +1939,7 @@ func explainReplicationRefusal(pooled bool, err error) error {
 // poolerRefusedReplication reports whether err is the protocol violation
 // (08P01) a pooler answers a replication startup it does not pass through.
 func poolerRefusedReplication(err error) bool {
-	pgErr, ok := errors.AsType[*pgconn.PgError](err)
-	return ok && pgErr.Code == "08P01"
+	return pgxutil.SQLState(err) == "08P01"
 }
 
 func (p *PostgresSource) ensureConnNoLock(ctx context.Context) error {
@@ -2165,19 +2118,16 @@ func (p *PostgresSource) ensurePublicationAndSlot(ctx context.Context) error {
 // startReplicationLocked begins logical replication on the current replication
 // connection. Callers must hold p.mu.
 func (p *PostgresSource) startReplicationLocked(ctx context.Context) error {
-	if p.typeMap == nil {
-		p.typeMap = pgtype.NewMap()
-	}
 	if p.replConn == nil {
 		return errors.New("replication connection not initialized")
 	}
 	// Starting from LSN 0 tells Postgres to resume from the slot's
 	// confirmed_flush_lsn, guaranteeing no committed changes are skipped.
-	return pglogrepl.StartReplication(ctx, p.replConn.PgConn(), p.slotName, 0, pglogrepl.StartReplicationOptions{
-		PluginArgs: []string{
-			"proto_version '1'",
-			"publication_names '" + p.publicationName + "'",
-		},
+	return replication.StartReplication(ctx, p.replConn, p.slotName, 0, replication.StartOptions{
+		PluginArgs: replication.PgoutputOptions{
+			ProtoVersion: 1,
+			Publications: []string{p.publicationName},
+		}.Args(),
 	})
 }
 
@@ -2211,7 +2161,7 @@ func isSlotActiveError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "55006" {
+	if pgxutil.SQLState(err) == "55006" {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
@@ -2338,7 +2288,7 @@ func (p *PostgresSource) isOwnOrphanLocked(activePID int32, holderAppName string
 		// If we already have an active replication connection, and it's NOT
 		// the one we are looking at, then we somehow leaked a connection.
 		if p.replConn != nil && !p.replConn.IsClosed() {
-			if pgConn := p.replConn.PgConn(); pgConn != nil && int32(pgConn.PID()) == activePID {
+			if int32(p.replConn.PID()) == activePID {
 				return false // It's our own CURRENT connection. Don't kill!
 			}
 		}
@@ -2431,7 +2381,7 @@ func (p *PostgresSource) seedLSNFromSlotLocked(ctx context.Context) {
 	if err != nil || lsnText == nil || *lsnText == "" {
 		return
 	}
-	lsn, err := pglogrepl.ParseLSN(*lsnText)
+	lsn, err := replication.ParseLSN(*lsnText)
 	if err != nil {
 		return
 	}
@@ -2455,7 +2405,7 @@ func (p *PostgresSource) Ack(ctx context.Context, msg hermod.Message) error {
 		return nil
 	}
 
-	lsn, err := pglogrepl.ParseLSN(lsnStr)
+	lsn, err := replication.ParseLSN(lsnStr)
 	if err != nil {
 		return fmt.Errorf("failed to parse LSN: %w", err)
 	}
@@ -2495,14 +2445,14 @@ func (p *PostgresSource) advanceAckedLocked() bool {
 }
 
 // confirmed is the position confirmed to the slot. See hubStream.
-func (p *PostgresSource) confirmed() pglogrepl.LSN {
+func (p *PostgresSource) confirmed() replication.LSN {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastAckedLSN
 }
 
 // setHold caps the confirmed position at lsn, or lifts the cap. See hubStream.
-func (p *PostgresSource) setHold(lsn pglogrepl.LSN, ok bool) {
+func (p *PostgresSource) setHold(lsn replication.LSN, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.hold, p.holding = lsn, ok
@@ -2511,7 +2461,7 @@ func (p *PostgresSource) setHold(lsn pglogrepl.LSN, ok bool) {
 
 // rewind makes the stream reconnect, which replays from the slot's confirmed
 // position. See hubStream.
-func (p *PostgresSource) rewind(from pglogrepl.LSN) {
+func (p *PostgresSource) rewind(from replication.LSN) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.rewinding {
@@ -2714,18 +2664,14 @@ func (p *PostgresSource) probeReplication(ctx context.Context) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	replCfg, pooled, err := pgxutil.ParseConfig(p.connString)
+	// application_name says this is a probe.
+	replCfg, err := p.replicationConfig(p.appName + "-probe")
 	if err != nil {
-		return fmt.Errorf("failed to parse connection string: %w", err)
+		return err
 	}
-	if replCfg.RuntimeParams == nil {
-		replCfg.RuntimeParams = make(map[string]string)
-	}
-	replCfg.RuntimeParams["replication"] = "database"
-	// Set application_name to indicate this is a probe
-	replCfg.RuntimeParams["application_name"] = p.appName + "-probe"
+	pooled := pgxutil.IsPooledConnString(p.connString)
 
-	replConn, err := pgx.ConnectConfig(probeCtx, replCfg)
+	replConn, err := wire.Connect(probeCtx, replCfg)
 	if err != nil {
 		if pooled || p.isPooled() {
 			if poolerRefusedReplication(err) {
@@ -2742,11 +2688,11 @@ func (p *PostgresSource) probeReplication(ctx context.Context) error {
 // classifyReplicationError maps low-level connection failures to actionable
 // operator-facing messages.
 func classifyReplicationError(err error, user string) error {
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
-		if pgErr.Code == "28P01" {
+	if code := pgxutil.SQLState(err); code != "" {
+		if code == "28P01" {
 			return errors.New("replication connection failed: invalid password. Ensure user has replication privileges and correct credentials")
 		}
-		if pgErr.Code == "28000" {
+		if code == "28000" {
 			return fmt.Errorf("replication connection failed: user does not have replication privileges. Run 'ALTER USER %s REPLICATION'", user)
 		}
 	}
@@ -2786,13 +2732,13 @@ func (p *PostgresSource) Close() error {
 	//
 	// This used to close the connection first and wait afterwards, which is a
 	// close racing a read: streamLoop spends nearly all its time inside
-	// PgConn.ReceiveMessage on that connection, and it holds its own reference,
+	// receiveStream on that connection, and it holds its own reference,
 	// so the mutex above protects nothing. It also closes the connection itself
 	// on the way out (teardownStream), which made the close here redundant in
 	// every shutdown that went to plan.
 	//
-	// Cancelling the stream context is what stops it: receiveMessage passes
-	// that context to ReceiveMessage, which returns as soon as it is cancelled.
+	// Cancelling the stream context is what stops it: receiveStream moves the
+	// connection's read deadline into the past the moment it is cancelled.
 	if !waitTimeout(&p.wg, streamStopTimeout) {
 		// The reader did not stop. Forcing the connection closed is what the
 		// old code did unconditionally, and the hazard its comment named — an
@@ -2825,7 +2771,7 @@ func (p *PostgresSource) Close() error {
 	p.lastReceivedLSN = 0
 	p.lastAckedLSN = 0
 	p.acks.reset()
-	p.relations = make(map[uint32]*pglogrepl.RelationMessage)
+	p.relations = make(map[uint32]*replication.RelationMessage)
 
 	p.replConn = nil
 

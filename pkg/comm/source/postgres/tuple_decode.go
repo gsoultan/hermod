@@ -11,13 +11,14 @@
 package postgres
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
+	"github.com/gsoultan/caduceus/codec"
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pglogrepl"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // decodeTuple turns one pgoutput tuple into the row image the rest of the
@@ -51,7 +52,7 @@ import (
 // column stays out of the image rather than being invented -- but the caller is
 // told, so "we did not receive this" can be distinguished from "this is not a
 // column".
-func decodeTuple(rel *pglogrepl.RelationMessage, t, fallback *pglogrepl.TupleData) (map[string]any, []string) {
+func decodeTuple(rel *replication.RelationMessage, t, fallback *replication.TupleData) (map[string]any, []string) {
 	if rel == nil || t == nil {
 		return nil, nil
 	}
@@ -59,10 +60,11 @@ func decodeTuple(rel *pglogrepl.RelationMessage, t, fallback *pglogrepl.TupleDat
 	data := make(map[string]any, len(t.Columns))
 	var unavailable []string
 
-	for i, c := range t.Columns {
-		if i >= len(rel.Columns) || c == nil {
+	for i := range t.Columns {
+		if i >= len(rel.Columns) {
 			continue
 		}
+		c := &t.Columns[i]
 		name := rel.Columns[i].Name
 		oid := rel.Columns[i].DataType
 
@@ -83,39 +85,42 @@ func decodeTuple(rel *pglogrepl.RelationMessage, t, fallback *pglogrepl.TupleDat
 
 // decodeTupleColumn reports the column's value, or ok=false when the stream did
 // not send one ('u', or no column at that position at all).
-func decodeTupleColumn(oid uint32, c *pglogrepl.TupleDataColumn) (any, bool) {
+//
+// A binary value is copied: it aliases the replication connection's read
+// buffer, which the next message received overwrites.
+func decodeTupleColumn(oid uint32, c *replication.TupleColumn) (any, bool) {
 	if c == nil {
 		return nil, false
 	}
-	switch c.DataType {
-	case pglogrepl.TupleDataTypeNull:
+	switch c.Kind {
+	case replication.TupleNull:
 		return nil, true
-	case pglogrepl.TupleDataTypeText:
+	case replication.TupleText:
 		return decodeColumnText(oid, c.Data), true
-	case pglogrepl.TupleDataTypeBinary:
-		return c.Data, true
-	default: // TupleDataTypeToast
+	case replication.TupleBinary:
+		return bytes.Clone(c.Data), true
+	default: // replication.TupleUnchanged
 		return nil, false
 	}
 }
 
-// decodeColumnText gives a json/jsonb column the same shape pgx's codec gives
-// it on every other path, and leaves every other type as the text PostgreSQL
+// decodeColumnText gives a json/jsonb column the same shape the driver's codec
+// gives it on every other path, and leaves every other type as the text PostgreSQL
 // sent. Text that does not parse is kept verbatim: a column that cannot be
 // decoded must still reach the sink, and losing it was the whole problem.
 func decodeColumnText(oid uint32, raw []byte) any {
 	switch oid {
-	case pgtype.JSONOID, pgtype.JSONBOID:
+	case codec.JSON, codec.JSONB:
 		return sqlutil.DecodeJSONColumn(raw)
 	}
 	return string(raw)
 }
 
-func columnAt(t *pglogrepl.TupleData, i int) *pglogrepl.TupleDataColumn {
+func columnAt(t *replication.TupleData, i int) *replication.TupleColumn {
 	if t == nil || i >= len(t.Columns) {
 		return nil
 	}
-	return t.Columns[i]
+	return &t.Columns[i]
 }
 
 // noteUnavailableColumns records, on the message, the columns whose value the
@@ -151,16 +156,17 @@ func noteUnavailableColumns(msg hermod.Message, cols []string) {
 // falling back to a table-wide one: a table-wide key would quietly serialise
 // every change to the table, turning a missing replica identity into a
 // throughput collapse with nothing to point at.
-func relationOrderingKey(rel *pglogrepl.RelationMessage, t *pglogrepl.TupleData) string {
+func relationOrderingKey(rel *replication.RelationMessage, t *replication.TupleData) string {
 	if rel == nil || t == nil {
 		return ""
 	}
 
 	var keyValues []string
-	for i, c := range t.Columns {
-		if i >= len(rel.Columns) || c == nil || rel.Columns[i] == nil {
+	for i := range t.Columns {
+		if i >= len(rel.Columns) {
 			continue
 		}
+		c := &t.Columns[i]
 		if rel.Columns[i].Flags != 1 {
 			continue
 		}
