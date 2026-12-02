@@ -88,3 +88,9 @@ large value moved it past unsent transactions, and confirming it let the server 
 source now uses `xld.Start` as a change's position and `CommitMessage.TransactionEndLSN` when
 finishing an open transaction (`received_position_test.go`). Message `lsn` metadata is the
 record's start now, a little lower than before; `commit_lsn` is unchanged.
+
+**caduceus v0.2.2.** `codec.Natural` decodes json/jsonb numbers as `json.Number`. Messages have
+always carried them as float64 (pgx, and the generic path's `DecodeJSONColumn`), so
+`DecodePGColumn` decodes json/jsonb itself through `DecodeJSONColumn` (binary jsonb: strip the
+version byte), elements of json[]/jsonb[] included. Pinned by
+`TestDecodePGColumnKeepsJSONNumbersAsFloat64`. The database/sql path was unaffected.
