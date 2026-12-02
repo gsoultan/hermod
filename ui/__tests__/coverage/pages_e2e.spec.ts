@@ -62,6 +62,7 @@ const PAGES: Record<string, Url | { skip: string }> = {
   '/environments/accept/$from': () => '/environments/accept/coverage-peer',
   '/environments/accept/$from/$vhost': () => '/environments/accept/coverage-peer/default',
   '/dead-letters': () => '/dead-letters',
+  '/agents/$agentId': { skip: 'opened with an agent and every kind of device in agents_e2e.spec.ts' },
   '/login': { skip: 'opened logged out in "public pages" below' },
   '/forgot-password': { skip: 'opened logged out in "public pages" below' },
   '/setup': { skip: 'first-run only; scripts/dev.sh completes it before the suite runs, after which it redirects' },
