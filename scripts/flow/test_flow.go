@@ -16,7 +16,7 @@ import (
 	"log"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 func main() {

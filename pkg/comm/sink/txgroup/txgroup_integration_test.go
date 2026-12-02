@@ -17,13 +17,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sinkpostgres "github.com/gsoultan/hermod/pkg/comm/sink/postgres"
 	"github.com/gsoultan/hermod/pkg/comm/sink/txgroup"
 	"github.com/gsoultan/hermod/pkg/engine/twopc"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ---------------------------------------------------------------------------
@@ -52,11 +53,11 @@ func itDSN(t *testing.T) string {
 	return dsn
 }
 
-func pool(t *testing.T, dsn string) *pgxpool.Pool {
+func pool(t *testing.T, dsn string) *caduceus.Pool {
 	t.Helper()
-	p, err := pgxpool.New(context.Background(), dsn)
+	p, err := caduceus.NewPool(context.Background(), dsn)
 	if err != nil {
-		t.Fatalf("pgxpool.New: %v", err)
+		t.Fatalf("caduceus.NewPool: %v", err)
 	}
 	t.Cleanup(p.Close)
 	return p
@@ -65,7 +66,7 @@ func pool(t *testing.T, dsn string) *pgxpool.Pool {
 // requirePreparedTransactions fails loudly rather than skipping: a run that
 // silently skips the only test covering the hazard is worse than no test, since
 // the suite still reports green.
-func requirePreparedTransactions(t *testing.T, p *pgxpool.Pool) {
+func requirePreparedTransactions(t *testing.T, p *caduceus.Pool) {
 	t.Helper()
 	var maxPrepared int
 	if err := p.QueryRow(context.Background(),
@@ -79,7 +80,7 @@ func requirePreparedTransactions(t *testing.T, p *pgxpool.Pool) {
 }
 
 // makeTable creates a scratch destination and returns its name.
-func makeTable(t *testing.T, p *pgxpool.Pool, suffix string) string {
+func makeTable(t *testing.T, p *caduceus.Pool, suffix string) string {
 	t.Helper()
 	name := fmt.Sprintf("txgroup_it_%s_%d", suffix, time.Now().UnixNano())
 	ctx := context.Background()
@@ -93,7 +94,7 @@ func makeTable(t *testing.T, p *pgxpool.Pool, suffix string) string {
 	return name
 }
 
-func rowCount(t *testing.T, p *pgxpool.Pool, table string) int {
+func rowCount(t *testing.T, p *caduceus.Pool, table string) int {
 	t.Helper()
 	var n int
 	if err := p.QueryRow(context.Background(), "SELECT count(*) FROM "+table).Scan(&n); err != nil {
@@ -106,7 +107,7 @@ func rowCount(t *testing.T, p *pgxpool.Pool, table string) int {
 // given tables. It does not count all of pg_prepared_xacts, because other
 // packages prepare transactions on the same server while this one runs; a
 // prepared transaction's locks stay in pg_locks with no backend pid.
-func preparedCount(t *testing.T, p *pgxpool.Pool, tables ...string) int {
+func preparedCount(t *testing.T, p *caduceus.Pool, tables ...string) int {
 	t.Helper()
 	var n int
 	if err := p.QueryRow(context.Background(),
@@ -312,7 +313,7 @@ func prepareOnlyViaSinks(ctx context.Context, a, b *sinkpostgres.PostgresSink, _
 }
 
 // preparedAmong counts how many of gids are still prepared on the server.
-func preparedAmong(t *testing.T, p *pgxpool.Pool, gids []string) int {
+func preparedAmong(t *testing.T, p *caduceus.Pool, gids []string) int {
 	t.Helper()
 	var n int
 	if err := p.QueryRow(context.Background(),
@@ -325,7 +326,7 @@ func preparedAmong(t *testing.T, p *pgxpool.Pool, gids []string) int {
 // rollbackPrepared resolves the given prepared transactions by name, which is
 // the manual procedure documented in docs/transactional-sink-groups.md for a
 // lost coordinator log.
-func rollbackPrepared(ctx context.Context, p *pgxpool.Pool, gids []string) error {
+func rollbackPrepared(ctx context.Context, p *caduceus.Pool, gids []string) error {
 	for _, gid := range gids {
 		// gid came from PostgresSink.Prepare, which only prepares under a UUID.
 		if _, err := p.Exec(ctx, fmt.Sprintf("ROLLBACK PREPARED '%s'", gid)); err != nil {

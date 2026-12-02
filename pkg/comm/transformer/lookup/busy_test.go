@@ -19,9 +19,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // A lookup that ran out of time while every one of Hermod's connections to
@@ -59,7 +60,7 @@ func (refusingConn) Prepare(string) (driver.Stmt, error) { return nil, errors.Ne
 func (refusingConn) Close() error                        { return nil }
 func (refusingConn) Begin() (driver.Tx, error)           { return nil, errors.New("no transactions") }
 func (c refusingConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
-	return nil, &pgconn.PgError{Code: c.code, Message: "sorry, too many clients already"}
+	return nil, &wire.Error{Code: c.code, Message: "sorry, too many clients already"}
 }
 
 var refusingDriverSeq atomic.Int32

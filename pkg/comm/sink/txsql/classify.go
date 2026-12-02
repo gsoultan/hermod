@@ -15,9 +15,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pgx/v5/pgconn"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/sijms/go-ora/v2/network"
 	"modernc.org/sqlite"
@@ -49,7 +50,7 @@ func isPermanentDBError(err error) bool {
 		return false
 	}
 
-	var pg *pgconn.PgError
+	var pg *wire.Error
 	if errors.As(err, &pg) {
 		if len(pg.Code) < 2 {
 			return false

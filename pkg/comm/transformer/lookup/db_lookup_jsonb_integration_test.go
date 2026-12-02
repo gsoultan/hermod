@@ -24,7 +24,7 @@ import (
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // A db_lookup whose row carries a `jsonb` column, against a real PostgreSQL.

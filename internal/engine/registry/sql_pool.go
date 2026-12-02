@@ -23,13 +23,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gsoultan/caduceus/stdlib"
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // defaultSQLPoolMaxConns is the size of the database/sql pool a source gets
@@ -98,35 +98,34 @@ func sizeSQLPool(db *sql.DB, maxConns int) {
 	db.SetConnMaxIdleTime(60 * time.Second)
 }
 
-// pgPoolConnConfig is the pgx config openSQLDB opens a Postgres pool with, and
-// the pool size the connection string asks for.
+// pgPoolConnConfig is the config openSQLDB opens a Postgres pool with, the
+// pool size the connection string asks for, and whether the string declares
+// a pooler.
 //
-// pgx.ParseConfig passes every key it does not know to the server as a startup
-// parameter, and pool_max_conns and the other pool_ keys are pgxpool's, not
-// libpq's. PostgreSQL refuses them ("unrecognized configuration parameter")
-// and so does PgBouncer ("unsupported startup parameter"), so they are taken
-// out here: pool_max_conns sizes the pool, the rest describe a pgxpool this is
-// not.
-func pgPoolConnConfig(connStr string) (*pgx.ConnConfig, int, error) {
-	cfg, _, err := pgxutil.ParseConfigAs(connStr, sqlStepsApplicationName)
+// pool_max_conns and the other pool_ keys are pgxpool's, not libpq's.
+// PostgreSQL refuses them as startup parameters ("unrecognized configuration
+// parameter") and so does PgBouncer ("unsupported startup parameter").
+// wire.ParseConfig never sends them; pool_max_conns is read here to size the
+// pool, and the rest describe a pgxpool this is not.
+func pgPoolConnConfig(connStr string) (*wire.Config, int, error) {
+	cfg, _, err := pgxutil.ParseWireConfig(connStr, sqlStepsApplicationName)
+	if err != nil {
+		return nil, 0, fmt.Errorf("parse postgres connection config: %w", err)
+	}
+	settings, err := wire.Settings(connStr)
 	if err != nil {
 		return nil, 0, fmt.Errorf("parse postgres connection config: %w", err)
 	}
 	maxConns := defaultSQLPoolMaxConns
-	if s, ok := cfg.RuntimeParams["pool_max_conns"]; ok {
+	if s, ok := settings["pool_max_conns"]; ok {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil || n <= 0 {
 			return nil, 0, fmt.Errorf("parse postgres connection config: pool_max_conns %q is not a positive number", s)
 		}
 		maxConns = n
 	}
-	for k := range cfg.RuntimeParams {
-		if strings.HasPrefix(k, "pool_") {
-			delete(cfg.RuntimeParams, k)
-		}
-	}
-	// Without connect_timeout in the DSN, pgx bounds neither the dial nor the
-	// startup exchange after it except by the caller's context, which for the
+	// Without connect_timeout in the DSN, nothing bounds the dial or the
+	// startup exchange after it except the caller's context, which for the
 	// registry's own callers has no deadline: a server that accepts the TCP
 	// connection and never answers holds the caller for good.
 	if cfg.ConnectTimeout == 0 {
@@ -136,11 +135,10 @@ func pgPoolConnConfig(connStr string) (*pgx.ConnConfig, int, error) {
 }
 
 // openSQLDB builds a *sql.DB for the given canonical driver. For Postgres
-// (the pgx stdlib driver) it parses the DSN through pgxutil so that the custom
-// pgbouncer/pool_mode markers are stripped and, when a pooler is declared, the
-// connection is switched to the exec protocol with the prepared-statement and
-// description caches disabled (mandatory for PgBouncer transaction/statement
-// pooling). All other drivers fall back to the standard sql.Open behaviour.
+// (caduceus's database/sql driver) it parses the DSN through pgxutil so that
+// the custom pgbouncer/pool_mode markers are stripped and, when a pooler is
+// declared, no prepared statement is kept on the server (mandatory for
+// PgBouncer transaction/statement pooling). All other drivers fall back to the standard sql.Open behaviour.
 // The pool is sized from pool_max_conns, or defaultSQLPoolMaxConns.
 func openSQLDB(driverName, connStr string) (*sql.DB, error) {
 	if driverName != "pgx" {
@@ -155,13 +153,13 @@ func openSQLDB(driverName, connStr string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := stdlib.OpenDB(*cfg)
+	db := stdlib.OpenDB(cfg, pgxutil.ConnOptions(pgxutil.IsPooledConnString(connStr)))
 	sizeSQLPool(db, maxConns)
 	return db, nil
 }
 
 // openPostgresPool is openSQLDB for Postgres, plus the pooler detection the
-// shared pgxpool got in PR 436: a connection string that does not say whether
+// shared pool got in PR 436: a connection string that does not say whether
 // it goes through PgBouncer is asked, over one connection, and a pool that
 // does is reopened without server-side prepared statements. Transaction
 // pooling hands each statement to whichever server connection is free, where
@@ -182,8 +180,7 @@ func openPostgresPool(ctx context.Context, connStr string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	pgxutil.ApplyPoolerSafety(cfg)
-	safe := stdlib.OpenDB(*cfg)
+	safe := stdlib.OpenDB(cfg, pgxutil.ConnOptions(true))
 	sizeSQLPool(safe, maxConns)
 	return safe, nil
 }
@@ -204,7 +201,7 @@ func probeSQLProxy(ctx context.Context, db *sql.DB) bool {
 		if !ok {
 			return nil
 		}
-		proxied, err = pgxutil.ProbeConn(ctx, c.Conn())
+		proxied, err = pgxutil.ProbeWire(ctx, c.Conn().Wire())
 		return err
 	})
 	return err == nil && proxied
@@ -291,8 +288,7 @@ func openCanary(connStr string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	pgxutil.ApplyPoolerSafety(cfg)
-	probeDB := stdlib.OpenDB(*cfg)
+	probeDB := stdlib.OpenDB(cfg, pgxutil.ConnOptions(true))
 	probeDB.SetMaxOpenConns(1)
 	probeDB.SetMaxIdleConns(1)
 	return probeDB, nil

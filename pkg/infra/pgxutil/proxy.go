@@ -21,7 +21,6 @@ import (
 
 	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/caduceus/wire"
-	"github.com/jackc/pgx/v5"
 )
 
 // ProxyProbeTimeout bounds the one query that asks the server its port.
@@ -80,12 +79,13 @@ func probeProxy(ctx context.Context, pool *caduceus.Pool) (bool, error) {
 	}
 	defer conn.Release()
 
-	return probeWire(ctx, conn.Wire())
+	return ProbeWire(ctx, conn.Wire())
 }
 
-// probeWire is the proxy check on a caduceus connection, over the simple
-// protocol.
-func probeWire(ctx context.Context, conn *wire.Conn) (bool, error) {
+// ProbeWire is the proxy check on one caduceus connection, over the simple
+// protocol, for a caller that holds one outside a caduceus pool (the
+// registry's database/sql pools).
+func ProbeWire(ctx context.Context, conn *wire.Conn) (bool, error) {
 	result, err := conn.Exec(ctx, "SELECT current_setting('port')")
 	if err != nil {
 		return false, err
@@ -101,13 +101,3 @@ func probeWire(ctx context.Context, conn *wire.Conn) (bool, error) {
 }
 
 var errProbeShape = errors.New("pgxutil: the port probe returned no single value")
-
-// ProbeConn is the proxy check on one connection, for a caller that holds a
-// *pgx.Conn outside a pgxpool (the registry's database/sql pools).
-func ProbeConn(ctx context.Context, conn *pgx.Conn) (bool, error) {
-	var port int
-	if err := conn.QueryRow(ctx, "SELECT current_setting('port')::int", pgx.QueryExecModeSimpleProtocol).Scan(&port); err != nil {
-		return false, err
-	}
-	return behindProxy(conn.PgConn().Conn().RemoteAddr(), port), nil
-}

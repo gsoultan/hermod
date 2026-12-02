@@ -17,11 +17,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func init() {
@@ -30,7 +31,7 @@ func init() {
 
 // Sink implements the hermod.Sink interface for pgvector.
 type Sink struct {
-	pool             *pgxpool.Pool
+	pool             *caduceus.Pool
 	connString       string
 	table            string
 	vectorColumn     string
@@ -217,11 +218,11 @@ func (s *Sink) init(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	poolCfg, _, err := pgxutil.ParsePgxPoolConfig(s.connString)
+	poolCfg, _, err := pgxutil.ParsePoolConfig(s.connString)
 	if err != nil {
 		return fmt.Errorf("failed to parse pgvector connection string: %w", err)
 	}
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	pool, err := caduceus.NewPoolConfig(ctx, poolCfg)
 	if err != nil {
 		return err
 	}

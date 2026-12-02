@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // A source that is closed after acknowledging every change must not hand any

@@ -56,11 +56,12 @@ import (
 	"github.com/gsoultan/hermod/pkg/engine/config"
 	"github.com/gsoultan/hermod/pkg/engine/telemetry"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
+	// Registers caduceus under the "pgx" and "postgres" driver names.
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/gsoultan/hermod/pkg/infra/schema"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 	"github.com/gsoultan/hermod/pkg/ml/worker"
 	"github.com/gsoultan/hermod/pkg/security/secrets"
-	"github.com/jackc/pgx/v5/stdlib"
 	_ "github.com/microsoft/go-mssqldb"
 	_ "github.com/sijms/go-ora/v2"
 	_ "github.com/snowflakedb/gosnowflake/v2"
@@ -69,14 +70,6 @@ import (
 )
 
 var tracer = otel.Tracer("hermod-registry")
-
-func init() {
-	// Register pgx as postgres driver if not already registered
-	found := slices.Contains(sql.Drivers(), "postgres")
-	if !found {
-		sql.Register("postgres", stdlib.GetDefaultDriver())
-	}
-}
 
 type SourceFactory func(factory.SourceConfig) (hermod.Source, error)
 type SinkFactory func(factory.SinkConfig) (hermod.Sink, error)

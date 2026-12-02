@@ -20,7 +20,7 @@ import (
 	"testing"
 
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // An IN list over a real uuid column is the shape that had no working form:

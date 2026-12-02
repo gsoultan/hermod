@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // A slot PostgreSQL invalidated because it fell behind max_slot_wal_keep_size

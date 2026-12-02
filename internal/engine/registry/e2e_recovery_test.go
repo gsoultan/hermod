@@ -26,7 +26,7 @@ import (
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
 	sqlstorage "github.com/gsoultan/hermod/internal/storage/sql"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 const (

@@ -11,6 +11,7 @@
 package sqlutil
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -147,5 +148,38 @@ func TestDecodeColumnStillDecodesJSON(t *testing.T) {
 	}
 	if got["a"] != float64(1) {
 		t.Errorf("a = %#v, want 1", got["a"])
+	}
+}
+
+// Elements whose pgx shape was a struct or base64 now carry the server's text,
+// as the native read path does (DecodePGColumn): time, interval and macaddr.
+// numeric and inet keep the shapes they had: an exact number and a prefix.
+func TestDecodeColumnArrayElementShapes(t *testing.T) {
+	tests := []struct {
+		typeName string
+		in       string
+		want     any
+	}{
+		{"_TIME", "{03:04:00}", []any{"03:04:00"}},
+		{"_INTERVAL", `{"1 day",NULL}`, []any{"1 day", nil}},
+		{"_MACADDR", "{08:00:2b:01:02:03}", []any{"08:00:2b:01:02:03"}},
+		{"_NUMERIC", "{1.5,NaN}", []any{json.Number("1.5"), "NaN"}},
+		{"_INET", "{10.0.0.1}", []any{"10.0.0.1/32"}},
+		{"_FLOAT8", "{1.5}", []any{1.5}},
+		{"_VARCHAR", `{"a b"}`, []any{"a b"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.typeName, func(t *testing.T) {
+			if got := DecodeColumn(tc.in, tc.typeName); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("DecodeColumn(%q, %q) = %#v, want %#v", tc.in, tc.typeName, got, tc.want)
+			}
+		})
+	}
+}
+
+// An array type no rule names stays its text.
+func TestDecodeColumnKeepsAnUnknownArrayAsText(t *testing.T) {
+	if got := DecodeColumn("{a}", "_MOOD"); got != "{a}" {
+		t.Errorf("DecodeColumn = %#v, want the string unchanged", got)
 	}
 }

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func TestIsPooledConnString(t *testing.T) {
@@ -72,35 +70,29 @@ func TestStripDSNPoolerParams_PreservesOtherTokens(t *testing.T) {
 	}
 }
 
-func TestParseConfig_AppliesPoolerSafety(t *testing.T) {
-	cfg, pooled, err := ParseConfig("postgres://u:p@host:6432/db?pgbouncer=true&sslmode=disable")
+func TestParseConfig_DeclaresAPooler(t *testing.T) {
+	_, pooled, err := ParseConfig("postgres://u:p@host:6432/db?pgbouncer=true&sslmode=disable")
 	if err != nil {
 		t.Fatalf("ParseConfig error: %v", err)
 	}
 	if !pooled {
 		t.Fatalf("expected pooled=true")
 	}
-	if cfg.DefaultQueryExecMode != pgx.QueryExecModeExec {
-		t.Errorf("DefaultQueryExecMode = %v; want QueryExecModeExec", cfg.DefaultQueryExecMode)
-	}
-	if cfg.StatementCacheCapacity != 0 {
-		t.Errorf("StatementCacheCapacity = %d; want 0", cfg.StatementCacheCapacity)
-	}
-	if cfg.DescriptionCacheCapacity != 0 {
-		t.Errorf("DescriptionCacheCapacity = %d; want 0", cfg.DescriptionCacheCapacity)
+	if got := ConnOptions(pooled).StatementCacheCapacity; got >= 0 {
+		t.Errorf("StatementCacheCapacity = %d; want negative (none kept on the server)", got)
 	}
 }
 
 func TestParseConfig_DirectKeepsDefaults(t *testing.T) {
-	cfg, pooled, err := ParseConfig("postgres://u:p@host:5432/db?sslmode=disable")
+	_, pooled, err := ParseConfig("postgres://u:p@host:5432/db?sslmode=disable")
 	if err != nil {
 		t.Fatalf("ParseConfig error: %v", err)
 	}
 	if pooled {
 		t.Fatalf("expected pooled=false for a direct connection")
 	}
-	if cfg.DefaultQueryExecMode == pgx.QueryExecModeExec {
-		t.Errorf("direct connection should keep the default exec mode, got QueryExecModeExec")
+	if got := ConnOptions(pooled).StatementCacheCapacity; got < 0 {
+		t.Errorf("a direct connection lost its statement cache")
 	}
 }
 

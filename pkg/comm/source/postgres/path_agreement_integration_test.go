@@ -22,15 +22,15 @@ import (
 
 	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 // The two ways a PostgreSQL row enters a pipeline must produce the same value
 // for the same column, and this asserts it directly rather than one column at a
 // time.
 //
-//   - the native path: pgx's rows.Values(), then sqlutil.DecodePGXValue, then
+//   - the native path: caduceus's raw values, then sqlutil.DecodePGRow, then
 //     message.SanitizeValue. This is what Sample, snapshot and polling do, and
 //     it is what the editor builds Available Fields from.
 //   - the generic path: database/sql plus sqlutil.ScanRows. This is what
@@ -63,6 +63,11 @@ import (
 // renderings of one value. The native path reads through caduceus now, which
 // keeps the server's spelling, and c_num_inf holds the case.
 //
+// Both paths flatten a multidimensional array, as pgx did on both: c_int_2d
+// is [1,2,3,4]. The native path briefly nested it while the generic one still
+// flattened. c_inet_arr holds the other array the generic side used to miss:
+// caduceus's driver had no name for inet[] and the literal stayed text.
+//
 // Measured against PostgreSQL 18.4. Run with:
 //
 //	POSTGRES_DSN='postgres://postgres:postgres@localhost:5432/hermod_test_source?sslmode=disable' \
@@ -89,7 +94,8 @@ func TestBothReadPathsAgreeOnColumnShape(t *testing.T) {
 		c_uuid uuid, c_bytea bytea, c_date date, c_ts timestamp, c_tstz timestamptz,
 		c_json json, c_jsonb jsonb, c_int_arr int[], c_text_arr text[],
 		c_time time, c_intv interval, c_mac macaddr,
-		c_numeric numeric(12,2), c_inet inet, c_num_inf numeric
+		c_numeric numeric(12,2), c_inet inet, c_num_inf numeric,
+		c_int_2d int[][], c_inet_arr inet[]
 	)`); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -103,7 +109,8 @@ func TestBothReadPathsAgreeOnColumnShape(t *testing.T) {
 		'2026-09-21', '2026-09-21 08:30:00', '2026-09-21 08:30:00+07',
 		'{"a":1}', '{"b":2}', '{1,2,3}', ARRAY['x','has,comma'],
 		'08:30:00', '1 day 02:00:00', '08:00:2b:01:02:03',
-		1200.50, '10.0.0.1', 'Infinity')`); err != nil {
+		1200.50, '10.0.0.1', 'Infinity',
+		'{{1,2},{3,4}}', '{10.0.0.1}')`); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 

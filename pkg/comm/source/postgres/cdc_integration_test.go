@@ -25,7 +25,7 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // ---------------------------------------------------------------------------

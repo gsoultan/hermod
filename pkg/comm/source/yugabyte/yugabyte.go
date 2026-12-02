@@ -19,22 +19,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
 )
 
 // YugabyteSource implements the hermod.Source interface for YugabyteDB.
-// Since YugabyteDB is PostgreSQL-compatible, it uses pgx.
+// Since YugabyteDB is PostgreSQL-compatible, it uses caduceus.
 type YugabyteSource struct {
 	connString   string
 	useCDC       bool
 	tables       []string
 	idField      string
 	pollInterval time.Duration
-	conn         *pgx.Conn
+	conn         *caduceus.Conn
 	mu           sync.Mutex
 	logger       hermod.Logger
 	lastIDs      map[string]any
@@ -100,7 +101,7 @@ func (y *YugabyteSource) init(ctx context.Context) error {
 	}
 	y.mu.Unlock()
 
-	conn, err := pgx.Connect(ctx, y.connString)
+	conn, err := caduceus.Connect(ctx, y.connString, caduceus.Options{})
 	if err != nil {
 		return fmt.Errorf("failed to connect to yugabyte: %w", err)
 	}
@@ -176,8 +177,8 @@ func (y *YugabyteSource) Read(ctx context.Context) (hermod.Message, error) {
 			}
 
 			if rows.Next() {
-				fields := rows.FieldDescriptions()
-				values, err := rows.Values()
+				fields := rows.Fields()
+				values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 				if err != nil {
 					rows.Close()
 					return nil, err
@@ -187,7 +188,7 @@ func (y *YugabyteSource) Read(ctx context.Context) (hermod.Message, error) {
 				record := make(map[string]any)
 				var currentID any
 				for i, field := range fields {
-					val := sqlutil.DecodePGXValue(values[i])
+					val := values[i]
 					record[field.Name] = val
 					if field.Name == y.idField {
 						currentID = val
@@ -265,17 +266,16 @@ func (y *YugabyteSource) snapshotTable(ctx context.Context, table string) error 
 	}
 	defer rows.Close()
 
-	fields := rows.FieldDescriptions()
 	for rows.Next() {
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			return fmt.Errorf("failed to get values: %w", err)
 		}
 
 		record := make(map[string]any)
 		for i, field := range fields {
-			val := values[i]
-			record[field.Name] = sqlutil.DecodePGXValue(val)
+			record[field.Name] = values[i]
 		}
 
 		afterJSON, _ := json.Marshal(message.SanitizeMap(record))
@@ -462,16 +462,15 @@ func (y *YugabyteSource) Sample(ctx context.Context, table string) (hermod.Messa
 		return nil, fmt.Errorf("no records found in table %s", table)
 	}
 
-	fields := rows.FieldDescriptions()
-	values, err := rows.Values()
+	fields := rows.Fields()
+	values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 	if err != nil {
 		return nil, err
 	}
 
 	record := make(map[string]any)
 	for i, field := range fields {
-		val := values[i]
-		record[field.Name] = sqlutil.DecodePGXValue(val)
+		record[field.Name] = values[i]
 	}
 
 	afterJSON, _ := json.Marshal(message.SanitizeMap(record))

@@ -55,7 +55,7 @@ func TestOpenSQLDBPgBouncerMarkers(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = db.Close() })
 
-			// The cleaned DSN must never carry the custom markers into pgx.
+			// The cleaned DSN must never carry the custom markers to the server.
 			cfg, pooled, err := pgxutil.ParseConfig(tc.connStr)
 			if err != nil {
 				t.Fatalf("pgxutil.ParseConfig: %v", err)
@@ -64,15 +64,15 @@ func TestOpenSQLDBPgBouncerMarkers(t *testing.T) {
 				if !pooled {
 					t.Errorf("expected pooled=true for %q", tc.connStr)
 				}
-				if cfg.StatementCacheCapacity != 0 || cfg.DescriptionCacheCapacity != 0 {
-					t.Errorf("expected statement/description caches disabled for pooled conn")
+				if pgxutil.ConnOptions(pooled).StatementCacheCapacity >= 0 {
+					t.Errorf("expected the statement cache disabled for pooled conn")
 				}
 			}
 			if _, ok := cfg.RuntimeParams["pgbouncer"]; ok {
-				t.Error("pgbouncer marker leaked into pgx runtime params")
+				t.Error("pgbouncer marker leaked into the startup parameters")
 			}
 			if _, ok := cfg.RuntimeParams["pool_mode"]; ok {
-				t.Error("pool_mode marker leaked into pgx runtime params")
+				t.Error("pool_mode marker leaked into the startup parameters")
 			}
 		})
 	}

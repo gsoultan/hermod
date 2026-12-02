@@ -19,9 +19,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The pgvector sink, against a real server with the extension loaded.
@@ -45,7 +46,7 @@ import (
 //	HERMOD_INTEGRATION=1 PGVECTOR_DSN='postgres://postgres:postgres@127.0.0.1:5432/hermod_it?sslmode=disable' \
 //	go test -tags=integration ./pkg/comm/sink/pgvector/
 
-func requirePgvector(t *testing.T) (string, *pgxpool.Pool, string) {
+func requirePgvector(t *testing.T) (string, *caduceus.Pool, string) {
 	t.Helper()
 	dsn := os.Getenv("PGVECTOR_DSN")
 	if os.Getenv("HERMOD_INTEGRATION") != "1" || dsn == "" {
@@ -56,7 +57,7 @@ func requirePgvector(t *testing.T) (string, *pgxpool.Pool, string) {
 		t.Skip("integration: set HERMOD_INTEGRATION=1 and PGVECTOR_DSN to run")
 	}
 
-	pool, err := pgxpool.New(t.Context(), dsn)
+	pool, err := caduceus.NewPool(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("connecting: %v", err)
 	}
@@ -85,7 +86,7 @@ func newVecMsg(t *testing.T, id string, op hermod.Operation, vec []float64) herm
 	return m
 }
 
-func countRows(t *testing.T, pool *pgxpool.Pool, table, id string) int {
+func countRows(t *testing.T, pool *caduceus.Pool, table, id string) int {
 	t.Helper()
 	var n int
 	q := fmt.Sprintf("SELECT count(*) FROM %s WHERE id = $1", table)

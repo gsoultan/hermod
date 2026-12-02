@@ -21,7 +21,6 @@ import (
 
 	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/caduceus/wire"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestPostgresSource_DefaultSlotAndPublication(t *testing.T) {
@@ -204,7 +203,7 @@ func TestIsSlotActiveError(t *testing.T) {
 	}{
 		{"nil error", nil, false},
 		{"sqlstate 55006", &wire.Error{Code: "55006", Message: "boom"}, true},
-		{"sqlstate 55006 from pgx", &pgconn.PgError{Code: "55006", Message: "boom"}, true},
+		{"sqlstate 55006 from the server", &wire.Error{Code: "55006", Message: "boom"}, true},
 		{"message is active for pid", errors.New(`replication slot "hermod_slot" is active for PID 1234`), true},
 		{"message already active", errors.New("replication slot already active"), true},
 		{"unrelated pg error", &wire.Error{Code: "42601", Message: "syntax error"}, false},

@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/gsoultan/caduceus"
 )
 
 // pgFacts is what a PostgreSQL server says about its readiness.
@@ -42,7 +42,7 @@ type pgTable struct {
 
 func (t pgTable) label() string { return t.Schema + "." + t.Name }
 
-func (t pgTable) quoted() string { return pgx.Identifier{t.Schema, t.Name}.Sanitize() }
+func (t pgTable) quoted() string { return caduceus.Identifier{t.Schema, t.Name}.Sanitize() }
 
 func assessPostgres(f pgFacts) Report {
 	r := Report{Engine: "postgres"}
@@ -73,7 +73,7 @@ func assessPostgres(f pgFacts) Report {
 		r.add(OK, "Role can replicate", f.User+" has REPLICATION", "")
 	} else {
 		r.add(Err, f.User+" cannot replicate", "Change capture needs a role with the REPLICATION attribute.",
-			"ALTER ROLE "+pgx.Identifier{f.User}.Sanitize()+" WITH REPLICATION;")
+			"ALTER ROLE "+caduceus.Identifier{f.User}.Sanitize()+" WITH REPLICATION;")
 	}
 	for _, t := range f.Tables {
 		assessPgTable(&r, t)

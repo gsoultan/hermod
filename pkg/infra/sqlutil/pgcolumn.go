@@ -31,7 +31,7 @@ import (
 //	numeric   an exact decimal (json.Number), not its text
 //	interval  the server's own text, not a time.Duration
 //	inet      with its prefix length, as netip.Prefix printed it
-//	arrays    of those three and of macaddr, element by element
+//	arrays    element by element, flattened as pgx flattened them
 //
 // Where the pgx shape was a struct or a number no workflow could use -- an
 // infinite date marshalled as 1, a numeric infinity as 0, bit, range and
@@ -40,24 +40,33 @@ import (
 
 // The OIDs this file has a rule for, beside those codec names.
 const (
-	oidNumeric       = 1700
-	oidInet          = 869
-	oidCIDR          = 650
-	oidNumericArray  = 1231
-	oidInetArray     = 1041
-	oidCIDRArray     = 651
-	oidIntervalArray = 1187
-	oidMacaddr       = 829
-	oidMacaddrArray  = 1040
+	oidNumeric  = 1700
+	oidInet     = 869
+	oidCIDR     = 650
+	oidMacaddr  = 829
+	oidMacaddr8 = 774
+	oidTimetz   = 1266
 )
 
-// arrayRules maps an array type this file decodes to its element type.
-var arrayRules = map[uint32]uint32{
-	oidNumericArray:  oidNumeric,
-	oidInetArray:     oidInet,
-	oidCIDRArray:     oidCIDR,
-	oidIntervalArray: codec.Interval,
-	oidMacaddrArray:  oidMacaddr,
+// arrayElements maps every array type this file decodes to its element type:
+// the ones codec decodes, and the ones with a rule here.
+var arrayElements = map[uint32]uint32{
+	1231: oidNumeric, 1041: oidInet, 651: oidCIDR, 1040: oidMacaddr, 775: oidMacaddr8, 1270: oidTimetz,
+}
+
+// elementRules are the element types decoded by DecodePGColumn's own rules;
+// every other element is what codec.Natural makes of it, as pgx gave it.
+var elementRules = map[uint32]bool{
+	oidNumeric: true, oidInet: true, codec.Interval: true, codec.Time: true,
+}
+
+// pgArrayElement is the element type of array type oid, if it is one this file
+// decodes.
+func pgArrayElement(oid uint32) (uint32, bool) {
+	if element, ok := arrayElements[oid]; ok {
+		return element, true
+	}
+	return codec.ArrayElement(oid)
 }
 
 var errBinaryInterval = errors.New("sqlutil: malformed binary interval")
@@ -69,7 +78,7 @@ func DecodePGColumn(oid uint32, format int16, raw []byte) (any, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	if element, ok := arrayRules[oid]; ok {
+	if element, ok := pgArrayElement(oid); ok {
 		return decodePGArray(element, format, raw)
 	}
 	switch oid {
@@ -79,6 +88,10 @@ func DecodePGColumn(oid uint32, format int16, raw []byte) (any, error) {
 		return withPrefixLength(string(raw)), nil
 	case codec.Interval:
 		return decodeInterval(format, raw)
+	case codec.Time:
+		if format == 0 {
+			return string(raw), nil
+		}
 	}
 	v, err := codec.Natural(oid, format, raw)
 	if err != nil {
@@ -87,6 +100,9 @@ func DecodePGColumn(oid uint32, format int16, raw []byte) (any, error) {
 	return DecodePGXValue(v), nil
 }
 
+// decodePGArray decodes an array, in either format, into a flat list: a
+// multidimensional array is flattened, as pgx flattened it on both read paths
+// (see TestDecodeColumnFlattensAMultidimensionalArrayLikePgxDoes).
 func decodePGArray(element uint32, format int16, raw []byte) (any, error) {
 	array, err := codec.SplitArray(format, raw)
 	if err != nil {
@@ -94,11 +110,25 @@ func decodePGArray(element uint32, format int16, raw []byte) (any, error) {
 	}
 	values := make([]any, len(array.Elements))
 	for i, item := range array.Elements {
-		if values[i], err = DecodePGColumn(element, format, item); err != nil {
+		if values[i], err = decodePGElement(element, format, item); err != nil {
 			return nil, err
 		}
 	}
-	return codec.Nest(values, array.Dims), nil
+	return values, nil
+}
+
+// decodePGElement decodes one array element: by this file's rule for the types
+// that have one, and otherwise as codec decodes it, bytes staying bytes as
+// pgx left them. An element in text of a type codec reads only in binary is
+// read from its text.
+func decodePGElement(oid uint32, format int16, raw []byte) (any, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if elementRules[oid] {
+		return DecodePGColumn(oid, format, raw)
+	}
+	return codec.Natural(oid, format, raw)
 }
 
 // decodeNumeric keeps a finite numeric exact, as DecodeNumericText does on the

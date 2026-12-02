@@ -21,7 +21,7 @@ import (
 	"testing"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 func open(t *testing.T, driver, env string) *sql.DB {

@@ -13,8 +13,6 @@ package sqlutil
 import (
 	"net"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Every expectation below is PostgreSQL 18.4's own text output, captured from
@@ -30,43 +28,43 @@ import (
 func TestFormatPGIntervalMatchesPostgres(t *testing.T) {
 	tests := []struct {
 		name string
-		in   pgtype.Interval
+		in   intervalParts
 		want string
 	}{
-		{"1 day 02:00:00", pgtype.Interval{Days: 1, Microseconds: 7200000000, Valid: true}, "1 day 02:00:00"},
-		{"only months", pgtype.Interval{Months: 14, Valid: true}, "1 year 2 mons"},
-		{"one month", pgtype.Interval{Months: 1, Valid: true}, "1 mon"},
-		{"one year", pgtype.Interval{Months: 12, Valid: true}, "1 year"},
-		{"only days", pgtype.Interval{Days: 3, Valid: true}, "3 days"},
-		{"one day", pgtype.Interval{Days: 1, Valid: true}, "1 day"},
-		{"negative days", pgtype.Interval{Days: -3, Valid: true}, "-3 days"},
+		{"1 day 02:00:00", intervalParts{Days: 1, Microseconds: 7200000000}, "1 day 02:00:00"},
+		{"only months", intervalParts{Months: 14}, "1 year 2 mons"},
+		{"one month", intervalParts{Months: 1}, "1 mon"},
+		{"one year", intervalParts{Months: 12}, "1 year"},
+		{"only days", intervalParts{Days: 3}, "3 days"},
+		{"one day", intervalParts{Days: 1}, "1 day"},
+		{"negative days", intervalParts{Days: -3}, "-3 days"},
 
 		// The quirk worth having a case for: PostgreSQL pluralises on n != 1,
 		// not on |n| != 1, so minus one year is "-1 years".
-		{"negative months", pgtype.Interval{Months: -14, Valid: true}, "-1 years -2 mons"},
+		{"negative months", intervalParts{Months: -14}, "-1 years -2 mons"},
 
-		{"fractional seconds", pgtype.Interval{Microseconds: 1500000, Valid: true}, "00:00:01.5"},
-		{"negative seconds", pgtype.Interval{Microseconds: -1000000, Valid: true}, "-00:00:01"},
+		{"fractional seconds", intervalParts{Microseconds: 1500000}, "00:00:01.5"},
+		{"negative seconds", intervalParts{Microseconds: -1000000}, "-00:00:01"},
 
 		// Hours are not wrapped at 24 and the time part carries its own sign,
 		// independently of the day count's.
-		{"hours past a day", pgtype.Interval{Microseconds: 360000000000, Valid: true}, "100:00:00"},
-		{"day minus hours", pgtype.Interval{Days: 1, Microseconds: -7200000000, Valid: true}, "1 day -02:00:00"},
+		{"hours past a day", intervalParts{Microseconds: 360000000000}, "100:00:00"},
+		{"day minus hours", intervalParts{Days: 1, Microseconds: -7200000000}, "1 day -02:00:00"},
 
-		{"days and fractional time", pgtype.Interval{Days: 3, Microseconds: 14706500000, Valid: true}, "3 days 04:05:06.5"},
+		{"days and fractional time", intervalParts{Days: 3, Microseconds: 14706500000}, "3 days 04:05:06.5"},
 
 		// A zero time part is omitted when anything else is present, and is the
 		// whole rendering when nothing is.
-		{"months and days, no time", pgtype.Interval{Months: 14, Days: 3, Valid: true}, "1 year 2 mons 3 days"},
-		{"zero", pgtype.Interval{Valid: true}, "00:00:00"},
+		{"months and days, no time", intervalParts{Months: 14, Days: 3}, "1 year 2 mons 3 days"},
+		{"zero", intervalParts{}, "00:00:00"},
 
-		{"full mix", pgtype.Interval{Months: 14, Days: 3, Microseconds: 14706000000, Valid: true}, "1 year 2 mons 3 days 04:05:06"},
+		{"full mix", intervalParts{Months: 14, Days: 3, Microseconds: 14706000000}, "1 year 2 mons 3 days 04:05:06"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := formatPGInterval(tc.in); got != tc.want {
-				t.Errorf("formatPGInterval = %q, want %q", got, tc.want)
+			if got := formatIntervalParts(tc.in.Months, tc.in.Days, tc.in.Microseconds); got != tc.want {
+				t.Errorf("formatIntervalParts = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -74,18 +72,18 @@ func TestFormatPGIntervalMatchesPostgres(t *testing.T) {
 
 func TestFormatPGTimeMatchesPostgres(t *testing.T) {
 	tests := []struct {
-		in   pgtype.Time
+		in   int64
 		want string
 	}{
-		{pgtype.Time{Microseconds: 30600000000, Valid: true}, "08:30:00"},
-		{pgtype.Time{Microseconds: 30600123456, Valid: true}, "08:30:00.123456"},
-		{pgtype.Time{Microseconds: 0, Valid: true}, "00:00:00"},
-		{pgtype.Time{Microseconds: 86399000000, Valid: true}, "23:59:59"},
-		{pgtype.Time{Microseconds: 1500000, Valid: true}, "00:00:01.5"},
+		{30600000000, "08:30:00"},
+		{30600123456, "08:30:00.123456"},
+		{0, "00:00:00"},
+		{86399000000, "23:59:59"},
+		{1500000, "00:00:01.5"},
 	}
 	for _, tc := range tests {
-		if got := formatPGTime(tc.in); got != tc.want {
-			t.Errorf("formatPGTime(%d) = %q, want %q", tc.in.Microseconds, got, tc.want)
+		if got := formatMicrosAsClock(tc.in); got != tc.want {
+			t.Errorf("formatMicrosAsClock(%d) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
@@ -108,14 +106,7 @@ func TestDecodePGXValueNormalisesTheLeakingTypes(t *testing.T) {
 		in   any
 		want any
 	}{
-		{"time", pgtype.Time{Microseconds: 30600000000, Valid: true}, "08:30:00"},
-		{"interval", pgtype.Interval{Days: 1, Microseconds: 7200000000, Valid: true}, "1 day 02:00:00"},
 		{"macaddr", mac, "08:00:2b:01:02:03"},
-
-		// A NULL of those types stays null rather than becoming the string a
-		// zero value would render as.
-		{"null time", pgtype.Time{}, nil},
-		{"null interval", pgtype.Interval{}, nil},
 
 		// Unchanged: the []byte -> string conversion these call sites already
 		// did, and everything pgx already decodes into a usable Go value.
@@ -141,4 +132,11 @@ func TestDecodePGXValueNormalisesTheLeakingTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// intervalParts is an interval's three fields, as the wire carries them.
+type intervalParts struct {
+	Months       int32
+	Days         int32
+	Microseconds int64
 }

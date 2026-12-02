@@ -42,11 +42,12 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
 	sinkmysql "github.com/gsoultan/hermod/pkg/comm/sink/mysql"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -338,7 +339,7 @@ func (s *Sink) RollbackPrepared(ctx context.Context, txID string) error {
 	switch s.driver {
 	case "pgx":
 		_, err := s.db.ExecContext(ctx, fmt.Sprintf("ROLLBACK PREPARED '%s'", txID))
-		var pgErr *pgconn.PgError
+		var pgErr *wire.Error
 		if err != nil && errors.As(err, &pgErr) && pgErr.Code == "42704" {
 			return nil
 		}

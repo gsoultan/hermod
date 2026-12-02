@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // After a failover the new primary has no logical slot unless it was made

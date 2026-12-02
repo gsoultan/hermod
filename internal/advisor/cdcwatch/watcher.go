@@ -22,9 +22,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/stdlib"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // Store is the part of storage the watcher reads.
@@ -475,12 +475,11 @@ func openProbe(driver, connStr string) (*sql.DB, error) {
 		err error
 	)
 	if engine, _ := EngineFor(driver); engine == EnginePostgres {
-		cfg, _, perr := pgxutil.ParseConfigAs(connStr, "hermod-cdcwatch")
+		cfg, _, perr := pgxutil.ParseWireConfig(connStr, "hermod-cdcwatch")
 		if perr != nil {
 			return nil, perr
 		}
-		pgxutil.ApplyPoolerSafety(cfg)
-		db = stdlib.OpenDB(*cfg)
+		db = stdlib.OpenDB(cfg, pgxutil.ConnOptions(true))
 	} else if db, err = sql.Open(driver, connStr); err != nil {
 		return nil, err
 	}

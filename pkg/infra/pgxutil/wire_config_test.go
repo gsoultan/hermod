@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/gsoultan/caduceus/wire"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // The replication connection moved from pgx to caduceus, which reads the same
@@ -64,8 +63,8 @@ func TestParseWireConfigKeepsTheDSNsApplicationName(t *testing.T) {
 	}
 }
 
-// Errors are classified by SQLSTATE whichever driver raised them, while the
-// two coexist during the move from pgx to caduceus.
+// Errors are classified by SQLSTATE through the SQLState method, which any
+// driver's server error can carry.
 func TestSQLState(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -74,7 +73,7 @@ func TestSQLState(t *testing.T) {
 	}{
 		{"caduceus", &wire.Error{Code: "55006"}, "55006"},
 		{"caduceus wrapped in a connect error", &wire.ConnectError{Err: &wire.Error{Code: "28P01"}}, "28P01"},
-		{"pgx", &pgconn.PgError{Code: "42601"}, "42601"},
+		{"another driver's error", sqlStateErr("42601"), "42601"},
 		{"neither", errBoom{}, ""},
 		{"nil", nil, ""},
 	} {
@@ -85,6 +84,11 @@ func TestSQLState(t *testing.T) {
 		})
 	}
 }
+
+type sqlStateErr string
+
+func (e sqlStateErr) Error() string    { return "server error " + string(e) }
+func (e sqlStateErr) SQLState() string { return string(e) }
 
 type errBoom struct{}
 

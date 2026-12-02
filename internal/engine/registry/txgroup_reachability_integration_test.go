@@ -18,11 +18,12 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ---------------------------------------------------------------------------
@@ -53,9 +54,9 @@ func reachabilityDSN(t *testing.T) string {
 	return dsn
 }
 
-func reachabilityPool(t *testing.T, dsn string) *pgxpool.Pool {
+func reachabilityPool(t *testing.T, dsn string) *caduceus.Pool {
 	t.Helper()
-	p, err := pgxpool.New(context.Background(), dsn)
+	p, err := caduceus.NewPool(context.Background(), dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -65,7 +66,7 @@ func reachabilityPool(t *testing.T, dsn string) *pgxpool.Pool {
 
 // requirePrepared skips when the server cannot prepare transactions, rather than
 // reporting a failure that is really a server setting.
-func requirePrepared(t *testing.T, p *pgxpool.Pool) {
+func requirePrepared(t *testing.T, p *caduceus.Pool) {
 	t.Helper()
 	var maxPrepared int
 	if err := p.QueryRow(context.Background(),
@@ -77,7 +78,7 @@ func requirePrepared(t *testing.T, p *pgxpool.Pool) {
 	}
 }
 
-func makeReachabilityTable(t *testing.T, p *pgxpool.Pool, name string) string {
+func makeReachabilityTable(t *testing.T, p *caduceus.Pool, name string) string {
 	t.Helper()
 	table := fmt.Sprintf("reach_%s_%d", name, os.Getpid())
 	ctx := context.Background()
@@ -94,7 +95,7 @@ func makeReachabilityTable(t *testing.T, p *pgxpool.Pool, name string) string {
 	return table
 }
 
-func reachabilityRowCount(t *testing.T, p *pgxpool.Pool, table string) int {
+func reachabilityRowCount(t *testing.T, p *caduceus.Pool, table string) int {
 	t.Helper()
 	var n int
 	if err := p.QueryRow(context.Background(),
@@ -108,7 +109,7 @@ func reachabilityRowCount(t *testing.T, p *pgxpool.Pool, table string) int {
 // locks on this test's own tables. Counting all of pg_prepared_xacts would
 // pick up transactions other packages prepare on the same server at the same
 // time; a prepared transaction's locks stay in pg_locks with no backend pid.
-func reachabilityPreparedCount(t *testing.T, p *pgxpool.Pool, tables ...string) int {
+func reachabilityPreparedCount(t *testing.T, p *caduceus.Pool, tables ...string) int {
 	t.Helper()
 	var n int
 	if err := p.QueryRow(context.Background(),

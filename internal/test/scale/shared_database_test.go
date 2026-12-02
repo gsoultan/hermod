@@ -21,9 +21,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus"
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
-	"github.com/jackc/pgx/v5"
 
 	// The steps the workflows run register themselves when imported, as they
 	// do in cmd/hermod.
@@ -183,17 +185,16 @@ func runSharedDB(t *testing.T, dsn string, cfg sharedDBConfig) sharedDBResult {
 	return res
 }
 
-func harnessConn(ctx context.Context, t *testing.T, dsn string) *pgx.Conn {
+func harnessConn(ctx context.Context, t *testing.T, dsn string) *caduceus.Conn {
 	t.Helper()
-	cfg, err := pgx.ParseConfig(dsn)
+	cfg, err := wire.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("HERMOD_SCALE_DSN: %v", err)
 	}
 	cfg.RuntimeParams["application_name"] = harnessApp
-	// Simple protocol, so the harness also works through PgBouncer in
-	// transaction mode.
-	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	// No statement kept on the server, so the harness also works through
+	// PgBouncer in transaction mode.
+	conn, err := caduceus.ConnectConfig(ctx, cfg, caduceus.Options{StatementCacheCapacity: -1})
 	if err != nil {
 		t.Fatalf("connecting to HERMOD_SCALE_DSN: %v", err)
 	}
@@ -202,7 +203,7 @@ func harnessConn(ctx context.Context, t *testing.T, dsn string) *pgx.Conn {
 
 // prepareSchema recreates hermod_scale: Sources source tables, Sinks sink
 // tables and a customers table for the lookups.
-func prepareSchema(ctx context.Context, t *testing.T, conn *pgx.Conn, cfg sharedDBConfig) {
+func prepareSchema(ctx context.Context, t *testing.T, conn *caduceus.Conn, cfg sharedDBConfig) {
 	t.Helper()
 	stmts := []string{
 		"DROP SCHEMA IF EXISTS hermod_scale CASCADE",
@@ -356,7 +357,7 @@ func expectedDeliveries(cfg sharedDBConfig, inserted []int64) int64 {
 
 // waitForDeliveries waits until the sink tables hold expected distinct
 // deliveries or drain has passed, whichever is first.
-func waitForDeliveries(ctx context.Context, t *testing.T, conn *pgx.Conn, expected int64, drain time.Duration) {
+func waitForDeliveries(ctx context.Context, t *testing.T, conn *caduceus.Conn, expected int64, drain time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(drain)
 	for time.Now().Before(deadline) {
@@ -374,7 +375,7 @@ func waitForDeliveries(ctx context.Context, t *testing.T, conn *pgx.Conn, expect
 // readDeliveries counts distinct deliveries and duplicates and reads the
 // delay percentiles from the database, so millions of rows never cross into
 // the test.
-func readDeliveries(ctx context.Context, t *testing.T, conn *pgx.Conn) sharedDBResult {
+func readDeliveries(ctx context.Context, t *testing.T, conn *caduceus.Conn) sharedDBResult {
 	t.Helper()
 	var res sharedDBResult
 	var total int64

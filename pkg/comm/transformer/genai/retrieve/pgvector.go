@@ -21,9 +21,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gsoultan/caduceus"
+
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed pgvector_query.sql
@@ -106,7 +107,7 @@ func newPgvector(conn string, t pgvectorTarget) (*pgvector, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := pgxutil.ParsePgxPoolConfig(conn); err != nil {
+	if _, _, err := pgxutil.ParsePoolConfig(conn); err != nil {
 		return nil, errors.New("pgvector connection string cannot be parsed")
 	}
 	return &pgvector{conn: conn, stmt: q}, nil
@@ -144,12 +145,12 @@ const maxPools = 16
 
 type poolCache struct {
 	mu    sync.Mutex
-	pools map[string]*pgxpool.Pool
+	pools map[string]*caduceus.Pool
 }
 
-var pools = &poolCache{pools: map[string]*pgxpool.Pool{}}
+var pools = &poolCache{pools: map[string]*caduceus.Pool{}}
 
-func (c *poolCache) get(ctx context.Context, conn string) (*pgxpool.Pool, func(), error) {
+func (c *poolCache) get(ctx context.Context, conn string) (*caduceus.Pool, func(), error) {
 	sum := sha256.Sum256([]byte(conn))
 	key := hex.EncodeToString(sum[:])
 	c.mu.Lock()
@@ -157,11 +158,11 @@ func (c *poolCache) get(ctx context.Context, conn string) (*pgxpool.Pool, func()
 	if p, ok := c.pools[key]; ok {
 		return p, func() {}, nil
 	}
-	cfg, _, err := pgxutil.ParsePgxPoolConfig(conn)
+	cfg, _, err := pgxutil.ParsePoolConfig(conn)
 	if err != nil {
 		return nil, nil, errors.New("pgvector connection string cannot be parsed")
 	}
-	p, err := pgxpool.NewWithConfig(ctx, cfg)
+	p, err := caduceus.NewPoolConfig(ctx, cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pgvector connect: %w", err)
 	}

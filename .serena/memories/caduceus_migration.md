@@ -34,8 +34,7 @@ go.mod no longer requires it.
   returns `*caduceus.PoolConfig` (reads `pool_max_conns` and the other `pool_*` keys as pgxpool
   did; default 50 conns, 1m health check). Pooler safety on caduceus is
   `Options.StatementCacheCapacity = -1` (statement parsed into the unnamed statement in the
-  same Sync as its Bind). `ParsePgxPoolConfig` is the old pgxpool variant, kept only for the
-  pgvector sink and the genai retriever until they move.
+  same Sync as its Bind). (`ParsePgxPoolConfig` was removed in step 3.)
 - Proxy detection runs `SELECT current_setting('port')` over the *simple* protocol at wire level
   (`conn.Wire().Exec`). caduceus has simple protocol on `wire.Conn` (`Exec`, `QueryText`); the
   root `Conn.Exec` also uses it when there are no arguments.
@@ -43,8 +42,10 @@ go.mod no longer requires it.
   `DecodePGColumn` keeps what messages carried on pgx: numeric as `json.Number` (NaN/Infinity as
   the server's text), interval as the server's text from the binary parts (never a
   `time.Duration`, which loses days), inet with its prefix length (`/32`, `/128`), and arrays of
-  numeric/inet/cidr/interval/macaddr element by element via `codec.SplitArray` + `codec.Nest`
-  (caduceus PR #12). Deliberate changes, all from pgx shapes no workflow could use: infinite
+  numeric/inet/cidr/interval/macaddr element by element via `codec.SplitArray`
+  (caduceus PR #12). **Multidimensional arrays are flattened** (`{{1,2},{3,4}}` -> `[1,2,3,4]`),
+  as pgx did on both read paths; #471 briefly nested them on the native path, step 3 restored
+  the flat shape so both paths agree. Deliberate changes, all from pgx shapes no workflow could use: infinite
   date/timestamp is `"infinity"` (pgx: `1`), numeric Infinity survives (pgx: `0`), bit, ranges
   and tsvector are text (pgx: structs), `"char"` is text (pgx: int32), time[]/interval[]/macaddr[]
   elements are text (pgx: structs/base64). The snapshot and sink Browse paths now apply the same
@@ -56,11 +57,24 @@ go.mod no longer requires it.
   `pgxutil.SQLState`. Errors from caduceus are `*wire.Error` (`Code`, `SQLState()`), wrapped in
   `*wire.ConnectError` at connect time (it unwraps).
 
-**Still on pgx** (next steps): yugabyte source, pgvector sink and genai retriever,
-txsql (2PC), `database/sql` through `pgx/v5/stdlib` (registry `sql_pool.go`, cdcwatch,
-queryplan, storage, scripts, many tests), `sqlutil` pgarray.go/pgvalue.go (pgtype), advisor
-(dbdiag pooler, queryplan, preflight, cdcwatch), `pgxutil.ParseConfig`/`ApplyPoolerSafety`/
-`ProbeConn` (pgx.ConnConfig, for the registry's database/sql pools). Then drop pgx from go.mod.
+**Step 3 — everything else (done). go.mod no longer requires pgx or pglogrepl.**
+
+- **Driver names unchanged.** `pkg/infra/pgdriver` registers caduceus's `stdlib.Driver` under
+  `"pgx"` and `"postgres"` (blank-import it). Every `sql.Open("pgx", ...)`, every stored driver
+  name and every `sqlutil.CanonicalDriver` rule keeps working.
+- Registry `database/sql` pools: `stdlib.OpenDB(*wire.Config, pgxutil.ConnOptions(pooled))`;
+  `pgxutil.ParseConfig` returns `(*wire.Config, pooled, error)`; `pool_max_conns` read with
+  `wire.Settings` (ParseConfig drops it). `ConnOptions(true)` = statement cache off (pooler-safe).
+  `ProbeWire` replaces `ProbeConn`.
+- `sqlutil` has no pgtype: `DecodeColumn`'s array path (`pgarray.go`) maps the driver's type
+  name (`_INT4`, `_INET`, ...) to an element OID and reuses `decodePGArray`. caduceus stdlib
+  needed type names for inet/cidr/macaddr/macaddr8/timetz and their arrays (PR #12).
+- **caduceus bug found here, fixed in PR #12:** `codec.Encode` did not call a `driver.Valuer`
+  (`Value() (driver.Value, error)` is not `codec.Valuer`), and the stdlib driver's
+  `CheckNamedValue` passes everything through, so `sql.NullString{}` reached the server as JSON
+  text. Caught by `internal/storage/sql` `TestCreateLogsWritesThroughOnPostgres`.
+- Advisors (queryplan, dbdiag pooler, preflight, cdcwatch), txsql (2PC), pgvector sink, genai
+  retriever, yugabyte source, scripts and all tests are on caduceus; SQLSTATE via `*wire.Error`.
 
 Verified on PostgreSQL 16: `HERMOD_INTEGRATION=1 POSTGRES_DSN=... go test -race
 -tags=integration` for `pkg/comm/source/postgres` (needs `max_prepared_transactions>0` for the

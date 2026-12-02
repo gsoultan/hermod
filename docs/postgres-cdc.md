@@ -93,7 +93,8 @@ connection of its own, as before.
 ## Column values in snapshot, polling and sample messages
 
 Rows read outside the replication stream (the initial snapshot, polling, Sample and
-ExecuteSQL) carry each column as follows:
+ExecuteSQL), and rows a lookup or SQL step reads through `database/sql`, carry each column as
+follows:
 
 | Column type | In the message |
 | :--- | :--- |
@@ -104,4 +105,4 @@ ExecuteSQL) carry each column as follows:
 | `macaddr` | `"08:00:2b:01:02:03"` |
 | infinite `date` / `timestamp` | `"infinity"` or `"-infinity"` |
 | `bit`, ranges, `tsvector`, `"char"` and other types | PostgreSQL's own text |
-| arrays | A JSON list of the element values above |
+| arrays | A JSON list of the element values above; a multidimensional array is flattened, `{{1,2},{3,4}}` becomes `[1,2,3,4]` |
