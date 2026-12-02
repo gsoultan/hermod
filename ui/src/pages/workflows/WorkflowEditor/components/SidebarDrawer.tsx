@@ -14,6 +14,7 @@ import { AICopilot } from '../../../../components/shared/AICopilot';
 import { NODE_CATEGORIES, categoryKey, paletteItemData } from '../constants/nodeCategories';
 import { filterCategories, matchesQuery, countMatches } from '../utils/paletteSearch';
 import { McpExposureSwitch } from './McpExposureSwitch';
+import { traceSampleOptions } from '../utils/traceSampling';
 import { 
   IconDatabase, IconTable, IconX, IconPlus,
   IconCloudUpload, IconRobot, IconPuzzle, IconSettingsAutomation, IconAdjustments, IconShieldLock,
@@ -38,6 +39,8 @@ export function SidebarDrawer({
     setDryRun, setMaxRetries, setRetryInterval, setReconnectInterval, 
     setWorkspaceID, setSchemaType, setSchema, setTags, 
     setCPURequest, setMemoryRequest, setThroughputRequest, setCron,
+    traceSampleRate, traceRetention, auditRetention,
+    setTraceSampleRate, setTraceRetention, setAuditRetention,
     nodes
   } = useWorkflowStore(useShallow(state => ({
     drawerOpened: state.drawerOpened,
@@ -81,7 +84,12 @@ export function SidebarDrawer({
     setMemoryRequest: state.setMemoryRequest,
     setThroughputRequest: state.setThroughputRequest,
     setCron: state.setCron,
-    
+    traceSampleRate: state.traceSampleRate,
+    traceRetention: state.traceRetention,
+    auditRetention: state.auditRetention,
+    setTraceSampleRate: state.setTraceSampleRate,
+    setTraceRetention: state.setTraceRetention,
+    setAuditRetention: state.setAuditRetention,
   })));
   // Same keys as the editor page, so the lists are already in the cache when the panel opens.
   const { data: vhostList } = useQuery({ queryKey: ['vhosts'], queryFn: async () => (await apiFetch('/api/vhosts')).json() });
@@ -687,7 +695,17 @@ export function SidebarDrawer({
                       )}
 
                       <Divider label="Retention" labelPosition="center" />
-                      
+
+                      <Select
+                        label="Record runs step by step"
+                        description="Recorded messages appear on the Runs tab with every step's data. Each one is stored in Hermod's database, so a higher share uses more space."
+                        data={traceSampleOptions(traceSampleRate)}
+                        value={String(traceSampleRate)}
+                        onChange={(val) => val !== null && setTraceSampleRate(Number(val))}
+                        allowDeselect={false}
+                        size="xs"
+                      />
+
                       <Select
                         label="Trace Retention"
                         placeholder="7 Days"
@@ -700,7 +718,9 @@ export function SidebarDrawer({
                           { value: '90d', label: '90 Days' },
                           { value: '0', label: 'Indefinite' },
                         ]}
-                        defaultValue="7d"
+                        value={traceRetention}
+                        onChange={(val) => val !== null && setTraceRetention(val)}
+                        allowDeselect={false}
                         size="xs"
                       />
 
@@ -715,7 +735,9 @@ export function SidebarDrawer({
                           { value: '365d', label: '1 Year' },
                           { value: '0', label: 'Indefinite' },
                         ]}
-                        defaultValue="30d"
+                        value={auditRetention}
+                        onChange={(val) => val !== null && setAuditRetention(val)}
+                        allowDeselect={false}
                         size="xs"
                       />
                     </Stack>

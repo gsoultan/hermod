@@ -37,7 +37,10 @@ export function toStoreValues(workflow: any): any {
     tier: workflow.tier || 'Hot',
     cron: workflow.cron || '',
     retentionDays: workflow.retention_days !== undefined ? workflow.retention_days : null,
-    traceSampleRate: workflow.trace_sample_rate !== undefined ? workflow.trace_sample_rate : 1.0,
+    // The server omits trace_sample_rate when it is 0, so a missing field means
+    // recording is off. Reading it as 1.0 turned recording back on for every
+    // message the next time anything in the flow was saved.
+    traceSampleRate: typeof workflow.trace_sample_rate === 'number' ? workflow.trace_sample_rate : 0,
     traceRetention: workflow.trace_retention || '7d',
     auditRetention: workflow.audit_retention || '30d',
     historyOpened: false,

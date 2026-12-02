@@ -675,6 +675,8 @@ func (r *Registry) purgeRetention() {
 	// audit trail kept.
 	var auditCutoff time.Time
 
+	logDays := globalLogRetentionDays(ctx, store)
+
 	for _, wf := range workflows {
 		traces.Live[wf.ID] = struct{}{}
 		// parseDuration, not time.ParseDuration: these windows are written by
@@ -714,8 +716,8 @@ func (r *Registry) purgeRetention() {
 			}
 		}
 
-		// Purge Workflow Logs
-		retentionDays := 30 // Default 30 days
+		// Purge Workflow Logs: the workflow's own window, else the global one.
+		retentionDays := logDays
 		if wf.RetentionDays != nil {
 			retentionDays = *wf.RetentionDays
 		}
@@ -748,9 +750,9 @@ func (r *Registry) purgeRetention() {
 	}
 
 	// Global purge for logs without workflow (system logs)
-	if logStore != nil {
+	if logStore != nil && logDays > 0 {
 		_ = logStore.DeleteLogs(ctx, storage.LogFilter{
-			Until:           time.Now().AddDate(0, 0, -30),
+			Until:           time.Now().AddDate(0, 0, -logDays),
 			WithoutWorkflow: true,
 		})
 	}
