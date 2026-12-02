@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 // A polling source used to hold its pooled connection for as long as the

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
 // requireIntegrationInfra gates the e2e tests in this package that need a real

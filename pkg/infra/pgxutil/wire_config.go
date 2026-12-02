@@ -10,7 +10,10 @@
 
 package pgxutil
 
-import "github.com/gsoultan/caduceus/wire"
+import (
+	"github.com/gsoultan/caduceus"
+	"github.com/gsoultan/caduceus/wire"
+)
 
 // ParseWireConfig is ParseConfigAs for a caduceus connection: Hermod's own
 // keys (the pooler markers and pool_lookup_reserve) are stripped, which a
@@ -40,4 +43,15 @@ func nameWireConnection(cfg *wire.Config, appName string) {
 	if cfg.RuntimeParams["application_name"] == "" {
 		cfg.RuntimeParams["application_name"] = appName
 	}
+}
+
+// ConnOptions are the options of a caduceus connection, or of a pool of them:
+// behind a transaction or statement pooler no prepared statement is kept on
+// the server, so nothing outlives the Sync that the pooler may hand to another
+// server connection.
+func ConnOptions(pooled bool) caduceus.Options {
+	if pooled {
+		return caduceus.Options{StatementCacheCapacity: -1}
+	}
+	return caduceus.Options{}
 }

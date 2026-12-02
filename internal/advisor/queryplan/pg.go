@@ -19,11 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/gsoultan/caduceus"
+	"github.com/gsoultan/caduceus/stdlib"
 )
 
 // ErrUnsupported is returned for a database other than PostgreSQL.
@@ -79,16 +80,16 @@ func Run(ctx context.Context, db *sql.DB, query string) (Check, error) {
 	return out, err
 }
 
-func run(ctx context.Context, c *pgx.Conn, query string) (out Check, err error) {
-	pc := c.PgConn()
+func run(ctx context.Context, c *caduceus.Conn, query string) (out Check, err error) {
+	pc := c.Wire()
 	if _, err := pc.Exec(ctx, fmt.Sprintf(
 		"BEGIN READ ONLY; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = %d; SET LOCAL plan_cache_mode = force_generic_plan",
-		PlanTimeout.Milliseconds(), LockTimeout.Milliseconds())).ReadAll(); err != nil {
+		PlanTimeout.Milliseconds(), LockTimeout.Milliseconds())); err != nil {
 		return out, err
 	}
 	defer func() {
 		// The session goes back to the pool: it must leave no transaction.
-		if _, rbErr := pc.Exec(context.WithoutCancel(ctx), "ROLLBACK").ReadAll(); rbErr != nil && err == nil {
+		if _, rbErr := pc.Exec(context.WithoutCancel(ctx), "ROLLBACK"); rbErr != nil && err == nil {
 			err = rbErr
 		}
 	}()
@@ -117,8 +118,8 @@ func run(ctx context.Context, c *pgx.Conn, query string) (out Check, err error) 
 
 // explainGeneric prepares query under a unique name, plans it generically and
 // deallocates it. It runs inside run's read-only transaction.
-func explainGeneric(ctx context.Context, c *pgx.Conn, query string) (plan []byte, err error) {
-	pc := c.PgConn()
+func explainGeneric(ctx context.Context, c *caduceus.Conn, query string) (plan []byte, err error) {
+	pc := c.Wire()
 	name, err := statementName()
 	if err != nil {
 		return nil, err
@@ -126,18 +127,25 @@ func explainGeneric(ctx context.Context, c *pgx.Conn, query string) (plan []byte
 	// SQL-level PREPARE, sent as one extended-protocol statement: the server
 	// refuses a second statement in it, and PgBouncer passes it through as
 	// is, where it renames protocol-level statements when it tracks them.
-	if err := pc.ExecParams(ctx, "PREPARE "+name+" AS "+query, nil, nil, nil, nil).Read().Err; err != nil {
+	if _, err := pc.QueryText(ctx, "PREPARE "+name+" AS "+query); err != nil {
 		return nil, fmt.Errorf("the query could not be planned: %w", err)
 	}
 	defer func() {
 		// A prepared statement outlives a rollback: drop it first.
-		if dErr := pc.Exec(context.WithoutCancel(ctx), "DEALLOCATE "+name).Close(); dErr != nil && err == nil {
+		if _, dErr := pc.Exec(context.WithoutCancel(ctx), "DEALLOCATE "+name); dErr != nil && err == nil {
 			err = dErr
 		}
 	}()
-	var params int
-	if err := c.QueryRow(ctx, "SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = $1",
-		pgx.QueryExecModeExec, name).Scan(&params); err != nil {
+	// The unnamed statement, through QueryText: nothing is left prepared.
+	res, err := pc.QueryText(ctx, "SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = $1", name)
+	if err != nil {
+		return nil, err
+	}
+	if len(res.Rows) != 1 || len(res.Rows[0]) != 1 {
+		return nil, errors.New("queryplan: the prepared statement was not found")
+	}
+	params, err := strconv.Atoi(string(res.Rows[0][0]))
+	if err != nil {
 		return nil, err
 	}
 
@@ -146,14 +154,14 @@ func explainGeneric(ctx context.Context, c *pgx.Conn, query string) (plan []byte
 		// The values are ignored: force_generic_plan plans without them.
 		explain += "(" + strings.Repeat("NULL, ", params-1) + "NULL)"
 	}
-	res, err := pc.Exec(ctx, explain).ReadAll()
+	res, err = pc.Exec(ctx, explain)
 	if err != nil {
 		return nil, fmt.Errorf("the query could not be planned: %w", err)
 	}
-	if len(res) != 1 || len(res[0].Rows) != 1 {
+	if len(res.Rows) != 1 || len(res.Rows[0]) != 1 {
 		return nil, errors.New("queryplan: EXPLAIN returned no plan")
 	}
-	return res[0].Rows[0][0], nil
+	return res.Rows[0][0], nil
 }
 
 // statementName is unique per check, so two checks on one session through a
@@ -183,7 +191,7 @@ LEFT JOIN pg_am am ON am.oid = i.relam
 ORDER BY 1, 2, 4`
 
 // loadCatalog reads the size and indexes of every table the plan reads.
-func loadCatalog(ctx context.Context, c *pgx.Conn, scans []Scan) (map[string]Table, error) {
+func loadCatalog(ctx context.Context, c *caduceus.Conn, scans []Scan) (map[string]Table, error) {
 	var schemas, rels []string
 	for _, s := range scans {
 		if s.Relation != "" {
@@ -194,9 +202,10 @@ func loadCatalog(ctx context.Context, c *pgx.Conn, scans []Scan) (map[string]Tab
 	if len(rels) == 0 {
 		return out, nil
 	}
-	// QueryExecModeExec uses the unnamed statement: nothing is left prepared,
-	// which a pooler in transaction mode needs.
-	rows, err := c.Query(ctx, catalogQuery, pgx.QueryExecModeExec, schemas, rels)
+	// It runs inside run's transaction, which a pooler in transaction mode
+	// keeps on one server connection; behind a declared or detected pooler
+	// the connection keeps no statement on the server at all.
+	rows, err := c.Query(ctx, catalogQuery, schemas, rels)
 	if err != nil {
 		return nil, err
 	}

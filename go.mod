@@ -71,7 +71,7 @@ require (
 	github.com/golang/snappy v1.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
-	github.com/gsoultan/caduceus v0.2.1-0.20261202093353-597c21459420
+	github.com/gsoultan/caduceus v0.2.1-0.20261202111033-e84fc0b8bd8a
 	github.com/gsoultan/gsmail v0.4.0
 	github.com/gsoultan/metis-sdk v0.3.1
 	github.com/gsoultan/mimir-server v0.3.0
@@ -79,7 +79,6 @@ require (
 	github.com/gsoultan/panmail-sdk v0.1.2
 	github.com/hamba/avro/v2 v2.31.0
 	github.com/hashicorp/vault/api v1.13.0
-	github.com/jackc/pgx/v5 v5.11.0
 	github.com/jhump/protoreflect v1.16.0
 	github.com/jlaffaye/ftp v0.1.0
 	github.com/joho/godotenv v1.3.0
@@ -260,9 +259,6 @@ require (
 	github.com/hashicorp/hcl v1.0.1-vault-7 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/jackc/pgpassfile v1.0.0 // indirect
-	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.11 // indirect
 	github.com/kr/fs v0.1.0 // indirect

@@ -17,7 +17,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/gsoultan/caduceus"
 )
 
 // The pgvector store against a real server with the extension loaded, on a
@@ -32,7 +32,7 @@ func TestPgvectorStore_ReturnsTheNearestRowsClosestFirst(t *testing.T) {
 	if os.Getenv("HERMOD_INTEGRATION") != "1" || dsn == "" {
 		t.Skip("integration: set HERMOD_INTEGRATION=1 and PGVECTOR_DSN to run")
 	}
-	pool, err := pgxpool.New(t.Context(), dsn)
+	pool, err := caduceus.NewPool(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("connecting: %v", err)
 	}

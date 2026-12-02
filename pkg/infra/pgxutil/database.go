@@ -16,13 +16,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
-	"github.com/jackc/pgx/v5"
 )
 
 // ParamLookupReserve is the connection string key for how many of a source's
 // Max connections stay free for DB Lookups (see dbactivity.BulkLimit). It is
-// Hermod's own, stripped before pgx sees the string, like the pooler markers:
+// Hermod's own, stripped before the driver sees the string, like the pooler markers:
 // PostgreSQL and PgBouncer refuse a startup parameter they do not know.
 const ParamLookupReserve = "pool_lookup_reserve"
 
@@ -33,12 +34,16 @@ const ParamLookupReserve = "pool_lookup_reserve"
 // connections the database or PgBouncer allows.
 func Database(connString string) (*dbactivity.Database, int, error) {
 	cleaned, _ := stripPoolerParams(connString)
-	cfg, err := pgx.ParseConfig(cleaned)
+	cfg, err := wire.ParseConfig(cleaned)
+	if err != nil {
+		return nil, 0, err
+	}
+	settings, err := wire.Settings(cleaned)
 	if err != nil {
 		return nil, 0, err
 	}
 	maxConns := 0
-	if s, ok := cfg.RuntimeParams["pool_max_conns"]; ok {
+	if s, ok := settings["pool_max_conns"]; ok {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil || n <= 0 {
 			return nil, 0, fmt.Errorf("pool_max_conns %q is not a positive number", s)

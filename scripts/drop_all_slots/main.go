@@ -16,11 +16,11 @@ import (
 	"log"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/gsoultan/caduceus"
 )
 
 func main() {
-	conn, err := pgx.Connect(context.Background(), "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable")
+	conn, err := caduceus.Connect(context.Background(), "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable", caduceus.Options{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func main() {
 		rows2.Close()
 		for _, pub := range pubs {
 			fmt.Printf("Dropping publication: %s\n", pub)
-			_, _ = conn.Exec(context.Background(), fmt.Sprintf("DROP PUBLICATION IF EXISTS %s", pub))
+			_, _ = conn.Exec(context.Background(), "DROP PUBLICATION IF EXISTS "+caduceus.Identifier{pub}.Sanitize())
 		}
 	}
 }

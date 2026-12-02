@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus/stdlib"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // The DB Lookup time limit against a real PostgreSQL, reached two ways: directly
@@ -42,15 +42,15 @@ import (
 //	  go test -tags=integration -run TestDBLookupTimeLimitOnPostgres ./pkg/comm/transformer/lookup/
 
 // openLikeTheRegistry opens dsn the way the registry opens a Postgres pool
-// (openSQLDB): pgx through pgxutil, which turns statement caching off for a
+// (openSQLDB): caduceus through pgxutil, which turns statement caching off for a
 // DSN that declares a pooler.
 func openLikeTheRegistry(t *testing.T, dsn string) *sql.DB {
 	t.Helper()
-	cfg, _, err := pgxutil.ParseConfig(dsn)
+	cfg, pooled, err := pgxutil.ParseWireConfig(dsn, pgxutil.ApplicationName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := stdlib.OpenDB(*cfg)
+	db := stdlib.OpenDB(cfg, pgxutil.ConnOptions(pooled))
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }

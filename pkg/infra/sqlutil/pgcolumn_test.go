@@ -77,7 +77,12 @@ func TestDecodePGColumn(t *testing.T) {
 		{"date infinity", dateOID, 1, []byte{0x7f, 0xff, 0xff, 0xff}, "infinity"},
 		{"numeric array", numericArrayOID, 0, []byte("{1.5,NULL,NaN}"), []any{json.Number("1.5"), nil, "NaN"}},
 		{"inet array", inetArrayOID, 0, []byte("{10.0.0.1}"), []any{"10.0.0.1/32"}},
-		{"numeric 2d array", numericArrayOID, 0, []byte("{{1,2},{3,4}}"), []any{[]any{json.Number("1"), json.Number("2")}, []any{json.Number("3"), json.Number("4")}}},
+		// A multidimensional array is flattened, as pgx flattened it on both
+		// read paths (TestDecodeColumnFlattensAMultidimensionalArrayLikePgxDoes).
+		{"numeric 2d array", numericArrayOID, 0, []byte("{{1,2},{3,4}}"), []any{json.Number("1"), json.Number("2"), json.Number("3"), json.Number("4")}},
+		{"int4 2d array", 1007, 0, []byte("{{1,2},{3,4}}"), []any{int32(1), int32(2), int32(3), int32(4)}},
+		// bytea elements stay bytes, as pgx gave them.
+		{"bytea array", 1001, 0, []byte(`{"\\x01"}`), []any{[]byte{1}}},
 		// pgx gave each element as a net.HardwareAddr, base64 in JSON.
 		{"macaddr array", 1040, 0, []byte("{08:00:2b:01:02:03}"), []any{"08:00:2b:01:02:03"}},
 		{"empty numeric array", numericArrayOID, 0, []byte("{}"), []any{}},

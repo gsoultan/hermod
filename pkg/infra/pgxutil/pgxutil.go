@@ -8,22 +8,22 @@
 // It is proprietary and confidential to Gembit Soultan Shirazi.
 // There is no warranty of any kind; it is provided "AS IS".
 
-// Package pgxutil centralizes pgx connection configuration so that every
-// Postgres connection (source metadata, sink pool, pgvector pool, state store)
-// is built consistently and is safe to use behind a transaction/statement
-// pooling proxy such as PgBouncer.
+// Package pgxutil centralizes PostgreSQL connection configuration so that
+// every Postgres connection (source metadata, sink pool, pgvector pool, state
+// store) is built consistently and is safe to use behind a
+// transaction/statement pooling proxy such as PgBouncer. The connections are
+// caduceus's; the package keeps the name it had under pgx.
 //
 // PgBouncer in transaction or statement pooling mode multiplexes client
 // sessions onto a small set of backend connections. Server-side prepared
-// statements and the extended query protocol (pgx's default) break in that
-// environment with errors like
+// statements break in that environment with errors like
 //
-//	ERROR: prepared statement "stmtcache_xxx" already exists
+//	ERROR: prepared statement "..." already exists
 //
 // because a cached statement created on one backend may be executed on a
-// different one. To avoid this we switch pgx to the simple/exec query mode and
-// disable the statement and description caches whenever the connection targets
-// a pooler.
+// different one. So whenever the connection targets a pooler, no statement is
+// kept on the server: each is parsed into the unnamed statement in the same
+// Sync as its Bind (ConnOptions).
 package pgxutil
 
 import (
@@ -34,15 +34,14 @@ import (
 	"time"
 
 	"github.com/gsoultan/caduceus"
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod/pkg/infra/sharedcall"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // poolerParams are custom, non-libpq query parameters callers may add to a
 // connection string to declare that it points at a pooler. They are stripped
-// before the string is handed to pgx (which would otherwise forward unknown
-// keys as Postgres startup parameters and fail the handshake).
+// before the string is handed to the driver (which would otherwise forward
+// unknown keys as Postgres startup parameters and fail the handshake).
 const (
 	paramPgBouncer = "pgbouncer"
 	paramPoolMode  = "pool_mode"
@@ -56,39 +55,12 @@ func IsPooledConnString(connString string) bool {
 	return pooled
 }
 
-// ApplyPoolerSafety configures a pgx connection config for use behind a
-// transaction/statement pooling proxy by disabling the extended protocol's
-// server-side prepared-statement and description caches.
-func ApplyPoolerSafety(cfg *pgx.ConnConfig) {
-	if cfg == nil {
-		return
-	}
-	cfg.DefaultQueryExecMode = pgx.QueryExecModeExec
-	cfg.StatementCacheCapacity = 0
-	cfg.DescriptionCacheCapacity = 0
-}
-
-// ParseConfig parses connString into a pgx connection config, transparently
-// stripping the custom pooler markers and applying pooler-safe settings when
-// they are present. The second return value reports whether the connection was
-// detected to target a pooler.
-func ParseConfig(connString string) (*pgx.ConnConfig, bool, error) {
-	return ParseConfigAs(connString, ApplicationName)
-}
-
-// ParseConfigAs is ParseConfig for connections that name themselves appName
-// unless the DSN or PGAPPNAME already gives one.
-func ParseConfigAs(connString, appName string) (*pgx.ConnConfig, bool, error) {
-	cleaned, pooled := stripPoolerParams(connString)
-	cfg, err := pgx.ParseConfig(cleaned)
-	if err != nil {
-		return nil, pooled, err
-	}
-	if pooled {
-		ApplyPoolerSafety(cfg)
-	}
-	nameConnection(cfg, appName)
-	return cfg, pooled, nil
+// ParseConfig parses connString into a caduceus connection config named
+// ApplicationName, transparently stripping the custom pooler markers. The
+// second return value reports whether the string declares a pooler; pass it
+// to ConnOptions for the connection's options.
+func ParseConfig(connString string) (*wire.Config, bool, error) {
+	return ParseWireConfig(connString, ApplicationName)
 }
 
 // ApplicationName is the application_name Hermod's PostgreSQL connections
@@ -99,17 +71,6 @@ func ParseConfigAs(connString, appName string) (*pgx.ConnConfig, bool, error) {
 // whether its lookups were running at all. PgBouncer passes the name through
 // to the server connection it assigns.
 const ApplicationName = "hermod"
-
-// nameConnection sets application_name unless the DSN or PGAPPNAME did:
-// pgx has already read both into RuntimeParams.
-func nameConnection(cfg *pgx.ConnConfig, appName string) {
-	if cfg.RuntimeParams == nil {
-		cfg.RuntimeParams = map[string]string{}
-	}
-	if cfg.RuntimeParams["application_name"] == "" {
-		cfg.RuntimeParams["application_name"] = appName
-	}
-}
 
 // ParsePoolConfig parses connString into the config of a caduceus pool,
 // applying the pooler-safe settings when a pooler is declared: no prepared
@@ -150,26 +111,7 @@ func ParsePoolConfig(connString string) (*caduceus.PoolConfig, bool, error) {
 // statement cache off, a statement is parsed into the unnamed statement in the
 // same Sync as its Bind, so no server-side statement outlives the Sync.
 func applyPoolSafety(cfg *caduceus.PoolConfig) {
-	cfg.Options.StatementCacheCapacity = -1
-}
-
-// ParsePgxPoolConfig is ParsePoolConfig for the pgxpool that the pgvector
-// sink and retriever still open.
-func ParsePgxPoolConfig(connString string) (*pgxpool.Config, bool, error) {
-	cleaned, pooled := stripPoolerParams(connString)
-	cfg, err := pgxpool.ParseConfig(cleaned)
-	if err != nil {
-		return nil, pooled, err
-	}
-	if pooled {
-		ApplyPoolerSafety(cfg.ConnConfig)
-	}
-	nameConnection(cfg.ConnConfig, ApplicationName)
-	if !hasExplicitPoolSize(cleaned) {
-		cfg.MaxConns = defaultMaxConns
-	}
-	cfg.HealthCheckPeriod = 1 * time.Minute
-	return cfg, pooled, nil
+	cfg.Options = ConnOptions(true)
 }
 
 // defaultMaxConns is what Hermod uses when a DSN says nothing. pgx defaults to

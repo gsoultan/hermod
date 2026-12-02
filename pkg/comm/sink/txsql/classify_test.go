@@ -17,9 +17,10 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pgx/v5/pgconn"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/sijms/go-ora/v2/network"
 )
@@ -30,16 +31,16 @@ func TestIsPermanentDBError(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{"pg unique violation", &pgconn.PgError{Code: "23505"}, true},
-		{"pg foreign key", &pgconn.PgError{Code: "23503"}, true},
-		{"pg not null", &pgconn.PgError{Code: "23502"}, true},
-		{"pg bad cast", &pgconn.PgError{Code: "22P02"}, true},
-		{"pg undefined table", &pgconn.PgError{Code: "42P01"}, true},
-		{"pg serialization failure", &pgconn.PgError{Code: "40001"}, false},
-		{"pg deadlock", &pgconn.PgError{Code: "40P01"}, false},
-		{"pg lock timeout", &pgconn.PgError{Code: "55P03"}, false},
-		{"pg admin shutdown", &pgconn.PgError{Code: "57P01"}, false},
-		{"wrapped pg unique", fmt.Errorf("exec: %w", &pgconn.PgError{Code: "23505"}), true},
+		{"pg unique violation", &wire.Error{Code: "23505"}, true},
+		{"pg foreign key", &wire.Error{Code: "23503"}, true},
+		{"pg not null", &wire.Error{Code: "23502"}, true},
+		{"pg bad cast", &wire.Error{Code: "22P02"}, true},
+		{"pg undefined table", &wire.Error{Code: "42P01"}, true},
+		{"pg serialization failure", &wire.Error{Code: "40001"}, false},
+		{"pg deadlock", &wire.Error{Code: "40P01"}, false},
+		{"pg lock timeout", &wire.Error{Code: "55P03"}, false},
+		{"pg admin shutdown", &wire.Error{Code: "57P01"}, false},
+		{"wrapped pg unique", fmt.Errorf("exec: %w", &wire.Error{Code: "23505"}), true},
 		{"mysql duplicate", &mysql.MySQLError{Number: 1062}, true},
 		{"mysql foreign key", &mysql.MySQLError{Number: 1452}, true},
 		{"mysql not null", &mysql.MySQLError{Number: 1048}, true},
@@ -76,14 +77,14 @@ func TestIsPermanentDBError(t *testing.T) {
 }
 
 func TestClassifyWrapsOnlyPermanentErrors(t *testing.T) {
-	if err := classify(&pgconn.PgError{Code: "23505"}); !errors.Is(err, hermod.ErrPermanent) {
+	if err := classify(&wire.Error{Code: "23505"}); !errors.Is(err, hermod.ErrPermanent) {
 		t.Errorf("unique violation not marked permanent: %v", err)
 	}
-	if err := classify(&pgconn.PgError{Code: "40P01"}); errors.Is(err, hermod.ErrPermanent) {
+	if err := classify(&wire.Error{Code: "40P01"}); errors.Is(err, hermod.ErrPermanent) {
 		t.Errorf("deadlock marked permanent: %v", err)
 	}
-	var pg *pgconn.PgError
-	if !errors.As(classify(&pgconn.PgError{Code: "23505"}), &pg) {
+	var pg *wire.Error
+	if !errors.As(classify(&wire.Error{Code: "23505"}), &pg) {
 		t.Error("classify hid the database error from errors.As")
 	}
 }

@@ -13,13 +13,12 @@ package dbdiag
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // readPooler asks PgBouncer's console for the pool Hermod uses, with the
@@ -27,7 +26,7 @@ import (
 // stats_users or admin_users; otherwise it says why, without the
 // credentials, and the diagnosis goes on without it.
 func readPooler(ctx context.Context, connStr string) *PoolerStats {
-	cfg, _, err := pgxutil.ParseConfig(connStr)
+	cfg, _, err := pgxutil.ParseWireConfig(connStr, pgxutil.ApplicationName)
 	if err != nil {
 		return &PoolerStats{Reason: "The connection string could not be read"}
 	}
@@ -38,9 +37,9 @@ func readPooler(ctx context.Context, connStr string) *PoolerStats {
 		}
 	}
 	cfg.Database = "pgbouncer"
-	// The console speaks only the simple query protocol.
-	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	// The console speaks only the simple query protocol, which is what
+	// wire.Conn.Exec uses.
+	conn, err := wire.Connect(ctx, cfg)
 	if err != nil {
 		return &PoolerStats{Reason: refusal(err)}
 	}
@@ -64,22 +63,17 @@ func readPooler(ctx context.Context, connStr string) *PoolerStats {
 
 // showRow runs a console SHOW and hands fn the row for database db (and user,
 // when given).
-func showRow(ctx context.Context, conn *pgx.Conn, show, db, user string, fn func(get func(string) string)) error {
-	rows, err := conn.Query(ctx, show)
+func showRow(ctx context.Context, conn *wire.Conn, show, db, user string, fn func(get func(string) string)) error {
+	result, err := conn.Exec(ctx, show)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	cols := rows.FieldDescriptions()
-	for rows.Next() {
-		vals, err := rows.Values()
-		if err != nil {
-			return err
-		}
+	cols := result.Fields
+	for _, vals := range result.Rows {
 		get := func(name string) string {
 			for i, c := range cols {
 				if c.Name == name && i < len(vals) && vals[i] != nil {
-					return fmt.Sprint(vals[i])
+					return string(vals[i])
 				}
 			}
 			return ""
@@ -90,7 +84,7 @@ func showRow(ctx context.Context, conn *pgx.Conn, show, db, user string, fn func
 			return nil
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 func atoi(s string) int {
@@ -101,7 +95,7 @@ func atoi(s string) int {
 // refusal says why the console could not be read, by SQLSTATE and never with
 // the connection details, which carry the password.
 func refusal(err error) string {
-	var pg *pgconn.PgError
+	var pg *wire.Error
 	if errors.As(err, &pg) {
 		return "PgBouncer refused to show its pool figures to this user (SQLSTATE " + pg.Code + ")"
 	}

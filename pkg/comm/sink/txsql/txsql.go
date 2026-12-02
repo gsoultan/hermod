@@ -21,11 +21,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/stdlib"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // Sink runs the configured statements for every message, one transaction
@@ -73,11 +73,11 @@ func openDB(cfg Config, connString string) (*sql.DB, bool, error) {
 	}
 	switch driver := cfg.canonicalDriver(); driver {
 	case "pgx":
-		pc, pooled, err := pgxutil.ParseConfig(connString)
+		pc, pooled, err := pgxutil.ParseWireConfig(connString, pgxutil.ApplicationName)
 		if err != nil {
 			return nil, false, fmt.Errorf("txsql: parse postgres connection: %w", err)
 		}
-		return stdlib.OpenDB(*pc), pooled, nil
+		return stdlib.OpenDB(pc, pgxutil.ConnOptions(pooled)), pooled, nil
 	case "sqlite":
 		dsn := connString
 		if !strings.Contains(dsn, "?") {

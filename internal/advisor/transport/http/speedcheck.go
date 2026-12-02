@@ -18,13 +18,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
 	"github.com/gsoultan/hermod/internal/advisor/querytext"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // speedCheckMaxBody caps a speed check request: a connector's config and one
@@ -201,7 +202,7 @@ func (h *SpeedCheckHandler) planOn(ctx context.Context, src storage.Source, sql 
 // planStatus tells a statement the server refused, which is the writer's to
 // fix, from a database that could not be reached.
 func planStatus(err error) int {
-	var pgErr *pgconn.PgError
+	var pgErr *wire.Error
 	if errors.As(err, &pgErr) || errors.Is(err, queryplan.ErrUnsupported) {
 		return http.StatusUnprocessableEntity
 	}

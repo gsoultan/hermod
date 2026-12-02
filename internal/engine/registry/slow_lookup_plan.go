@@ -19,11 +19,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gsoultan/caduceus/wire"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/advisor/queryplan"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/lookup"
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // lockNotAvailable is SQLSTATE 55P03: the plan waited past
@@ -46,7 +47,7 @@ func (r *Registry) PlanSlowLookup(ctx context.Context, db *sql.DB, query string)
 	if errors.Is(err, queryplan.ErrUnsupported) {
 		return lookup.SlowLookupPlan{}, fmt.Errorf("%w: %w", lookup.ErrUnplannable, err)
 	}
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == lockNotAvailable {
+	if pgErr, ok := errors.AsType[*wire.Error](err); ok && pgErr.Code == lockNotAvailable {
 		return lookup.SlowLookupPlan{Verdict: lockedVerdict(ctx, db), Locked: true}, nil
 	}
 	if err != nil {

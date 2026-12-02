@@ -14,32 +14,19 @@ import (
 	"fmt"
 	"net"
 	"strings"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Normalising what pgx hands back on the *native* read path.
+// Normalising a decoded value on the *native* read path.
 //
-// PostgresSource and YugabyteSource read through pgx directly and take whatever
-// rows.Values() produces. For most types that is a usable Go value, but three
-// reached messages as something no operator can write a field path against, and
-// no sink can sensibly write out:
-//
-//	time      {"Microseconds":30600000000,"Valid":true}
-//	interval  {"Microseconds":7200000000,"Days":1,"Months":0,"Valid":true}
-//	macaddr   "CAArAQID"
-//
-// Measured at message level against PostgreSQL 18.4. The same columns read
-// through database/sql arrive as "08:30:00", "1 day 02:00:00" and
-// "08:00:2b:01:02:03", so this brings the native path to the generic one rather
-// than the other way round: a struct full of microseconds is not a shape anyone
-// writes a workflow against.
-//
-// macaddr is the subtle one. net.HardwareAddr is a *named* []byte type, so the
-// `val.([]byte)` assertion these call sites already had never matched it, and
-// it fell through to Go's default []byte marshalling, which is base64.
+// When PostgresSource and YugabyteSource read through pgx, three types reached
+// messages as something no operator could write a field path against: time
+// and interval as pgtype structs, and macaddr as base64 (net.HardwareAddr is a
+// *named* []byte type, so a `val.([]byte)` assertion never matched it). Both
+// sources now read through caduceus and DecodePGColumn, which gives time and
+// interval as the server's text; this keeps the bytes and macaddr rules for
+// the values codec.Natural produces.
 
-// DecodePGXValue is the per-value rule the native pgx read paths apply.
+// DecodePGXValue is the per-value rule applied to what codec.Natural produces.
 //
 // It subsumes the `[]byte -> string` conversion those call sites already did,
 // so it is a drop-in for that line rather than an addition to it.
@@ -49,44 +36,20 @@ func DecodePGXValue(v any) any {
 		return string(t)
 	case net.HardwareAddr:
 		return t.String()
-	case pgtype.Time:
-		if !t.Valid {
-			return nil
-		}
-		return formatPGTime(t)
-	case pgtype.Interval:
-		if !t.Valid {
-			return nil
-		}
-		return formatPGInterval(t)
 	}
 	return v
 }
 
-// formatPGTime renders a time the way PostgreSQL's own text output does.
-//
-// Not pgx's encoder: that always emits six fractional digits, so a whole-second
-// time becomes "08:30:00.000000" where the server and the generic read path
-// both say "08:30:00".
-func formatPGTime(t pgtype.Time) string {
-	return formatMicrosAsClock(t.Microseconds)
-}
-
-// formatPGInterval renders an interval the way PostgreSQL's own text output
-// does, which pgx's encoder does not: it renders 14 months as "14 mon" where
-// the server says "1 year 2 mons".
+// formatIntervalParts renders an interval, given as its three fields as the
+// binary wire format carries them, the way PostgreSQL's own text output does.
+// pgx's encoder did not: it rendered 14 months as "14 mon" where the server
+// says "1 year 2 mons".
 //
 // Every rule here is taken from the server's output rather than from memory,
 // including the one that looks like a bug: PostgreSQL pluralises on n != 1 and
 // not on |n| != 1, so minus one year is "-1 years". The unit counts and the
 // clock part carry their signs independently -- a day minus two hours is
 // "1 day -02:00:00".
-func formatPGInterval(iv pgtype.Interval) string {
-	return formatIntervalParts(iv.Months, iv.Days, iv.Microseconds)
-}
-
-// formatIntervalParts is formatPGInterval over an interval's three fields, as
-// both pgx and the binary wire format carry them.
 func formatIntervalParts(totalMonths, days int32, micros int64) string {
 	// Go truncates integer division toward zero, which is what PostgreSQL does
 	// here too: -14 months is -1 years and -2 mons, not -2 and +10.

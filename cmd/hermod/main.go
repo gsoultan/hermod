@@ -28,7 +28,7 @@ import (
 	"github.com/gsoultan/hermod/internal/service"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/version"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/joho/godotenv"
 
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes"

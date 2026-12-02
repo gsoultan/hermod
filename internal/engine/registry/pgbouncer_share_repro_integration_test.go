@@ -30,7 +30,7 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	pkgengine "github.com/gsoultan/hermod/pkg/engine"
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	_ "modernc.org/sqlite"
 
 	_ "github.com/gsoultan/hermod/pkg/comm/transformer/advanced"

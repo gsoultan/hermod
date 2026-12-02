@@ -24,7 +24,7 @@ import (
 
 	"github.com/gsoultan/hermod/internal/factory"
 	sqlstorage "github.com/gsoultan/hermod/internal/storage/sql"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	_ "modernc.org/sqlite"
 )
 
