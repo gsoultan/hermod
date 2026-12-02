@@ -13,6 +13,12 @@ kept, slot "catchup" for hours, restarts did nothing).
   is never silent. Exception: a transaction that spilled past logical_decoding_work_mem is
   replayed in one step at its commit, where replies are read only every wal_sender_timeout/2,
   still inside the 3x deadline.
+- Second layer for that exception (and PG<15, which reads no replies during the replay at
+  all): once a stream is silent for 2 standby intervals, `probeSilentWalsender` asks
+  pg_stat_activity, over the metadata pool, for the walsender with the replication conn's
+  backend PID. On the CPU (no wait event) or `IO` → `noteStreamActivity` and a rate-limited
+  `CDC decoding` line. Waiting on the client, idle, a lock, no row, or a query error → nothing,
+  so an unknown state never keeps a dead stream alive (`walsender_probe.go`).
 - Replies to a server keepalive and the final confirm on stop do not request a reply.
 - The 30s idle heartbeat measures distance to the WAL head (`walBehind`, replay LSN on a standby)
   and logs `CDC catching up ... behind <size>` at >= 16 MB, else `CDC connected, awaiting changes`.

@@ -221,6 +221,11 @@ You can download the latest binaries and packages (`.deb`, `.rpm`, `.apk`) from 
      server back to the slot's oldest kept position and the catch-up starts over.
    - `CDC connected, awaiting changes` — the stream is level with the server and nothing
      has changed in the flow's tables.
+   - `CDC decoding: the server is working through a large transaction` — the stream is
+     silent because PostgreSQL is replaying one transaction bigger than
+     `logical_decoding_work_mem` and sends nothing until it is done. Hermod has checked that
+     the walsender is busy (on the CPU or reading WAL), so it does not count the silence
+     against the stream. Leave it running.
    - `Workflow stalled again while the last automatic restart was still settling` — informational.
      The previous rebuild is being given its chance; backoff widens with each attempt.
    - `Workflow stalled but automatic recovery is exhausted; manual intervention required` — the

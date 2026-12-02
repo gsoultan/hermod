@@ -182,6 +182,8 @@ type PostgresSource struct {
 
 	// standbyInterval overrides standbyMessageTimeout; tests shorten it.
 	standbyInterval time.Duration
+	// lastDecodingLog rate-limits the "CDC decoding" line; stream goroutine only.
+	lastDecodingLog time.Time
 	// afterEmit, when set, runs on the stream goroutine once a change has been
 	// handed to consumers. Tests use it to hold the stream between a row and
 	// the record that commits it; it is nil in production.
@@ -1203,6 +1205,7 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) erro
 			// Periodically surface an INFO heartbeat to the live log so an
 			// idle-but-healthy source is clearly distinguishable from a dead
 			// one (otherwise the live log stays empty and looks broken).
+			p.probeSilentWalsender(ctx, conn)
 			if time.Now().After(nextHeartbeatLog) {
 				p.logStreamHeartbeat(ctx)
 				nextHeartbeatLog = time.Now().Add(idleHeartbeatLogInterval)
