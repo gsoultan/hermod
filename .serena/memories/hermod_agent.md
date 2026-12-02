@@ -133,8 +133,17 @@ phases; the design doc is the Claude Doc "Hermod Device Agent: design".
 - Branch merges #431's branch (feat/hermod-agent-platforms) and is based on
   #430's; that merge garbled core.md's hermod-agent entry, fixed here.
 
+## ZKTeco attendance clocks (kind `zkteco`)
+
+See `zkteco_attendance.md` for the whole feature. In the agent:
+`cmd/hermod-agent/internal/zkteco` is the read-only 4370 client (TCP/UDP,
+commkey auth, ATTLOG/USERTEMP buffer reads, REG_EVENT live events);
+`reader/zkteco.go` runs a clock and keeps a cursor {time, seen keys, count}
+saved by `agent/zkteco.go` only after `spool.Append` (zkteco records skip the
+async batcher); `agent/zkscan.go` probes port 4370 within `-scan-subnet`.
+The record is raw JSON (codes and wall time); the server names and zones it.
+
 ## Not built yet
 
-UI (Agents tab in Settings, agent page, claim device with Listen, Agent
-source and Agent device sink forms), Listen (live frames), HID on Windows and
-macOS, Bluetooth LE, OPC UA, SNMP (phase 3).
+Listen (live frames), HID on Windows and macOS, Bluetooth LE, OPC UA, SNMP
+(phase 3).

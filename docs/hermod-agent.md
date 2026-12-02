@@ -140,9 +140,13 @@ agent needs nothing on port 5353. An ESP32 announces itself in a few lines of
 firmware (`MDNS.addService("hermod", "tcp", 9100)`). With `-scan-subnet` the
 agent also tries TCP port 502 across those ranges, 32 addresses at a time.
 
+The same ranges are probed on TCP port 4370 for ZKTeco attendance clocks; a
+clock that answers is listed as `zkteco:<ip>:4370` with its model and serial
+number, and one already claimed is not probed again.
+
 What it finds is reported with the other devices, with `discovered_by` set to
-`mdns` or `scan` (`mdns:<instance>.<service>`, or `modbus:<ip>:502`), for you
-to add with its address. Nothing is read until you do. The scan is off unless
+`mdns` or `scan` (`mdns:<instance>.<service>`, `modbus:<ip>:502` or
+`zkteco:<ip>:4370`), for you to add with its address. Nothing is read until you do. The scan is off unless
 you name ranges, because a scan of a network you do not own may break its
 rules.
 
@@ -344,6 +348,11 @@ counted in `live.unrouted`.
 
 The agent and the workflows that read it meet in one Hermod process: run the
 workflows on the Hermod the agent connects to.
+
+A ZKTeco attendance clock's punches are decoded whatever the format: each
+message is the punch as attendance JSON (named state and verify codes, the
+time in the clock's zone) and its id is `<serial>:<user>:<time>`. See
+[ZKTeco attendance clocks](zkteco.md).
 
 ## Building
 

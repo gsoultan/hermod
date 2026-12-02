@@ -7,6 +7,18 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — ZKTeco attendance clocks
+
+Hermod reads the punches of ZKTeco attendance clocks and hands each to a flow as JSON: the user
+ID, the time in the clock's zone, the state (check in, check out, break, overtime) and how the
+user verified, with the codes named, and optionally the user's name. Two ways in:
+**hermod-agent** reads a clock over port 4370 (TCP or UDP), live and by checking its log, sends
+each punch once, finds clocks with the subnet scan, and keeps the Comm key encrypted and
+write-only; and a **ZKTeco clock (ADMS push)** source receives clocks that push to `/iclock/`,
+accepting only the serial numbers it lists. A claimed clock has its own page with its status and
+latest punches. Fingerprint, face and other templates, passwords, card numbers and photos are
+never read, and Hermod never changes a clock. See [ZKTeco attendance clocks](docs/zkteco.md).
+
 ### Added — hermod-agent in the app
 
 hermod-agent had a REST API and nothing in the UI. **Connections → Agents** now lists each agent of
