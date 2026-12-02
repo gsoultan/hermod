@@ -12,6 +12,7 @@ const EditSourcePage = lazy(async () => ({ default: (await import('./pages/sourc
 const SinksPage = lazy(async () => ({ default: (await import('./pages/sinks/SinksPage')).SinksPage }))
 const AddSinkPage = lazy(async () => ({ default: (await import('./pages/sinks/AddSinkPage')).AddSinkPage }))
 const EditSinkPage = lazy(async () => ({ default: (await import('./pages/sinks/EditSinkPage')).EditSinkPage }))
+const AgentDetailPage = lazy(async () => ({ default: (await import('./pages/agents/AgentDetailPage')).AgentDetailPage }))
 const UsersPage = lazy(async () => ({ default: (await import('./pages/admin/UsersPage')).UsersPage }))
 const ProfilePage = lazy(async () => ({ default: (await import('./pages/system/ProfilePage')).ProfilePage }))
 const AboutPage = lazy(async () => ({ default: (await import('./pages/system/AboutPage')).AboutPage }))
@@ -230,6 +231,18 @@ const editSourceRoute = createRoute({
   component: () => (
     <Suspense fallback={<Center h="100vh"><Loader size="xl" /></Center>}>
       <EditSourcePage />
+    </Suspense>
+  ),
+})
+
+// One hermod-agent: its machine, the devices it found and the ones claimed.
+// Its list is the Agents tab of Connections.
+const agentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agents/$agentId',
+  component: () => (
+    <Suspense fallback={<Center h="100vh"><Loader size="xl" /></Center>}>
+      <AgentDetailPage />
     </Suspense>
   ),
 })
@@ -790,6 +803,7 @@ const routeTree = rootRoute.addChildren([
     addSourceRoute,
     editSourceRoute,
   ]),
+  agentRoute,
   sinksRoute.addChildren([
     sinksIndexRoute,
     addSinkRoute,

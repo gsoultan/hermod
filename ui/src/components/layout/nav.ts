@@ -34,7 +34,7 @@ export const PRIMARY_NAV: readonly NavItem[] = [
 const SECTION_PREFIXES: ReadonlyArray<[Section, string[]]> = [
   ['approvals', ['/approvals']],
   ['flows', ['/workflows']],
-  ['connections', ['/connections', '/sources', '/sinks', '/marketplace']],
+  ['connections', ['/connections', '/sources', '/sinks', '/agents', '/marketplace']],
   [
     'activity',
     ['/activity', '/logs', '/dead-letters', '/audit-logs', '/health', '/lineage', '/compliance', '/ml', '/ai'],
@@ -155,6 +155,7 @@ export function connectionsTabs(_role: Role): HubTab[] {
   return [
     { value: 'sources', label: 'Sources' },
     { value: 'sinks', label: 'Sinks' },
+    { value: 'agents', label: 'Agents' },
     { value: 'community', label: 'Community' },
   ]
 }

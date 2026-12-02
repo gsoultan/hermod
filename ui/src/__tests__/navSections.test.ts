@@ -26,6 +26,8 @@ describe('primary navigation', () => {
     expect(sectionOf('/workflows/abc/edit')).toBe('flows')
     expect(sectionOf('/approvals')).toBe('approvals')
     expect(sectionOf('/connections')).toBe('connections')
+    // An agent's page sits under Connections, beside its tab.
+    expect(sectionOf('/agents/ag1')).toBe('connections')
     expect(sectionOf('/sources/new')).toBe('connections')
     expect(sectionOf('/sinks/k1/edit')).toBe('connections')
     expect(sectionOf('/marketplace')).toBe('connections')
@@ -111,7 +113,7 @@ describe('old links keep working', () => {
 
 describe('hub tabs follow the role', () => {
   it('shows every connection tab to everyone', () => {
-    expect(connectionsTabs('Viewer').map((t) => t.value)).toEqual(['sources', 'sinks', 'community'])
+    expect(connectionsTabs('Viewer').map((t) => t.value)).toEqual(['sources', 'sinks', 'agents', 'community'])
   })
 
   it('keeps the audit log and machine learning behind their roles', () => {
