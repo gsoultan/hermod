@@ -244,3 +244,28 @@ same backlog the CHANGELOG's backfill note covers.
   the document (above) shrank the constant, not the complexity. Fixing it properly
   means a key per step (`t:<wf>:<msg>:<seq>`), which also touches
   `ListMessageTraces` and `PurgeMessageTraces`. Not done.
+
+## The editor recorded every message (2026-12-02)
+
+Everything above shrank the bytes *per recorded step*. None of it touched *how
+many* steps were recorded, and that was the real lever: the editor set
+`trace_sample_rate` to **1.0** for every flow it saved (store default, and
+`toStoreValues` read a missing field as 1.0) and drew no control for it. So
+`DefaultConfig().TraceSampleRate = 0` (above) only ever applied to flows never
+opened in the editor.
+
+- **`omitempty` on `Workflow.TraceSampleRate` hides 0.** The server leaves the
+  field out, so "missing" must load as 0 — reading it as 1.0 re-enabled full
+  recording on the next save of a flow the API or the advisor's
+  "Record 1% of runs" fix had set. Same trap for any numeric setting whose
+  zero is meaningful; check the struct tag before defaulting a missing field.
+- **Dead controls.** Trace Retention / Audit Log Retention selects had only
+  `defaultValue`, no `value`/`onChange`; Settings › Platform › Log Retention
+  (Days) is saved into `notification_settings` (`UpdateSettings` stores the raw
+  map) but `purgeRetention` hard-coded 30. Now `globalLogRetentionDays`
+  (`log_retention.go`) reads it; missing/malformed/negative → 30, 0 → keep.
+- New-flow default is now 0.01 (the advisor's own recommendation); the UI lists
+  Off / 1 / 5 / 10 / 25 in 100 / every message plus any off-list stored rate
+  (`utils/traceSampling.ts`).
+- Purged rows are reused by PostgreSQL but the files never shrink; giving disk
+  back after a backlog is `VACUUM FULL` / `pg_repack`, an operator action.
