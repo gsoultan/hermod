@@ -15,10 +15,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/engine/telemetry"
@@ -31,16 +30,16 @@ type recordingExecutor struct {
 	affected   int
 }
 
-// rowsAffected is what the fake reports back; pgconn.CommandTag carries it in
-// its string form, which is how pgx parses a real server reply.
-func (r *recordingExecutor) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+// rowsAffected is what the fake reports back; caduceus.CommandTag carries it
+// in its string form, as the server's reply does.
+func (r *recordingExecutor) Exec(_ context.Context, sql string, _ ...any) (caduceus.CommandTag, error) {
 	r.statements = append(r.statements, sql)
-	return pgconn.NewCommandTag(fmt.Sprintf("DELETE %d", r.affected)), nil
+	return caduceus.CommandTag(fmt.Sprintf("DELETE %d", r.affected)), nil
 }
-func (r *recordingExecutor) Query(context.Context, string, ...any) (pgx.Rows, error) {
+func (r *recordingExecutor) Query(context.Context, string, ...any) (*caduceus.Rows, error) {
 	return nil, nil
 }
-func (r *recordingExecutor) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+func (r *recordingExecutor) QueryRow(context.Context, string, ...any) *caduceus.Row { return nil }
 
 // TestADeleteThatMatchedNothingIsReported pins that "no rows affected" is not
 // read as success.

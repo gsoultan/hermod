@@ -16,8 +16,6 @@ package pgxutil
 import (
 	"os"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // A pool opened through PgBouncer with no pgbouncer=true in its connection
@@ -51,11 +49,11 @@ func TestPoolerDetectsAProxyWithoutAMarker(t *testing.T) {
 			if got := pooler.Pooled(tc.dsn); got != tc.wantProxy {
 				t.Fatalf("Pooled = %v, want %v", got, tc.wantProxy)
 			}
-			mode := pool.Config().ConnConfig.DefaultQueryExecMode
-			if tc.wantProxy && mode != pgx.QueryExecModeExec {
-				t.Fatalf("query mode through a proxy = %v, want exec (no server-side prepared statements)", mode)
+			cache := pool.Config().Options.StatementCacheCapacity
+			if tc.wantProxy && cache >= 0 {
+				t.Fatalf("statement cache through a proxy = %d, want none (no server-side prepared statements)", cache)
 			}
-			if !tc.wantProxy && mode == pgx.QueryExecModeExec {
+			if !tc.wantProxy && cache < 0 {
 				t.Fatal("a direct connection lost its prepared statements")
 			}
 			// Many statements on many connections, as transaction pooling

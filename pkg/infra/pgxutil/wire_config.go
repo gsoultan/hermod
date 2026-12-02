@@ -27,11 +27,17 @@ func ParseWireConfig(connString, appName string) (*wire.Config, bool, error) {
 	if err != nil {
 		return nil, pooled, err
 	}
+	nameWireConnection(cfg, appName)
+	return cfg, pooled, nil
+}
+
+// nameWireConnection sets application_name unless the DSN or PGAPPNAME did:
+// wire.ParseConfig has already read both into RuntimeParams.
+func nameWireConnection(cfg *wire.Config, appName string) {
 	if cfg.RuntimeParams == nil {
 		cfg.RuntimeParams = map[string]string{}
 	}
 	if cfg.RuntimeParams["application_name"] == "" {
 		cfg.RuntimeParams["application_name"] = appName
 	}
-	return cfg, pooled, nil
 }

@@ -89,3 +89,19 @@ each Hermod worker:
 
 A workflow that needs a position of its own names its own slot; it then gets a replication
 connection of its own, as before.
+
+## Column values in snapshot, polling and sample messages
+
+Rows read outside the replication stream (the initial snapshot, polling, Sample and
+ExecuteSQL) carry each column as follows:
+
+| Column type | In the message |
+| :--- | :--- |
+| `numeric` | A bare JSON number with every digit kept (`1200.50`); `NaN`, `Infinity` and `-Infinity` as those strings |
+| `interval` | PostgreSQL's own text, such as `"1 day 02:00:00"` or `"1 year 2 mons"` |
+| `time` | `"08:30:00"`, the fraction only when there is one |
+| `inet` | With its prefix length: `"10.0.0.1/32"` |
+| `macaddr` | `"08:00:2b:01:02:03"` |
+| infinite `date` / `timestamp` | `"infinity"` or `"-infinity"` |
+| `bit`, ranges, `tsvector`, `"char"` and other types | PostgreSQL's own text |
+| arrays | A JSON list of the element values above |

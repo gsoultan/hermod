@@ -28,13 +28,42 @@ go.mod no longer requires it.
 - `pgxutil.SQLState(err)` classifies by SQLSTATE through the `SQLState()` method both
   `*wire.Error` and `*pgconn.PgError` have, so checks work during the coexistence.
 
-**Still on pgx** (next steps, in order): the metadata pool and `pgxutil.DefaultPooler`
-(`*pgxpool.Pool`, shared by sources, sinks and lookups), the snapshot/backfill connection
-(`openMetadataConn`), sinks (postgres, pgvector, txsql 2PC), `database/sql` through
-`pgx/v5/stdlib`, `sqlutil.DecodePGXValue`/pgvalue.go (pgtype Time/Interval), advisor
-(dbdiag pooler, queryplan, preflight, cdcwatch), and scripts. Known caduceus gaps:
-simple-protocol query mode (dbdiag pooler, pgxutil/proxy.go) and pgtype value mapping.
+**Step 2 — shared pool, postgres source read paths, postgres sink (done).**
 
-Verified on PostgreSQL 16 with `HERMOD_INTEGRATION=1 POSTGRES_DSN=... go test -race
--tags=integration ./pkg/comm/source/postgres/`. Not run here: the PgBouncer tests (need
-`PGBOUNCER_DSN`).
+- `pgxutil.DefaultPooler` / `Pooler.Get` return `*caduceus.Pool`. `pgxutil.ParsePoolConfig`
+  returns `*caduceus.PoolConfig` (reads `pool_max_conns` and the other `pool_*` keys as pgxpool
+  did; default 50 conns, 1m health check). Pooler safety on caduceus is
+  `Options.StatementCacheCapacity = -1` (statement parsed into the unnamed statement in the
+  same Sync as its Bind). `ParsePgxPoolConfig` is the old pgxpool variant, kept only for the
+  pgvector sink and the genai retriever until they move.
+- Proxy detection runs `SELECT current_setting('port')` over the *simple* protocol at wire level
+  (`conn.Wire().Exec`). caduceus has simple protocol on `wire.Conn` (`Exec`, `QueryText`); the
+  root `Conn.Exec` also uses it when there are no arguments.
+- **Value shapes: `sqlutil.DecodePGRow(rows.Fields(), rows.RawValues())`**, not `rows.Values()`.
+  `DecodePGColumn` keeps what messages carried on pgx: numeric as `json.Number` (NaN/Infinity as
+  the server's text), interval as the server's text from the binary parts (never a
+  `time.Duration`, which loses days), inet with its prefix length (`/32`, `/128`), and arrays of
+  numeric/inet/cidr/interval/macaddr element by element via `codec.SplitArray` + `codec.Nest`
+  (caduceus PR #12). Deliberate changes, all from pgx shapes no workflow could use: infinite
+  date/timestamp is `"infinity"` (pgx: `1`), numeric Infinity survives (pgx: `0`), bit, ranges
+  and tsvector are text (pgx: structs), `"char"` is text (pgx: int32), time[]/interval[]/macaddr[]
+  elements are text (pgx: structs/base64). The snapshot and sink Browse paths now apply the same
+  rule as poll/Sample/ExecuteSQL (they used to only turn `[]byte` into a string).
+- Snapshot connection is a `*caduceus.Conn` (`openMetadataConn`), cursor in a `*caduceus.Tx`
+  with `caduceus.RepeatableRead` when bound to the slot's exported snapshot.
+- Sink: `pgExecutor` is over `*caduceus.Pool`/`*caduceus.Tx`; COPY via
+  `tx.CopyFrom(ctx, []string{staging}, cols, caduceus.CopyFromRows(rows))`; SQLSTATE checks via
+  `pgxutil.SQLState`. Errors from caduceus are `*wire.Error` (`Code`, `SQLState()`), wrapped in
+  `*wire.ConnectError` at connect time (it unwraps).
+
+**Still on pgx** (next steps): yugabyte source, pgvector sink and genai retriever,
+txsql (2PC), `database/sql` through `pgx/v5/stdlib` (registry `sql_pool.go`, cdcwatch,
+queryplan, storage, scripts, many tests), `sqlutil` pgarray.go/pgvalue.go (pgtype), advisor
+(dbdiag pooler, queryplan, preflight, cdcwatch), `pgxutil.ParseConfig`/`ApplyPoolerSafety`/
+`ProbeConn` (pgx.ConnConfig, for the registry's database/sql pools). Then drop pgx from go.mod.
+
+Verified on PostgreSQL 16: `HERMOD_INTEGRATION=1 POSTGRES_DSN=... go test -race
+-tags=integration` for `pkg/comm/source/postgres` (needs `max_prepared_transactions>0` for the
+sink's 2PC tests, `max_slot_wal_keep_size=1MB -c max_wal_size=32MB` for the lost-slot test) and
+`pkg/comm/sink/postgres`; registry `TestE2E*` need a server on localhost:5432 with databases
+`hermod_metadata`, `hermod_test_source`, `hermod_test_sink`.

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
@@ -34,8 +35,6 @@ import (
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Default identifiers used when the user does not provide a replication slot
@@ -129,8 +128,8 @@ type PostgresSource struct {
 	// txnCommitLSN is the commit position of the transaction being received,
 	// from its Begin. Belongs to the stream goroutine.
 	txnCommitLSN replication.LSN
-	pool         *pgxpool.Pool // Shared connection pool for metadata
-	replConn     *wire.Conn    // Replication connection for streaming
+	pool         *caduceus.Pool // Shared connection pool for metadata
+	replConn     *wire.Conn     // Replication connection for streaming
 
 	// acceptedGap is the last confirmed LSN of a lost slot whose changes a
 	// person accepted losing; see SetAcceptedGap.
@@ -1701,7 +1700,7 @@ func (p *PostgresSource) gatedPollBatch(ctx context.Context, watermark any) ([]p
 // fetchPollBatch runs the poll query and reads its whole result, so the pooled
 // connection is released before the rows are delivered.
 func (p *PostgresSource) fetchPollBatch(ctx context.Context, watermark any) ([]polledRow, error) {
-	var rows pgx.Rows
+	var rows *caduceus.Rows
 	var err error
 	if watermark != nil {
 		rows, err = p.pool.Query(ctx, p.query, watermark)
@@ -1720,10 +1719,10 @@ func (p *PostgresSource) fetchPollBatch(ctx context.Context, watermark any) ([]p
 	}
 	defer rows.Close()
 
-	fields := rows.FieldDescriptions()
 	var batch []polledRow
 	for rows.Next() {
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			return nil, fmt.Errorf("failed to get values: %w", err)
 		}
@@ -1731,7 +1730,7 @@ func (p *PostgresSource) fetchPollBatch(ctx context.Context, watermark any) ([]p
 		row := polledRow{record: make(map[string]any, len(fields))}
 		for i, field := range fields {
 			val := values[i]
-			row.record[field.Name] = sqlutil.DecodePGXValue(val)
+			row.record[field.Name] = val
 
 			// Track watermark: if column name is 'id' or matches a configured id_field
 			if strings.ToLower(field.Name) == "id" {
@@ -1783,19 +1782,24 @@ func (p *PostgresSource) currentWatermark() any {
 	return p.lastWatermark
 }
 
-// openMetadataConn dials a fresh, non-replication metadata connection using the
-// pooler-safe pgx configuration. Callers own the returned connection and must
-// close it.
-func (p *PostgresSource) openMetadataConn(ctx context.Context) (*pgx.Conn, error) {
-	config, pooled, err := pgxutil.ParseConfig(p.connString)
+// openMetadataConn dials a fresh, non-replication metadata connection,
+// pooler-safe when there is a pooler. Callers own the returned connection and
+// must close it.
+func (p *PostgresSource) openMetadataConn(ctx context.Context) (*caduceus.Conn, error) {
+	config, pooled, err := pgxutil.ParseWireConfig(p.connString, pgxutil.ApplicationName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse connection string: %w", err)
 	}
 	// A pooler the shared pool found by itself is as much a pooler as one the
 	// connection string names.
 	if !pooled && pgxutil.DefaultPooler.Pooled(p.connString) {
-		pgxutil.ApplyPoolerSafety(config)
 		pooled = true
+	}
+	var options caduceus.Options
+	if pooled {
+		// No statement kept on the server past a Sync, which a transaction
+		// pooler may hand to another server connection.
+		options.StatementCacheCapacity = -1
 	}
 
 	// Update pooled status safely
@@ -1808,7 +1812,7 @@ func (p *PostgresSource) openMetadataConn(ctx context.Context) (*pgx.Conn, error
 	}
 	// Explicitly disable replication for the metadata connection.
 	delete(config.RuntimeParams, "replication")
-	return pgx.ConnectConfig(ctx, config)
+	return caduceus.ConnectConfig(ctx, config, options)
 }
 
 func (p *PostgresSource) ensureConn(ctx context.Context) error {
@@ -2812,7 +2816,7 @@ func (p *PostgresSource) DiscoverDatabases(ctx context.Context) ([]string, error
 			for _, db := range []string{"postgres", "template1"} {
 				cfg.ConnConfig.Database = db
 				// We don't use the cache for this fallback to avoid polluting it with maintenance DBs
-				tempPool, err := pgxpool.NewWithConfig(ctx, cfg)
+				tempPool, err := caduceus.NewPoolConfig(ctx, cfg)
 				if err == nil {
 					defer tempPool.Close()
 					return p.listDatabases(ctx, tempPool, start)
@@ -2827,9 +2831,9 @@ func (p *PostgresSource) DiscoverDatabases(ctx context.Context) ([]string, error
 
 func (p *PostgresSource) listDatabases(ctx context.Context, exec any, start time.Time) ([]string, error) {
 	// We need Query, which is on pool but not on hermod.SQLExecutor
-	// Since we know it's either *pgxpool.Pool or *pgx.Conn, we can use a local helper
+	// Since we know it's either *caduceus.Pool or *caduceus.Conn, we can use a local helper
 	type queryer interface {
-		Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+		Query(ctx context.Context, sql string, args ...any) (*caduceus.Rows, error)
 	}
 	q, ok := exec.(queryer)
 	if !ok {
@@ -2987,8 +2991,8 @@ func (p *PostgresSource) GetLag(ctx context.Context) (uint64, error) {
 }
 
 type pgQueryer interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (*caduceus.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) *caduceus.Row
 }
 
 func (p *PostgresSource) discoverColumnsInternal(ctx context.Context, conn pgQueryer, table string) ([]hermod.ColumnInfo, error) {
@@ -3046,16 +3050,15 @@ func (p *PostgresSource) Sample(ctx context.Context, table string) (hermod.Messa
 		return nil, fmt.Errorf("no records found in table %s", table)
 	}
 
-	fields := rows.FieldDescriptions()
-	values, err := rows.Values()
+	fields := rows.Fields()
+	values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get values: %w", err)
 	}
 
 	record := make(map[string]any)
 	for i, field := range fields {
-		val := values[i]
-		record[field.Name] = sqlutil.DecodePGXValue(val)
+		record[field.Name] = values[i]
 	}
 
 	afterJSON, _ := json.Marshal(message.SanitizeMap(record))
@@ -3112,7 +3115,7 @@ func (p *PostgresSource) snapshotTable(ctx context.Context, table string) error 
 
 	// Use a dedicated connection so a large table scan neither blocks lightweight
 	// metadata operations (Ping/Discover) on the shared connection nor races on
-	// it (a pgx.Conn is not safe for concurrent use).
+	// it (a caduceus.Conn is not safe for concurrent use).
 	conn, err := p.openMetadataConn(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to open snapshot connection for %q: %w", table, err)
@@ -3128,26 +3131,13 @@ func (p *PostgresSource) snapshotTable(ctx context.Context, table string) error 
 
 // streamSnapshotCursor declares a server-side cursor over the table and streams
 // it to the message channel in bounded batches.
-func (p *PostgresSource) streamSnapshotCursor(ctx context.Context, conn *pgx.Conn, table, quoted string) error {
+func (p *PostgresSource) streamSnapshotCursor(ctx context.Context, conn *caduceus.Conn, table, quoted string) error {
 	cols, err := p.discoverColumnsInternal(ctx, conn, table)
 	if err != nil {
 		return fmt.Errorf("failed to discover columns for snapshot of %q: %w", table, err)
 	}
 
-	var colNames []string
-	var pkCols []string
-	for _, c := range cols {
-		quoted, _ := sqlutil.QuoteIdent("postgres", c.Name)
-		colNames = append(colNames, quoted)
-		if c.IsPK {
-			pkCols = append(pkCols, c.Name)
-		}
-	}
-
-	colList := "*"
-	if len(colNames) > 0 {
-		colList = strings.Join(colNames, ", ")
-	}
+	colList, pkCols := snapshotColumns(cols)
 
 	// A backfill that is part of an initial load reads at the slot's consistent
 	// point, so it sees the database exactly as of the moment streaming begins:
@@ -3156,9 +3146,9 @@ func (p *PostgresSource) streamSnapshotCursor(ctx context.Context, conn *pgx.Con
 	// COMMITTED — and it has to be the first statement in the transaction.
 	snapshot := p.currentExportedSnapshot()
 
-	txOpts := pgx.TxOptions{}
+	txOpts := caduceus.TxOptions{}
 	if snapshot != "" {
-		txOpts.IsoLevel = pgx.RepeatableRead
+		txOpts.IsoLevel = caduceus.RepeatableRead
 	}
 	tx, err := conn.BeginTx(ctx, txOpts)
 	if err != nil {
@@ -3190,6 +3180,24 @@ func (p *PostgresSource) streamSnapshotCursor(ctx context.Context, conn *pgx.Con
 	}
 }
 
+// snapshotColumns is the quoted select list of a snapshot, "*" when the
+// table's columns are not known, and the names of its primary key columns.
+func snapshotColumns(cols []hermod.ColumnInfo) (string, []string) {
+	var colNames []string
+	var pkCols []string
+	for _, c := range cols {
+		quoted, _ := sqlutil.QuoteIdent("postgres", c.Name)
+		colNames = append(colNames, quoted)
+		if c.IsPK {
+			pkCols = append(pkCols, c.Name)
+		}
+	}
+	if len(colNames) == 0 {
+		return "*", pkCols
+	}
+	return strings.Join(colNames, ", "), pkCols
+}
+
 func (p *PostgresSource) currentExportedSnapshot() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -3205,28 +3213,24 @@ func quoteLiteral(s string) string {
 
 // fetchSnapshotBatch fetches and emits a single cursor batch, returning the
 // number of rows processed.
-func (p *PostgresSource) fetchSnapshotBatch(ctx context.Context, tx pgx.Tx, table, fetchSQL string, pkCols []string) (int, error) {
+func (p *PostgresSource) fetchSnapshotBatch(ctx context.Context, tx *caduceus.Tx, table, fetchSQL string, pkCols []string) (int, error) {
 	rows, err := tx.Query(ctx, fetchSQL)
 	if err != nil {
 		return 0, fmt.Errorf("failed to fetch snapshot batch for %q: %w", table, err)
 	}
 	defer rows.Close()
 
-	fields := rows.FieldDescriptions()
 	count := 0
 	for rows.Next() {
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			return count, fmt.Errorf("failed to get values: %w", err)
 		}
 
 		record := make(map[string]any, len(fields))
 		for i, field := range fields {
-			if b, ok := values[i].([]byte); ok {
-				record[field.Name] = string(b)
-			} else {
-				record[field.Name] = values[i]
-			}
+			record[field.Name] = values[i]
 		}
 
 		if err := p.emitSnapshotRecord(ctx, table, record, pkCols); err != nil {
@@ -3290,21 +3294,20 @@ func (p *PostgresSource) ExecuteSQL(ctx context.Context, query string) ([]map[st
 	}
 	defer rows.Close()
 
-	fields := rows.FieldDescriptions()
 	var results []map[string]any
 	for rows.Next() {
 		if len(results) >= sqlutil.DefaultMaxRows {
 			break
 		}
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			return nil, err
 		}
 
 		record := make(map[string]any, len(fields))
 		for i, field := range fields {
-			val := values[i]
-			record[field.Name] = sqlutil.DecodePGXValue(val)
+			record[field.Name] = values[i]
 		}
 		results = append(results, record)
 	}

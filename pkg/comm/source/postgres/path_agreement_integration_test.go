@@ -20,9 +20,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -58,12 +58,10 @@ import (
 //   - inet: "10.0.0.1/32" against "10.0.0.1". Both are correct and usable and
 //     the native form is strictly more informative.
 //
-// One divergence is NOT covered here and is not a shape problem: pgtype
-// marshals both numeric infinities to 0 on the native path, where the generic
-// path correctly reports "Infinity". That is silent corruption of a value
-// rather than two renderings of the same one, so it wants fixing on the native
-// side rather than excluding here. The fixture deliberately holds a finite
-// numeric so this test measures shape agreement and nothing else.
+// pgtype marshalled both numeric infinities to 0 on the native path, where the
+// generic path correctly reports "Infinity": silent corruption rather than two
+// renderings of one value. The native path reads through caduceus now, which
+// keeps the server's spelling, and c_num_inf holds the case.
 //
 // Measured against PostgreSQL 18.4. Run with:
 //
@@ -91,7 +89,7 @@ func TestBothReadPathsAgreeOnColumnShape(t *testing.T) {
 		c_uuid uuid, c_bytea bytea, c_date date, c_ts timestamp, c_tstz timestamptz,
 		c_json json, c_jsonb jsonb, c_int_arr int[], c_text_arr text[],
 		c_time time, c_intv interval, c_mac macaddr,
-		c_numeric numeric(12,2), c_inet inet
+		c_numeric numeric(12,2), c_inet inet, c_num_inf numeric
 	)`); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -105,32 +103,32 @@ func TestBothReadPathsAgreeOnColumnShape(t *testing.T) {
 		'2026-09-21', '2026-09-21 08:30:00', '2026-09-21 08:30:00+07',
 		'{"a":1}', '{"b":2}', '{1,2,3}', ARRAY['x','has,comma'],
 		'08:30:00', '1 day 02:00:00', '08:00:2b:01:02:03',
-		1200.50, '10.0.0.1')`); err != nil {
+		1200.50, '10.0.0.1', 'Infinity')`); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 
 	const q = `SELECT * FROM path_agreement WHERE k = 1`
 
 	// Native: exactly what the source's record loops now do.
-	conn, err := pgx.Connect(ctx, dsn)
+	conn, err := caduceus.Connect(ctx, dsn, caduceus.Options{})
 	if err != nil {
-		t.Fatalf("pgx connect: %v", err)
+		t.Fatalf("caduceus connect: %v", err)
 	}
 	defer conn.Close(ctx)
 
 	native := map[string]any{}
 	rows, err := conn.Query(ctx, q)
 	if err != nil {
-		t.Fatalf("pgx query: %v", err)
+		t.Fatalf("caduceus query: %v", err)
 	}
-	fields := rows.FieldDescriptions()
 	for rows.Next() {
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			t.Fatalf("values: %v", err)
 		}
 		for i, f := range fields {
-			native[f.Name] = message.SanitizeValue(sqlutil.DecodePGXValue(values[i]))
+			native[f.Name] = message.SanitizeValue(values[i])
 		}
 	}
 	rows.Close()

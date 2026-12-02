@@ -19,9 +19,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Rolling back a prepared transaction has to be safe to do twice, and safe to
@@ -87,9 +87,9 @@ func TestRollingBackTwiceIsSafe(t *testing.T) {
 	dsn := preparedDSN(t)
 
 	table := "hermod_prepared_idem"
-	pool, err := pgxpool.New(t.Context(), dsn)
+	pool, err := caduceus.NewPool(t.Context(), dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	if _, err := pool.Exec(t.Context(),

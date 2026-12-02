@@ -13,6 +13,7 @@ package pgxutil
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -111,7 +112,26 @@ func TestParsePoolConfig_AppliesPoolerSafety(t *testing.T) {
 	if !pooled {
 		t.Fatalf("expected pooled=true")
 	}
-	if cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeExec {
-		t.Errorf("DefaultQueryExecMode = %v; want QueryExecModeExec", cfg.ConnConfig.DefaultQueryExecMode)
+	// caduceus keeps no statement on the server past a Sync with the cache
+	// off, which is what transaction pooling needs.
+	if cfg.Options.StatementCacheCapacity >= 0 {
+		t.Errorf("StatementCacheCapacity = %d; want negative (none kept on the server)", cfg.Options.StatementCacheCapacity)
+	}
+}
+
+// A direct connection keeps the statement cache: it is the fast path.
+func TestParsePoolConfig_DirectKeepsStatementCache(t *testing.T) {
+	cfg, pooled, err := ParsePoolConfig("postgres://u:p@host:5432/db")
+	if err != nil {
+		t.Fatalf("ParsePoolConfig error: %v", err)
+	}
+	if pooled {
+		t.Fatalf("expected pooled=false")
+	}
+	if cfg.Options.StatementCacheCapacity < 0 {
+		t.Errorf("a direct connection lost its statement cache")
+	}
+	if cfg.HealthCheckPeriod != time.Minute {
+		t.Errorf("HealthCheckPeriod = %v, want 1m", cfg.HealthCheckPeriod)
 	}
 }

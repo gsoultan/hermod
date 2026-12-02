@@ -15,8 +15,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/caduceus/wire"
-	"github.com/jackc/pgx/v5"
 )
 
 // walsenderBusy reports whether the server process behind a silent stream is
@@ -79,7 +79,7 @@ func (p *PostgresSource) walsenderState(ctx context.Context, conn *wire.Conn) (f
 	err = pool.QueryRow(queryCtx,
 		`SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid = $1 AND backend_type = 'walsender'`,
 		int32(conn.PID())).Scan(&wt, &we)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, caduceus.ErrNoRows) {
 		return false, "", "", nil
 	}
 	if err != nil {
