@@ -261,3 +261,42 @@ func TestAnEditorRunsASavedCommand(t *testing.T) {
 		t.Fatalf("command audits = %q", tried)
 	}
 }
+
+// A ZKTeco clock's Comm key is written once and never shown again: responses
+// say only that one is set, and saving the device without it keeps it.
+func TestCommKeyIsWriteOnly(t *testing.T) {
+	h, store := newAPI(t)
+	out := create(t, h, editorA, "plant", "Office")
+	id := map[string]string{"id": out.Agent.ID}
+	dev := func(key string) string {
+		return `{"name":"Office","devices":[{"device_id":"zkteco:10.0.0.9:4370","kind":"zkteco","enabled":true,
+			"zkteco":{"address":"10.0.0.9","comm_key":"` + key + `","time_zone":"Asia/Jakarta"}}]}`
+	}
+	w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("246810"))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "246810") || !strings.Contains(w.Body.String(), `"comm_key_set":true`) {
+		t.Fatalf("PUT = %d %s", w.Code, w.Body)
+	}
+	w = call(h.GetAgent, viewerA, http.MethodGet, id, "")
+	if strings.Contains(w.Body.String(), "246810") || strings.Contains(w.Body.String(), "enc:") {
+		t.Fatalf("GET shows the key: %s", w.Body)
+	}
+	for _, a := range store.audits {
+		if strings.Contains(a.Payload, "246810") {
+			t.Fatalf("the audit log holds the key: %s", a.Payload)
+		}
+	}
+	// Saved again from the form, which never had the key.
+	if w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("")); w.Code != http.StatusOK {
+		t.Fatalf("PUT without key = %d %s", w.Code, w.Body)
+	}
+	saved, _ := store.GetAgent(t.Context(), out.Agent.ID)
+	if saved.Devices[0].ZKTeco.CommKey != "246810" {
+		t.Fatalf("the key was lost: %+v", saved.Devices[0].ZKTeco)
+	}
+	if w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("0")); w.Code != http.StatusOK {
+		t.Fatalf("PUT 0 = %d %s", w.Code, w.Body)
+	}
+	if saved, _ = store.GetAgent(t.Context(), out.Agent.ID); saved.Devices[0].ZKTeco.CommKey != "" {
+		t.Fatalf("0 did not clear the key: %+v", saved.Devices[0].ZKTeco)
+	}
+}

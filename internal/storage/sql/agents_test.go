@@ -12,6 +12,7 @@ package sql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +156,41 @@ func TestAgentsAreListedPerVHostAndGoWithIt(t *testing.T) {
 	}
 	if _, err := st.GetAgent(ctx, "a3"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("deleted agent: err = %v", err)
+	}
+}
+
+// A ZKTeco clock's Comm key is a credential: it is stored encrypted and read
+// back as the key, on create and on update.
+func TestAgentCommKeyIsEncryptedAtRest(t *testing.T) {
+	st, s := agentStore(t)
+	ctx := t.Context()
+	a := sampleAgent("a1", "plant", "line 1")
+	a.Devices = append(a.Devices, storage.AgentDevice{DeviceID: "zkteco:10.0.0.9:4370", Kind: storage.AgentDeviceZKTeco,
+		ZKTeco: &storage.AgentZKTeco{Address: "10.0.0.9", CommKey: "246810"}})
+	if err := st.CreateAgent(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	raw := func() string {
+		var devices string
+		if err := s.db.QueryRowContext(ctx, "SELECT devices FROM agents WHERE id = 'a1'").Scan(&devices); err != nil {
+			t.Fatal(err)
+		}
+		return devices
+	}
+	if strings.Contains(raw(), "246810") {
+		t.Fatal("the Comm key is stored in the clear")
+	}
+	got, err := st.GetAgent(ctx, "a1")
+	if err != nil || got.Devices[1].ZKTeco.CommKey != "246810" {
+		t.Fatalf("read back %+v, %v", got.Devices, err)
+	}
+	if err := st.UpdateAgentDevices(ctx, "a1", "line 1", got.Devices); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(raw(), "246810") {
+		t.Fatal("an update stored the Comm key in the clear")
+	}
+	if got, _ = st.GetAgent(ctx, "a1"); got.Devices[1].ZKTeco.CommKey != "246810" {
+		t.Fatalf("after update: %+v", got.Devices[1].ZKTeco)
 	}
 }
