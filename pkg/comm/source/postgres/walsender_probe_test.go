@@ -39,8 +39,8 @@ func TestWalsenderBusyDecoding(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := walsenderBusy(tc.found, tc.waitType, tc.waitEvent); got != tc.want {
-				t.Errorf("walsenderBusy(%v, %q, %q) = %v, want %v", tc.found, tc.waitType, tc.waitEvent, got, tc.want)
+			if got := walsenderBusy(tc.found, tc.waitType); got != tc.want {
+				t.Errorf("walsenderBusy(%v, %q) for %s = %v, want %v", tc.found, tc.waitType, tc.waitEvent, got, tc.want)
 			}
 		})
 	}

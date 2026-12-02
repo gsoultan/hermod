@@ -42,7 +42,7 @@ func TestWalsenderStateFindsTheStreamsOwnWalsender(t *testing.T) {
 			if !found {
 				t.Fatal("the stream's own walsender was not found, so a busy replay would be restarted")
 			}
-			if walsenderBusy(found, waitType, waitEvent) {
+			if walsenderBusy(found, waitType) {
 				t.Logf("idle stream reported busy (%q, %q); acceptable only while it is still starting", waitType, waitEvent)
 			}
 			return

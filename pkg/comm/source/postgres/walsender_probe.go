@@ -27,7 +27,7 @@ import (
 // before PostgreSQL 15 the walsender reads no client message while it does.
 // That silence lasts as long as the replay, and restarting the stream starts
 // the same replay over.
-func walsenderBusy(found bool, waitType, waitEvent string) bool {
+func walsenderBusy(found bool, waitType string) bool {
 	if !found {
 		return false
 	}
@@ -50,7 +50,7 @@ func (p *PostgresSource) probeSilentWalsender(ctx context.Context, conn *pgx.Con
 		return
 	}
 	found, waitType, waitEvent, err := p.walsenderState(ctx, conn)
-	if err != nil || !walsenderBusy(found, waitType, waitEvent) {
+	if err != nil || !walsenderBusy(found, waitType) {
 		return
 	}
 	p.noteStreamActivity()
@@ -59,7 +59,7 @@ func (p *PostgresSource) probeSilentWalsender(ctx context.Context, conn *pgx.Con
 	}
 	p.lastDecodingLog = time.Now()
 	p.log("INFO", "CDC decoding: the server is working through a large transaction and sends nothing until it is done",
-		"slot", p.slotName, "silent_for", time.Since(last).Round(time.Second).String(),
+		"slot", p.slotName, "wait_event", waitEvent, "silent_for", time.Since(last).Round(time.Second).String(),
 		"last_received_lsn", p.snapshotLastReceivedLSN().String())
 }
 
