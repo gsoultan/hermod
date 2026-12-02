@@ -22,26 +22,24 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/engine/telemetry"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/gsoultan/hermod/pkg/infra/sqlident"
 )
 
-// pgExecutor abstracts the subset of pgx behaviour shared by *pgxpool.Pool,
-// *pgxpool.Tx and pgx.Tx, allowing the sink to operate transparently inside or
-// outside an explicit transaction.
+// pgExecutor abstracts the subset of caduceus behaviour shared by
+// *caduceus.Pool and *caduceus.Tx, allowing the sink to operate transparently
+// inside or outside an explicit transaction.
 type pgExecutor interface {
-	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, arguments ...any) (caduceus.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (*caduceus.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) *caduceus.Row
 }
 
 const pgDriver = "pgx"
@@ -50,13 +48,13 @@ const pgDriver = "pgx"
 // All exported methods are safe for concurrent use.
 type PostgresSink struct {
 	connString       string
-	pool             *pgxpool.Pool
+	pool             *caduceus.Pool
 	pooled           bool // connString targets a transaction/statement pooler (PgBouncer)
 	logger           hermod.Logger
 	mu               sync.Mutex
 	connMu           sync.Mutex
 	tableLocks       sync.Map
-	tx               pgx.Tx
+	tx               *caduceus.Tx
 	verifiedTables   sync.Map
 	tableName        string
 	mappings         []sqlutil.ColumnMapping
@@ -251,7 +249,7 @@ func (s *PostgresSink) writeBatch(ctx context.Context, msgs []hermod.Message) er
 
 // writeBatchIn applies a batch through executor. localTx and commit are set
 // when the sink owns the transaction; fresh collects the tables it verifies.
-func (s *PostgresSink) writeBatchIn(ctx context.Context, executor pgExecutor, localTx pgx.Tx,
+func (s *PostgresSink) writeBatchIn(ctx context.Context, executor pgExecutor, localTx *caduceus.Tx,
 	msgs []hermod.Message, fresh *[]string, commit func() error) error {
 	// An insert-only batch has no observable ordering, so it can take the COPY
 	// fast path. Everything else — and anything the classifier is unsure about —
@@ -299,7 +297,7 @@ func filterNilMessages(msgs []hermod.Message) []hermod.Message {
 // beginExecution returns the executor to use. When an explicit transaction is
 // active it is reused; otherwise a new transaction is started and returned so
 // the caller can commit or roll it back.
-func (s *PostgresSink) beginExecution(ctx context.Context) (pgExecutor, pgx.Tx, error) {
+func (s *PostgresSink) beginExecution(ctx context.Context) (pgExecutor, *caduceus.Tx, error) {
 	if external := s.currentTx(); external != nil {
 		return external, nil, nil
 	}
@@ -467,13 +465,13 @@ func (s *PostgresSink) init(ctx context.Context) error {
 	return nil
 }
 
-func (s *PostgresSink) currentTx() pgx.Tx {
+func (s *PostgresSink) currentTx() *caduceus.Tx {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tx
 }
 
-func (s *PostgresSink) setTx(tx pgx.Tx) {
+func (s *PostgresSink) setTx(tx *caduceus.Tx) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tx = tx
@@ -642,8 +640,7 @@ func isUndefinedPreparedTransaction(err error) bool {
 	if err == nil {
 		return false
 	}
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "42704"
+	return pgxutil.SQLState(err) == "42704"
 }
 
 // validateTxID ensures a prepared-transaction identifier is a well-formed UUID
@@ -747,7 +744,7 @@ func (s *PostgresSink) DiscoverDatabases(ctx context.Context) ([]string, error) 
 			// Try connecting to a default maintenance database
 			for _, dbName := range []string{"postgres", "template1"} {
 				cfg.ConnConfig.Database = dbName
-				tempPool, err := pgxpool.NewWithConfig(ctx, cfg)
+				tempPool, err := caduceus.NewPoolConfig(ctx, cfg)
 				if err == nil {
 					defer tempPool.Close()
 					return s.fetchDatabases(ctx, tempPool, start)
@@ -760,7 +757,7 @@ func (s *PostgresSink) DiscoverDatabases(ctx context.Context) ([]string, error) 
 	return s.fetchDatabases(ctx, pool, start)
 }
 
-func (s *PostgresSink) fetchDatabases(ctx context.Context, pool *pgxpool.Pool, start time.Time) ([]string, error) {
+func (s *PostgresSink) fetchDatabases(ctx context.Context, pool *caduceus.Pool, start time.Time) ([]string, error) {
 	rows, err := pool.Query(ctx, commonQueries[QueryListDatabases])
 	if err != nil {
 		return nil, s.wrapError(fmt.Errorf("failed to query databases: %w", err), time.Since(start), true)
@@ -860,20 +857,15 @@ func (s *PostgresSink) Browse(ctx context.Context, table string, limit int) ([]h
 
 	var msgs []hermod.Message
 	for rows.Next() {
-		fields := rows.FieldDescriptions()
-		values, err := rows.Values()
+		fields := rows.Fields()
+		values, err := sqlutil.DecodePGRow(fields, rows.RawValues())
 		if err != nil {
 			return nil, fmt.Errorf("failed to get values: %w", err)
 		}
 
 		record := make(map[string]any)
 		for i, field := range fields {
-			val := values[i]
-			if b, ok := val.([]byte); ok {
-				record[field.Name] = string(b)
-			} else {
-				record[field.Name] = val
-			}
+			record[field.Name] = values[i]
 		}
 
 		afterJSON, _ := json.Marshal(message.SanitizeMap(record))

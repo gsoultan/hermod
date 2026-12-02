@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod/pkg/infra/sharedcall"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -110,23 +111,29 @@ func nameConnection(cfg *pgx.ConnConfig, appName string) {
 	}
 }
 
-// ParsePoolConfig parses connString into a pgxpool config, applying the same
-// pooler-safe settings as ParseConfig when a pooler is detected.
-func ParsePoolConfig(connString string) (*pgxpool.Config, bool, error) {
+// ParsePoolConfig parses connString into the config of a caduceus pool,
+// applying the pooler-safe settings when a pooler is declared: no prepared
+// statement is kept on the server, so nothing outlives the Sync that a
+// transaction pooler may hand to another server connection.
+//
+// The pool_* settings pgxpool read (pool_max_conns, pool_min_conns and the
+// durations) are read the same way, so a connection string written for pgx
+// sizes the pool it always did.
+func ParsePoolConfig(connString string) (*caduceus.PoolConfig, bool, error) {
 	cleaned, pooled := stripPoolerParams(connString)
-	cfg, err := pgxpool.ParseConfig(cleaned)
+	cfg, err := caduceus.ParsePoolConfig(cleaned)
 	if err != nil {
 		return nil, pooled, err
 	}
 	if pooled {
-		ApplyPoolerSafety(cfg.ConnConfig)
+		applyPoolSafety(cfg)
 	}
-	nameConnection(cfg.ConnConfig, ApplicationName)
+	nameWireConnection(cfg.ConnConfig, ApplicationName)
 
 	// Raise the pool size, but only when nobody asked for a particular one.
 	//
 	// This used to be `if cfg.MaxConns <= 10 { cfg.MaxConns = 50 }`, which
-	// cannot tell a small pgx default from a deliberate cap: an operator who
+	// cannot tell a small default from a deliberate cap: an operator who
 	// set pool_max_conns=5 got 50 instead, per DSN. Managed Postgres sells
 	// connection limits, PgBouncer pools are sized on purpose, and the stock
 	// max_connections is 100 — three DSNs at the inflated size exhaust it, and
@@ -136,6 +143,32 @@ func ParsePoolConfig(connString string) (*pgxpool.Config, bool, error) {
 	}
 	cfg.HealthCheckPeriod = 1 * time.Minute
 
+	return cfg, pooled, nil
+}
+
+// applyPoolSafety is ApplyPoolerSafety for a caduceus pool: with the
+// statement cache off, a statement is parsed into the unnamed statement in the
+// same Sync as its Bind, so no server-side statement outlives the Sync.
+func applyPoolSafety(cfg *caduceus.PoolConfig) {
+	cfg.Options.StatementCacheCapacity = -1
+}
+
+// ParsePgxPoolConfig is ParsePoolConfig for the pgxpool that the pgvector
+// sink and retriever still open.
+func ParsePgxPoolConfig(connString string) (*pgxpool.Config, bool, error) {
+	cleaned, pooled := stripPoolerParams(connString)
+	cfg, err := pgxpool.ParseConfig(cleaned)
+	if err != nil {
+		return nil, pooled, err
+	}
+	if pooled {
+		ApplyPoolerSafety(cfg.ConnConfig)
+	}
+	nameConnection(cfg.ConnConfig, ApplicationName)
+	if !hasExplicitPoolSize(cleaned) {
+		cfg.MaxConns = defaultMaxConns
+	}
+	cfg.HealthCheckPeriod = 1 * time.Minute
 	return cfg, pooled, nil
 }
 
@@ -238,11 +271,11 @@ func poolingMode(v string) bool {
 // share backend connections.
 var DefaultPooler = NewPooler()
 
-// Pooler caches and reuses pgxpool.Pool instances based on connection strings.
+// Pooler caches and reuses caduceus.Pool instances based on connection strings.
 // It ensures that multiple workflow nodes targeting the same database share the
 // same underlying connection pool, reducing the load on the database or proxy.
 type Pooler struct {
-	pools sync.Map // map[string]*pgxpool.Pool
+	pools sync.Map // map[string]*caduceus.Pool
 	// pooled records, per cache key, whether the pool goes through a
 	// transaction/statement pooler, declared or detected.
 	pooled sync.Map // map[string]bool
@@ -256,7 +289,7 @@ func NewPooler() *Pooler {
 
 // Get returns a shared pool for the given connection string. If no pool exists
 // for the string, a new one is created and cached.
-func (p *Pooler) Get(ctx context.Context, connString string) (*pgxpool.Pool, error) {
+func (p *Pooler) Get(ctx context.Context, connString string) (*caduceus.Pool, error) {
 	cleaned, declaredPooled, err := ParsePoolConfig(connString)
 	if err != nil {
 		return nil, err
@@ -266,7 +299,7 @@ func (p *Pooler) Get(ctx context.Context, connString string) (*pgxpool.Pool, err
 	key, _ := stripPoolerParams(connString)
 
 	if val, ok := p.pools.Load(key); ok {
-		pool := val.(*pgxpool.Pool)
+		pool, _ := val.(*caduceus.Pool)
 		return pool, nil
 	}
 
@@ -282,7 +315,7 @@ func (p *Pooler) Get(ctx context.Context, connString string) (*pgxpool.Pool, err
 		}
 
 		// Create a new pool.
-		pool, err := pgxpool.NewWithConfig(ctx, cleaned)
+		pool, err := caduceus.NewPoolConfig(ctx, cleaned)
 		if err != nil {
 			return nil, err
 		}
@@ -309,21 +342,22 @@ func (p *Pooler) Get(ctx context.Context, connString string) (*pgxpool.Pool, err
 	if err != nil {
 		return nil, err
 	}
-	return val.(*pgxpool.Pool), nil
+	pool, _ := val.(*caduceus.Pool)
+	return pool, nil
 }
 
 // detectProxy finds a pooler the connection string did not declare, and if
 // there is one, replaces pool with one in the pooler-safe query mode. A probe
 // that fails leaves the pool as it is: it is the pool that worked.
-func (p *Pooler) detectProxy(ctx context.Context, pool *pgxpool.Pool, cfg *pgxpool.Config) (*pgxpool.Pool, bool, error) {
+func (p *Pooler) detectProxy(ctx context.Context, pool *caduceus.Pool, cfg *caduceus.PoolConfig) (*caduceus.Pool, bool, error) {
 	proxied, err := probeProxy(ctx, pool)
 	if err != nil || !proxied {
 		return pool, false, nil //nolint:nilerr // a probe that fails keeps the pool that worked
 	}
 	pool.Close()
 	safe := cfg.Copy()
-	ApplyPoolerSafety(safe.ConnConfig)
-	pool, err = pgxpool.NewWithConfig(ctx, safe)
+	applyPoolSafety(safe)
+	pool, err = caduceus.NewPoolConfig(ctx, safe)
 	if err != nil {
 		return nil, true, err
 	}
@@ -350,7 +384,7 @@ func (p *Pooler) Pooled(connString string) bool {
 // Close closes all cached pools and clears the cache.
 func (p *Pooler) Close() {
 	p.pools.Range(func(key, value any) bool {
-		if pool, ok := value.(*pgxpool.Pool); ok {
+		if pool, ok := value.(*caduceus.Pool); ok {
 			pool.Close()
 		}
 		p.pools.Delete(key)

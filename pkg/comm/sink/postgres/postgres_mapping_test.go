@@ -15,10 +15,10 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestPostgresSink_ColumnMapping(t *testing.T) {
@@ -28,9 +28,9 @@ func TestPostgresSink_ColumnMapping(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := caduceus.NewPool(ctx, dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	defer pool.Close()
 

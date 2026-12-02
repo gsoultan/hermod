@@ -18,10 +18,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // A table the sink creates inside a transaction disappears when that
@@ -43,12 +43,12 @@ import (
 //	POSTGRES_DSN='postgres://postgres:postgres@127.0.0.1:5432/hermod_it?sslmode=disable' \
 //	go test -tags=integration -run RolledBack ./pkg/comm/sink/postgres/
 
-func rolledBackDDLFixture(t *testing.T) (*pgxpool.Pool, string, *PostgresSink) {
+func rolledBackDDLFixture(t *testing.T) (*caduceus.Pool, string, *PostgresSink) {
 	t.Helper()
 	dsn := preparedDSN(t)
-	pool, err := pgxpool.New(t.Context(), dsn)
+	pool, err := caduceus.NewPool(t.Context(), dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 
@@ -79,7 +79,7 @@ func rolledBackDDLMessage(t *testing.T, id string) hermod.Message {
 	return m
 }
 
-func rolledBackDDLRows(t *testing.T, pool *pgxpool.Pool, table string) int {
+func rolledBackDDLRows(t *testing.T, pool *caduceus.Pool, table string) int {
 	t.Helper()
 	var n int
 	if err := pool.QueryRow(t.Context(), fmt.Sprintf("SELECT count(*) FROM %s", table)).Scan(&n); err != nil {

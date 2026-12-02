@@ -17,10 +17,10 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // These benchmarks establish the SQL-sink rows/s baseline referenced in
@@ -81,9 +81,9 @@ func buildBatch(n int, idPrefix string) []hermod.Message {
 func resetBenchTable(b *testing.B, dsn, table string) {
 	b.Helper()
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := caduceus.NewPool(ctx, dsn)
 	if err != nil {
-		b.Fatalf("pgxpool: %v", err)
+		b.Fatalf("caduceus pool: %v", err)
 	}
 	defer pool.Close()
 	if _, err := pool.Exec(ctx, "DROP TABLE IF EXISTS "+table); err != nil {

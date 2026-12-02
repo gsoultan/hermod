@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // A server out of connection slots is up and has no room: the engine waits
@@ -34,11 +34,11 @@ func TestServerWithNoRoomIsReportedAsBusy(t *testing.T) {
 		{"42P01", false}, // undefined_table
 	}
 	for _, tc := range cases {
-		err := markBusy(fmt.Errorf("write: %w", &pgconn.PgError{Code: tc.code, Message: "translated text"}))
+		err := markBusy(fmt.Errorf("write: %w", &wire.Error{Code: tc.code, Message: "translated text"}))
 		if got := errors.Is(err, hermod.ErrBusy); got != tc.busy {
 			t.Errorf("SQLSTATE %s: busy = %v, want %v", tc.code, got, tc.busy)
 		}
-		var pgErr *pgconn.PgError
+		var pgErr *wire.Error
 		if !errors.As(err, &pgErr) || pgErr.Code != tc.code {
 			t.Errorf("SQLSTATE %s: the server's error is no longer reachable from %v", tc.code, err)
 		}

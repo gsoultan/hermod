@@ -17,10 +17,10 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func bulkITDSN(t *testing.T) string {
@@ -58,9 +58,9 @@ type bulkRow struct {
 func dumpTable(t *testing.T, dsn, table string) []bulkRow {
 	t.Helper()
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := caduceus.NewPool(ctx, dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	defer pool.Close()
 
@@ -84,9 +84,9 @@ func dumpTable(t *testing.T, dsn, table string) []bulkRow {
 func dropTable(t *testing.T, dsn, table string) {
 	t.Helper()
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := caduceus.NewPool(ctx, dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	defer pool.Close()
 	if _, err := pool.Exec(ctx, "DROP TABLE IF EXISTS "+table); err != nil {

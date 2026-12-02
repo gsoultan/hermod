@@ -106,7 +106,7 @@ func newPgvector(conn string, t pgvectorTarget) (*pgvector, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := pgxutil.ParsePoolConfig(conn); err != nil {
+	if _, _, err := pgxutil.ParsePgxPoolConfig(conn); err != nil {
 		return nil, errors.New("pgvector connection string cannot be parsed")
 	}
 	return &pgvector{conn: conn, stmt: q}, nil
@@ -157,7 +157,7 @@ func (c *poolCache) get(ctx context.Context, conn string) (*pgxpool.Pool, func()
 	if p, ok := c.pools[key]; ok {
 		return p, func() {}, nil
 	}
-	cfg, _, err := pgxutil.ParsePoolConfig(conn)
+	cfg, _, err := pgxutil.ParsePgxPoolConfig(conn)
 	if err != nil {
 		return nil, nil, errors.New("pgvector connection string cannot be parsed")
 	}

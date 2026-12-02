@@ -82,9 +82,15 @@ func formatPGTime(t pgtype.Time) string {
 // clock part carry their signs independently -- a day minus two hours is
 // "1 day -02:00:00".
 func formatPGInterval(iv pgtype.Interval) string {
+	return formatIntervalParts(iv.Months, iv.Days, iv.Microseconds)
+}
+
+// formatIntervalParts is formatPGInterval over an interval's three fields, as
+// both pgx and the binary wire format carry them.
+func formatIntervalParts(totalMonths, days int32, micros int64) string {
 	// Go truncates integer division toward zero, which is what PostgreSQL does
 	// here too: -14 months is -1 years and -2 mons, not -2 and +10.
-	years, months := iv.Months/12, iv.Months%12
+	years, months := totalMonths/12, totalMonths%12
 
 	var parts []string
 	if years != 0 {
@@ -93,13 +99,13 @@ func formatPGInterval(iv pgtype.Interval) string {
 	if months != 0 {
 		parts = append(parts, fmt.Sprintf("%d mon%s", months, pgPlural(months)))
 	}
-	if iv.Days != 0 {
-		parts = append(parts, fmt.Sprintf("%d day%s", iv.Days, pgPlural(iv.Days)))
+	if days != 0 {
+		parts = append(parts, fmt.Sprintf("%d day%s", days, pgPlural(days)))
 	}
 	// A zero clock part is omitted when anything else is present, and is the
 	// whole rendering when nothing is -- a zero interval is "00:00:00".
-	if iv.Microseconds != 0 || len(parts) == 0 {
-		parts = append(parts, formatMicrosAsClock(iv.Microseconds))
+	if micros != 0 || len(parts) == 0 {
+		parts = append(parts, formatMicrosAsClock(micros))
 	}
 	return strings.Join(parts, " ")
 }

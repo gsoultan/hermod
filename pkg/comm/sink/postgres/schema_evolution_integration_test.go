@@ -18,10 +18,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // What happens when a source grows a column.
@@ -42,7 +42,7 @@ import (
 // page-worthy elsewhere. These tests fix both behaviours in place so neither
 // changes by accident, and so the lossy one is visible.
 
-func evolutionPool(t *testing.T) (*pgxpool.Pool, string) {
+func evolutionPool(t *testing.T) (*caduceus.Pool, string) {
 	t.Helper()
 	dsn := os.Getenv("POSTGRES_DSN")
 	if os.Getenv("HERMOD_INTEGRATION") != "1" || dsn == "" {
@@ -54,9 +54,9 @@ func evolutionPool(t *testing.T) (*pgxpool.Pool, string) {
 	}
 
 	ctx := t.Context()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := caduceus.NewPool(ctx, dsn)
 	if err != nil {
-		t.Fatalf("pgxpool: %v", err)
+		t.Fatalf("caduceus pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool, dsn

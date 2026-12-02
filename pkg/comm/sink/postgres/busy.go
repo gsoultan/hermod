@@ -11,10 +11,8 @@
 package postgres
 
 import (
-	"errors"
-
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 )
 
 // busyStates are the SQLSTATEs that mean the server is up and has no room for
@@ -28,8 +26,7 @@ var busyStates = map[string]bool{
 // room, so the engine waits instead of spending retries. Other errors, and
 // nil, are returned as they are.
 func markBusy(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && busyStates[pgErr.Code] {
+	if busyStates[pgxutil.SQLState(err)] {
 		return &hermod.Busy{Err: err}
 	}
 	return err

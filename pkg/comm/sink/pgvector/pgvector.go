@@ -217,7 +217,7 @@ func (s *Sink) init(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	poolCfg, _, err := pgxutil.ParsePoolConfig(s.connString)
+	poolCfg, _, err := pgxutil.ParsePgxPoolConfig(s.connString)
 	if err != nil {
 		return fmt.Errorf("failed to parse pgvector connection string: %w", err)
 	}

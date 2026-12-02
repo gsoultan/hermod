@@ -15,10 +15,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gsoultan/caduceus"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	"github.com/jackc/pgx/v5"
 )
 
 // bulkMode selects how WriteBatch applies a batch.
@@ -143,7 +143,7 @@ func primaryKeyIndexes(mappings []sqlutil.ColumnMapping) []int {
 //
 // The staging table is TEMP and ON COMMIT DROP, so it lives and dies with the
 // transaction and cannot leak if the merge fails partway.
-func (s *PostgresSink) writeBatchCopy(ctx context.Context, tx pgx.Tx, table string, msgs []hermod.Message) error {
+func (s *PostgresSink) writeBatchCopy(ctx context.Context, tx *caduceus.Tx, table string, msgs []hermod.Message) error {
 	// Mirror the ordered path: mappings with no source field are skipped there
 	// (see buildUpsertArgs), so they must be skipped here too or the tuple shape
 	// would not match the column list.
@@ -163,6 +163,69 @@ func (s *PostgresSink) writeBatchCopy(ctx context.Context, tx pgx.Tx, table stri
 		cols = append(cols, m.TargetColumn)
 	}
 
+	pkIdx := primaryKeyIndexes(active)
+	rows := dedupeByKeyLastWins(s.bulkRows(msgs, active), pkIdx)
+
+	staging := "hermod_bulk_stage"
+	quotedCols := make([]string, 0, len(cols))
+	for _, c := range cols {
+		quotedCols = append(quotedCols, caduceus.Identifier{c}.Sanitize())
+	}
+
+	// LIKE ... copies column types but no constraints, so COPY cannot fail on a
+	// conflict that the merge is about to resolve.
+	createStaging := fmt.Sprintf(
+		"CREATE TEMP TABLE %s (LIKE %s INCLUDING DEFAULTS) ON COMMIT DROP",
+		caduceus.Identifier{staging}.Sanitize(), table)
+	if _, err := tx.Exec(ctx, createStaging); err != nil {
+		return fmt.Errorf("create staging table: %w", err)
+	}
+
+	copied, err := tx.CopyFrom(ctx, []string{staging}, cols, caduceus.CopyFromRows(rows))
+	if err != nil {
+		return fmt.Errorf("copy into staging: %w", err)
+	}
+	if int(copied) != len(rows) {
+		return fmt.Errorf("copy wrote %d of %d rows", copied, len(rows))
+	}
+
+	merge := bulkMergeSQL(table, caduceus.Identifier{staging}.Sanitize(), quotedCols, active, pkIdx)
+
+	if _, err := tx.Exec(ctx, merge); err != nil {
+		return fmt.Errorf("merge staging into %s: %w", table, err)
+	}
+	return nil
+}
+
+// bulkMergeSQL is the statement that moves the staged rows into table: an
+// upsert on the primary key when the mappings name one, a plain insert when
+// they do not.
+func bulkMergeSQL(table, staging string, quotedCols []string, active []sqlutil.ColumnMapping, pkIdx []int) string {
+	colList := strings.Join(quotedCols, ", ")
+	merge := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s", table, colList, colList, staging)
+	if len(pkIdx) == 0 {
+		return merge
+	}
+	pkCols := make([]string, 0, len(pkIdx))
+	for _, i := range pkIdx {
+		pkCols = append(pkCols, caduceus.Identifier{active[i].TargetColumn}.Sanitize())
+	}
+	updates := make([]string, 0, len(quotedCols))
+	for i, qc := range quotedCols {
+		if active[i].IsPrimaryKey {
+			continue
+		}
+		updates = append(updates, fmt.Sprintf("%s = EXCLUDED.%s", qc, qc))
+	}
+	if len(updates) > 0 {
+		return merge + fmt.Sprintf(" ON CONFLICT (%s) DO UPDATE SET %s",
+			strings.Join(pkCols, ", "), strings.Join(updates, ", "))
+	}
+	return merge + fmt.Sprintf(" ON CONFLICT (%s) DO NOTHING", strings.Join(pkCols, ", "))
+}
+
+// bulkRows is each message's values for the active mappings, in their order.
+func (s *PostgresSink) bulkRows(msgs []hermod.Message, active []sqlutil.ColumnMapping) [][]any {
 	rows := make([][]any, 0, len(msgs))
 	for _, msg := range msgs {
 		vals := make([]any, 0, len(active))
@@ -171,59 +234,5 @@ func (s *PostgresSink) writeBatchCopy(ctx context.Context, tx pgx.Tx, table stri
 		}
 		rows = append(rows, vals)
 	}
-
-	pkIdx := primaryKeyIndexes(active)
-	rows = dedupeByKeyLastWins(rows, pkIdx)
-
-	staging := "hermod_bulk_stage"
-	quotedCols := make([]string, 0, len(cols))
-	for _, c := range cols {
-		quotedCols = append(quotedCols, pgx.Identifier{c}.Sanitize())
-	}
-
-	// LIKE ... copies column types but no constraints, so COPY cannot fail on a
-	// conflict that the merge is about to resolve.
-	createStaging := fmt.Sprintf(
-		"CREATE TEMP TABLE %s (LIKE %s INCLUDING DEFAULTS) ON COMMIT DROP",
-		pgx.Identifier{staging}.Sanitize(), table)
-	if _, err := tx.Exec(ctx, createStaging); err != nil {
-		return fmt.Errorf("create staging table: %w", err)
-	}
-
-	copied, err := tx.CopyFrom(ctx, pgx.Identifier{staging}, cols, pgx.CopyFromRows(rows))
-	if err != nil {
-		return fmt.Errorf("copy into staging: %w", err)
-	}
-	if int(copied) != len(rows) {
-		return fmt.Errorf("copy wrote %d of %d rows", copied, len(rows))
-	}
-
-	colList := strings.Join(quotedCols, ", ")
-	merge := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s",
-		table, colList, colList, pgx.Identifier{staging}.Sanitize())
-
-	if len(pkIdx) > 0 {
-		pkCols := make([]string, 0, len(pkIdx))
-		for _, i := range pkIdx {
-			pkCols = append(pkCols, pgx.Identifier{active[i].TargetColumn}.Sanitize())
-		}
-		updates := make([]string, 0, len(quotedCols))
-		for i, qc := range quotedCols {
-			if active[i].IsPrimaryKey {
-				continue
-			}
-			updates = append(updates, fmt.Sprintf("%s = EXCLUDED.%s", qc, qc))
-		}
-		if len(updates) > 0 {
-			merge += fmt.Sprintf(" ON CONFLICT (%s) DO UPDATE SET %s",
-				strings.Join(pkCols, ", "), strings.Join(updates, ", "))
-		} else {
-			merge += fmt.Sprintf(" ON CONFLICT (%s) DO NOTHING", strings.Join(pkCols, ", "))
-		}
-	}
-
-	if _, err := tx.Exec(ctx, merge); err != nil {
-		return fmt.Errorf("merge staging into %s: %w", table, err)
-	}
-	return nil
+	return rows
 }
