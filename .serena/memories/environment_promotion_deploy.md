@@ -154,3 +154,10 @@ plain keys) or PlainKeys (connectionConfig + plainKeys); ConnectionMatching
 counts travels as ready. ReleaseDialog: SingleSummary one-line "Ready. ...",
 checks only when not passing, ReleaseConnections folds non-blocked rows under
 "Change settings for X" (each row has data-connection=name for the e2e).
+
+**Vhost renames travel (rename.go).** Renaming a vhost marks each link whose
+`TargetVHost` matches with `Link.Rename`; `Watch` sends it at once (kicked via
+`renameKick`) and retries every tick. The peer side follows its vhost's approval
+rule; a waiting rename is decided under `/api/environments/renames`, or from the
+sender with `POST /links/{id}/rename` when `Peer.Decide`. 404/405 from an older
+receiver keeps it pending. See `vhost_rename.md`.

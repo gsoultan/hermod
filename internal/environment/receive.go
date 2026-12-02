@@ -824,10 +824,13 @@ func (s *Service) Watch(ctx context.Context, interval time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.renameKick:
+			s.SyncRenames(ctx)
 		case <-t.C:
 			if _, err := s.CheckDeploys(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("environment: checking recent deploys failed", "error", err)
 			}
+			s.SyncRenames(ctx)
 		}
 	}
 }

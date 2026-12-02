@@ -222,3 +222,27 @@ func TestAVersionKeepsNoRunStateAndARollbackKeepsTodays(t *testing.T) {
 		t.Fatalf("after rollback: retries %d status %q owner %q processed %d", got.MaxRetries, got.Status, got.OwnerID, got.TotalProcessed)
 	}
 }
+
+// A version keeps the vhost the workflow was in when it was saved. After the
+// vhost was renamed, rolling back -- by hand, or on its own after a promoted
+// version failed -- moved the workflow back under the old name, which no
+// vhost had any more, so it lost its secrets and dropped out of every list.
+func TestARollbackKeepsTheVHostTheWorkflowIsInNow(t *testing.T) {
+	st, h, _ := newApplyFixture(t)
+	before := retried(validWorkflow("wf", "orders", ""), 2)
+	before.VHost = "sales"
+	st.workflows["wf"] = before
+	if _, _, err := h.ApplyWorkflowChange(t.Context(), before, retried(before, 7), "ada", "m"); err != nil {
+		t.Fatal(err)
+	}
+	renamed := st.workflows["wf"]
+	renamed.VHost = "orders"
+	st.workflows["wf"] = renamed
+
+	if _, err := h.RollbackWorkflowTo(t.Context(), "wf", 1, "rina"); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.workflows["wf"]; got.MaxRetries != 2 || got.VHost != "orders" {
+		t.Fatalf("after rollback: retries %d vhost %q, want 2 in orders", got.MaxRetries, got.VHost)
+	}
+}

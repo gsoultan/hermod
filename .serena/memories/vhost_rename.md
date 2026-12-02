@@ -49,10 +49,32 @@ the name) in the SQL store and the matching list in the Mongo store, and to
 `seedVHostContents` / `countVHostContents` in `vhost_rename_test.go`. Also add it
 to `DeleteVHost` if it should go with the vhost.
 
+## Environments follow a rename (2026-12)
+
+After the store rename commits, `auth` `UpdateVHost` calls the
+`Handler.VHostRenamed` hook (`environment.Service.VHostRenamed`), which rewrites
+the settings JSON outside the storage transaction: links, peers, `Rules.ByVHost`,
+pairing codes, vhost requests, promotions and sent records (plus the carried
+workflow body of pending promotions). A hook failure is logged and audited; the
+rename itself still answers 200 and the hook is idempotent.
+
+Links whose `TargetVHost` equals the old name get `Link.Rename` (pending) and
+`Watch` is kicked to send it at once (`/api/environments/peer/vhost-rename`).
+The receiver renames only its own peer's vhost, via `applyRename` →
+`store.UpdateVHost` → its own `VHostRenamed` (so chains cascade), immediately when
+the vhost's rule is ApproveNone, else as a waiting `VHostRename` card. All logic
+and the full state list are in `internal/environment/rename.go`; tests in
+`rename_test.go` and the transport-level SQL test in
+`transport/http/rename_test.go`.
+
+Related fix: a workflow version's Config JSON holds the vhost it was saved in.
+`workflowAt` (promote) and `RollbackWorkflowTo` both keep the workflow's current
+vhost instead, or a promote/rollback after a rename moved it back.
+
 ## Not carried over
 
-- Environment promotion: rules keyed by vhost name (`environment.Rules.ByVHost`)
-  and peers that promote into a vhost by name on another instance.
+- A release does not carry a rename. While a rename is pending, releases still
+  land under the old name on the receiver, which is correct.
 - Data orphaned by a rename made before the fix. To recover it, rename the vhost
   back to its old name (everything now under the new name joins the orphans),
   then rename it again: both moves now carry everything.

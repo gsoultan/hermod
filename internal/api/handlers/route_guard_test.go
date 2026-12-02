@@ -76,12 +76,13 @@ var unguardedMutatingRoutes = map[string]string{
 	"POST /api/environments/pair":                 "pre-auth: redeems a one-time pairing code an admin issued; the code is the credential",
 
 	// linked environments: authenticated by the peer token in the handler
-	"POST /api/environments/peer/check":      "a linked environment asks whether a workflow would land; answers a peer token only",
-	"POST /api/environments/peer/promotions": "a linked environment submits a promotion; it waits for an admin's approval here",
-	"POST /api/environments/peer/releases":   "a linked environment submits a release of workflows; it waits for an admin's approval here",
-	"DELETE /api/environments/peer/self":     "a linked environment revokes its own peer token",
-	"POST /api/environments/peer/decisions":  "a linked environment relays an admin's decision on a promotion it sent; refused unless this instance lets that peer decide",
-	"POST /api/environments/peer/vhosts":     "a linked environment adds a vhost to its connection; issued only as its connection allows, or held for an admin here",
+	"POST /api/environments/peer/check":        "a linked environment asks whether a workflow would land; answers a peer token only",
+	"POST /api/environments/peer/promotions":   "a linked environment submits a promotion; it waits for an admin's approval here",
+	"POST /api/environments/peer/releases":     "a linked environment submits a release of workflows; it waits for an admin's approval here",
+	"DELETE /api/environments/peer/self":       "a linked environment revokes its own peer token",
+	"POST /api/environments/peer/decisions":    "a linked environment relays an admin's decision on a promotion it sent; refused unless this instance lets that peer decide",
+	"POST /api/environments/peer/vhosts":       "a linked environment adds a vhost to its connection; issued only as its connection allows, or held for an admin here",
+	"POST /api/environments/peer/vhost-rename": "a linked environment asks to rename the one vhost its token sends into; applied only when that vhost's releases need no approval, otherwise held for an admin here",
 
 	// self-service: the handler checks caller identity, not role
 	"PUT /api/me":                      "a user editing their own profile",

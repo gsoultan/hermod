@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1302,6 +1303,20 @@ func (h *AuthHandler) UpdateVHost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.RecordAuditLog(r, "INFO", "Updated vhost "+vh.Name, "update", vh.ID, "vhost", "", vh)
+
+	// Links, pairings and rules are kept by name in settings, which storage
+	// does not know about. The rename itself is done either way, so a
+	// failure here is reported in the audit log rather than as a failed save.
+	if vh.Name != current.Name && current.Name != "" && h.VHostRenamed != nil {
+		by := "System"
+		if u, ok := r.Context().Value(handlers.UserContextKey).(*storage.User); ok && u != nil {
+			by = u.Username
+		}
+		if err := h.VHostRenamed(r.Context(), current.Name, vh.Name, by); err != nil {
+			slog.Warn("vhost renamed, but its environment links did not follow", "from", current.Name, "to", vh.Name, "error", err)
+			h.RecordAuditLog(r, "WARN", "Renamed vhost "+current.Name+" to "+vh.Name+", but its environment links and rules did not follow: "+err.Error(), "update", vh.ID, "vhost", "", nil)
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(vh)

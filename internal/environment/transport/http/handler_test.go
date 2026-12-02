@@ -54,6 +54,7 @@ var users = map[string]*storage.User{
 type instance struct {
 	st  storage.Storage
 	srv *httptest.Server
+	svc *environment.Service
 }
 
 func newInstance(t *testing.T, name string, role environment.Role) *instance {
@@ -87,7 +88,7 @@ func newInstance(t *testing.T, name string, role environment.Role) *instance {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return &instance{st: st, srv: srv}
+	return &instance{st: st, srv: srv, svc: svc}
 }
 
 func (in *instance) call(t *testing.T, as, method, path string, body any) (int, []byte) {

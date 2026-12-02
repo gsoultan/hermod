@@ -144,9 +144,13 @@ func (h *WorkflowHandler) RollbackWorkflowTo(ctx context.Context, id string, ver
 	wf.ID = id
 	// Run state is today's, not the version's: older versions still carry
 	// theirs, and restoring it set a running workflow's status back in time.
+	// So is the vhost: a version keeps the name it had when it was saved,
+	// and a vhost renamed since would take the workflow back under a name
+	// no vhost has.
 	if current, err := h.Storage.GetWorkflow(ctx, id); err == nil {
 		wf.Status, wf.OwnerID, wf.LeaseUntil = current.Status, current.OwnerID, current.LeaseUntil
 		wf.TotalProcessed, wf.TotalErrors, wf.TotalLag = current.TotalProcessed, current.TotalErrors, current.TotalLag
+		wf.VHost = current.VHost
 	}
 	wf.Nodes = v.Nodes
 	wf.Edges = v.Edges

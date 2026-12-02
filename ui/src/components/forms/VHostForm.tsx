@@ -3,6 +3,7 @@ import { Alert, Button, Group, TextInput, Stack, Textarea } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api';
 import { useNavigate } from '@tanstack/react-router';
+import { followingLinks, useLinks } from '@/lib/environments';
 
 interface VHost {
   id?: string;
@@ -35,6 +36,8 @@ export function VHostForm({ initialData, isEditing = false }: VHostFormProps) {
   }, [initialData]);
 
   const renaming = isEditing && !!initialData && vhost.name.trim() !== initialData.name;
+  const { data: links } = useLinks(isEditing);
+  const following = renaming ? followingLinks(links, initialData?.name ?? '') : [];
 
   const submitMutation = useMutation({
     mutationFn: async (vhostData: VHost) => {
@@ -77,6 +80,14 @@ export function VHostForm({ initialData, isEditing = false }: VHostFormProps) {
           ? `Its workflows, sources, sinks and users, and its secrets and ML data, move from "${initialData?.name}" to the new name. Running workflows restart under it.`
           : undefined}
       />
+      {following.length > 0 && (
+        <Alert color="blue" variant="light" title="Linked instances follow">
+          {following.map((l) => l.name).join(', ')} {following.length === 1 ? 'is' : 'are'} asked to rename{' '}
+          {initialData?.name} too, right away. Each renames it at once or after its administrator approves, depending on
+          its approval rule. If one cannot be reached, Hermod keeps trying; releases sent meanwhile land under the old
+          name there.
+        </Alert>
+      )}
       <Textarea
         label="Description"
         placeholder="What is this virtual host for?"

@@ -221,6 +221,9 @@ type Remote interface {
 	Decide(ctx context.Context, baseURL, token string, d Decision) (Promotion, error)
 	// AddVHost adds a vhost there to the connection token belongs to.
 	AddVHost(ctx context.Context, baseURL, token string, req AddVHostRequest) (AddVHostResult, error)
+	// RenameVHost asks there to rename the vhost the link sends into, or
+	// relays a decision about that rename.
+	RenameVHost(ctx context.Context, baseURL, token string, req RenameRequest) (RenameResult, error)
 }
 
 // ValidateURL checks a linked instance's address and returns it without
@@ -382,6 +385,12 @@ func (c *HTTPRemote) Unpair(ctx context.Context, baseURL, token string) error {
 func (c *HTTPRemote) Decide(ctx context.Context, baseURL, token string, d Decision) (Promotion, error) {
 	var out Promotion
 	err := c.do(ctx, http.MethodPost, baseURL, PathPeerDecide, token, d, &out)
+	return out, err
+}
+
+func (c *HTTPRemote) RenameVHost(ctx context.Context, baseURL, token string, req RenameRequest) (RenameResult, error) {
+	var out RenameResult
+	err := c.do(ctx, http.MethodPost, baseURL, "/api/environments/peer/vhost-rename", token, req, &out)
 	return out, err
 }
 

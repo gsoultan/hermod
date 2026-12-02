@@ -167,6 +167,7 @@ func NewServer(registry *registry.Registry, store storage.Storage, cfg *config.C
 	// Watch promotions deployed here, and roll back the ones that fail
 	// within their window when the rules ask for it.
 	s.environments = envhttp.NewService(s.Handler, environment.NewHTTPRemote())
+	s.Handler.VHostRenamed = s.environments.VHostRenamed
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	s.stopEnvironments = stopWatch
 	go s.environments.Watch(watchCtx, environmentWatchInterval)
@@ -257,6 +258,7 @@ func (s *Server) Routes() http.Handler {
 	lineageH := lineagehttp.NewHandler(s.Handler)
 	if s.environments == nil {
 		s.environments = envhttp.NewService(s.Handler, environment.NewHTTPRemote())
+		s.Handler.VHostRenamed = s.environments.VHostRenamed
 	}
 	environmentH := envhttp.NewHandler(s.Handler, s.environments)
 	updatesH := updateshttp.NewHandler(s.Handler, s.updater)

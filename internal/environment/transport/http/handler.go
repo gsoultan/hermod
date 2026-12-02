@@ -74,6 +74,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/environments/promotions/{id}/approve", h.AdminOnly(h.Approve))
 	mux.Handle("POST /api/environments/promotions/{id}/reject", h.AdminOnly(h.Reject))
 	mux.Handle("POST /api/environments/promotions/{id}/rollback", h.AdminOnly(h.Rollback))
+	mux.Handle("GET /api/environments/renames", h.EditorOnly(h.Renames))
+	mux.Handle("POST /api/environments/renames/{id}/approve", h.AdminOnly(h.ApproveRename))
+	mux.Handle("POST /api/environments/renames/{id}/decline", h.AdminOnly(h.DeclineRename))
 
 	// Sending side: where this instance promotes to.
 	mux.Handle("GET /api/environments/links", h.EditorOnly(h.ListLinks))
@@ -81,6 +84,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/environments/links/{id}", h.AdminOnly(h.DeleteLink))
 	mux.Handle("POST /api/environments/links/{id}/vhosts", h.AdminOnly(h.AddVHosts))
 	mux.Handle("POST /api/environments/links/{id}/test", h.EditorOnly(h.TestLink))
+	mux.Handle("POST /api/environments/links/{id}/rename", h.AdminOnly(h.LinkRename))
 	mux.Handle("GET /api/environments/links/{id}/matching", h.AdminOnly(h.Matching))
 	mux.Handle("PUT /api/environments/links/{id}/mapping", h.AdminOnly(h.PutMapping))
 	mux.Handle("POST /api/environments/links/{id}/preview", h.EditorOnly(h.Preview))
