@@ -3,7 +3,7 @@ import {
   ActionIcon, Alert, Badge, Box, Button, Code, CopyButton, Group, Loader, Paper, Select, Stack, Table, Text,
   Tooltip,
 } from '@mantine/core'
-import { IconAlertCircle, IconCheck, IconCopy, IconKey, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react'
+import { IconAlertCircle, IconCheck, IconCopy, IconKey, IconPlus, IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useVHost } from '@/context/VHostContext'
 import { useConfirm } from '@/components/common/ConfirmProvider'
@@ -12,7 +12,7 @@ import {
   deleteVHostSecret, isSecretVHost, listVHostSecrets, vhostSecretsKey, type VHostSecretEntry,
 } from '@/lib/vhostSecrets'
 import { SecretFormModal } from './SecretFormModal'
-import { SectionHeader } from '@/components/rows';
+import { FilterBar, SectionHeader } from '@/components/rows';
 
 /** A timestamp as the table shows it; storage's zero time means "not recorded". */
 function when(iso: string | undefined): string {
@@ -67,7 +67,12 @@ export function SecretsPage() {
     if (ok) deleteMutation.mutate(name)
   }
 
-  const rows = (secrets ?? []).map((s: VHostSecretEntry) => {
+  // Every secret of a vhost comes back in one response, so the search runs here.
+  const [search, setSearch] = useState('')
+  const q = search.trim().toLowerCase()
+  const shown = (secrets ?? []).filter((s) => !q || s.name.toLowerCase().includes(q))
+
+  const rows = shown.map((s: VHostSecretEntry) => {
     const usage = `{{secret.${s.name}}}`
     return (
       <Table.Tr key={s.name}>
@@ -140,37 +145,46 @@ export function SecretsPage() {
           </Alert>
         )}
 
-        <Paper radius="md" withBorder style={{ overflow: 'hidden' }}>
-          {!vhost ? (
-            <EmptyState compact icon={<IconKey size="1.3rem" />} title="Choose a virtual host"
-              description="Secrets are kept per virtual host. Pick one above to see and manage its secrets." />
-          ) : isLoading ? (
-            <Group justify="center" p="xl"><Loader size="sm" /><Text size="sm" c="dimmed">Loading secrets…</Text></Group>
-          ) : error ? (
-            <Alert m="md" color="red" icon={<IconAlertCircle size="1rem" />} title={`The secrets of ${vhost} could not be loaded`}>
-              {(error as Error).message}
-            </Alert>
-          ) : rows.length === 0 ? (
-            <EmptyState compact icon={<IconKey size="1.3rem" />} title={`No secrets in ${vhost} yet`}
-              description={<>Add one, then read it in a flow of this virtual host with <Code>{'{{secret.NAME}}'}</Code>. A name this virtual host does not hold is read from the global secret manager.</>}
-              action={{ label: 'Add secret', onClick: () => setEditing({}) }} />
-          ) : (
-            <Table.ScrollContainer minWidth={700}>
-              <Table verticalSpacing="sm" horizontalSpacing="lg">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Name</Table.Th>
-                    <Table.Th>Use in a workflow</Table.Th>
-                    <Table.Th>Last updated</Table.Th>
-                    <Table.Th>By</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>Actions</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>{rows}</Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
+        <Box>
+          {vhost && (secrets?.length ?? 0) > 0 && (
+            <FilterBar search={{ value: search, onChange: setSearch, placeholder: 'Search secrets' }} />
           )}
-        </Paper>
+          <Paper radius="md" withBorder style={{ overflow: 'hidden' }}>
+            {!vhost ? (
+              <EmptyState compact icon={<IconKey size="1.3rem" />} title="Choose a virtual host"
+                description="Secrets are kept per virtual host. Pick one above to see and manage its secrets." />
+            ) : isLoading ? (
+              <Group justify="center" p="xl"><Loader size="sm" /><Text size="sm" c="dimmed">Loading secrets…</Text></Group>
+            ) : error ? (
+              <Alert m="md" color="red" icon={<IconAlertCircle size="1rem" />} title={`The secrets of ${vhost} could not be loaded`}>
+                {(error as Error).message}
+              </Alert>
+            ) : rows.length === 0 && q ? (
+              <EmptyState compact icon={<IconSearch size="1.3rem" />} title={`No secrets match "${search.trim()}"`}
+                description="Try another part of the name."
+                action={{ label: 'Clear search', onClick: () => setSearch('') }} />
+            ) : rows.length === 0 ? (
+              <EmptyState compact icon={<IconKey size="1.3rem" />} title={`No secrets in ${vhost} yet`}
+                description={<>Add one, then read it in a flow of this virtual host with <Code>{'{{secret.NAME}}'}</Code>. A name this virtual host does not hold is read from the global secret manager.</>}
+                action={{ label: 'Add secret', onClick: () => setEditing({}) }} />
+            ) : (
+              <Table.ScrollContainer minWidth={700}>
+                <Table verticalSpacing="sm" horizontalSpacing="lg">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>Name</Table.Th>
+                      <Table.Th>Use in a workflow</Table.Th>
+                      <Table.Th>Last updated</Table.Th>
+                      <Table.Th>By</Table.Th>
+                      <Table.Th style={{ textAlign: 'right' }}>Actions</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>{rows}</Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+            )}
+          </Paper>
+        </Box>
       </Stack>
 
       {vhost && editing && (
