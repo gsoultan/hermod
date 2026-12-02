@@ -42,6 +42,10 @@ type readers struct {
 	resolveHID func(deviceID string) (hid.Device, bool)
 	oversize   *atomic.Uint64
 	changed    func()
+	// write stores records durably, for readers that keep a cursor; and
+	// stateDir is where they keep it. Set before the first apply.
+	write    func(deviceID, port string, raws [][]byte, at time.Time) error
+	stateDir string
 
 	mu      sync.Mutex
 	running map[string]*running
@@ -55,6 +59,7 @@ type running struct {
 	port     atomic.Value // string
 	link     *reader.Link
 	modbus   *reader.ModbusDevice // set for a Modbus device
+	zkteco   atomic.Pointer[pb.ZktecoStatus]
 }
 
 func newReaders(ctx context.Context, log *slog.Logger, emit emitFunc, resolve func(string) (string, bool), oversize *atomic.Uint64, changed func()) *readers {
@@ -156,6 +161,8 @@ func (r *readers) run(ctx context.Context, s *pb.DeviceSettings, cfg reader.Conf
 		reader.Run(ctx, cfg)
 	case s.GetKind() == pb.DeviceKind_DEVICE_KIND_HID:
 		r.runHID(ctx, s, cfg)
+	case s.GetKind() == pb.DeviceKind_DEVICE_KIND_ZKTECO:
+		r.runZKTeco(ctx, s, run)
 	case s.GetKind() == pb.DeviceKind_DEVICE_KIND_UDP:
 		allow, _ := reader.ParseAllowList(s.GetUdp().GetAllowFrom()) // validated
 		var lc net.ListenConfig
@@ -205,7 +212,7 @@ func (r *readers) runHID(ctx context.Context, s *pb.DeviceSettings, cfg reader.C
 }
 
 // networkDevices describes the claimed LAN devices for the device list: TCP,
-// UDP and Modbus TCP. One is present while its reader is reading.
+// UDP, Modbus TCP and ZKTeco clocks. One is present while its reader is reading.
 func (r *readers) networkDevices() []*pb.Device {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -220,16 +227,23 @@ func (r *readers) networkDevices() []*pb.Device {
 			port = s.GetUdp().GetAddress()
 		case s.GetKind() == pb.DeviceKind_DEVICE_KIND_MODBUS && s.GetModbus().GetTransport() == pb.ModbusTransport_MODBUS_TRANSPORT_TCP:
 			port = s.GetModbus().GetAddress()
+		case s.GetKind() == pb.DeviceKind_DEVICE_KIND_ZKTECO:
+			port = reader.ZKTecoAddress(s.GetZkteco().GetAddress())
 		default:
 			continue
 		}
-		out = append(out, &pb.Device{
+		d := &pb.Device{
 			DeviceId: id,
 			Kind:     s.GetKind(),
 			Port:     port,
 			StableId: true,
 			Present:  reader.Status(run.status.Load()) == reader.StatusReading,
-		})
+		}
+		if st := run.zkteco.Load(); st != nil {
+			d.Zkteco = st
+			d.Product, d.SerialNumber = st.GetModel(), st.GetSerialNumber()
+		}
+		out = append(out, d)
 	}
 	return out
 }
@@ -269,6 +283,8 @@ func validate(s *pb.DeviceSettings) error {
 			return errors.New("HID device needs its HID settings")
 		}
 		return nil
+	case pb.DeviceKind_DEVICE_KIND_ZKTECO:
+		return validateZKTeco(s)
 	default:
 		return fmt.Errorf("unknown device kind %v", s.GetKind())
 	}

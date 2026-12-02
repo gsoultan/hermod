@@ -295,8 +295,9 @@ func (c *Client) receive(ctx context.Context) (packet, error) {
 // A wait that ends between packets leaves the connection usable; any other
 // failure marks it broken.
 func (c *Client) recv(ctx context.Context, deadline time.Time) ([]byte, error) {
-	if d, ok := ctx.Deadline(); ok && (deadline.IsZero() || d.Before(deadline)) {
-		deadline = d
+	fromCtx := false
+	if d, ok := ctx.Deadline(); ok && (deadline.IsZero() || !d.After(deadline)) {
+		deadline, fromCtx = d, true
 	}
 	_ = c.w.setDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = c.w.setDeadline(time.Unix(1, 0)) })
@@ -305,8 +306,11 @@ func (c *Client) recv(ctx context.Context, deadline time.Time) ([]byte, error) {
 	switch {
 	case err == nil:
 		return raw, nil
-	case ctx.Err() != nil && errors.Is(err, errTimeout):
+	case errors.Is(err, errTimeout) && ctx.Err() != nil:
 		return nil, ctx.Err()
+	case errors.Is(err, errTimeout) && fromCtx:
+		// The socket deadline can fire a moment before ctx's own timer.
+		return nil, context.DeadlineExceeded
 	case errors.Is(err, errTimeout):
 		return nil, fmt.Errorf("zkteco: the device did not answer within %v", c.opt.timeout())
 	default:

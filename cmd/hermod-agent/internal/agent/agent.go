@@ -68,6 +68,10 @@ type Options struct {
 	// TCP). Off unless the operator names them.
 	ScanSubnets []netip.Prefix
 	ScanPort    uint16
+	// ZKTecoScanPorts are also scanned on ScanSubnets, and each open one is
+	// asked whether it is a ZKTeco clock (default 4370). A clock already
+	// claimed is not asked again.
+	ZKTecoScanPorts []uint16
 	// DiscoverInterval is how often both run; default 5 minutes.
 	DiscoverInterval time.Duration
 
@@ -158,7 +162,10 @@ func newAgent(ctx context.Context, opt Options, sp *spool.Spool) *agent {
 	a.hids = newHIDWatcher(opt.HIDLister, opt.ScanInterval, opt.Log, a.devicesChanged)
 	a.readers = newReaders(ctx, opt.Log, emit, a.watcher.Resolve, &a.oversize, a.devicesChanged)
 	a.readers.resolveHID = a.hids.resolve
+	a.readers.write = spoolWriter(sp)
+	a.readers.stateDir = filepath.Join(opt.DataDir, "zkteco")
 	a.discovery = newDiscovery(opt, a.devicesChanged)
+	a.discovery.claimed = a.readers.claims
 	return a
 }
 
