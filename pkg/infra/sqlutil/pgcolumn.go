@@ -58,6 +58,7 @@ var arrayElements = map[uint32]uint32{
 // every other element is what codec.Natural makes of it, as pgx gave it.
 var elementRules = map[uint32]bool{
 	oidNumeric: true, oidInet: true, codec.Interval: true, codec.Time: true,
+	codec.JSON: true, codec.JSONB: true,
 }
 
 // pgArrayElement is the element type of array type oid, if it is one this file
@@ -92,12 +93,26 @@ func DecodePGColumn(oid uint32, format int16, raw []byte) (any, error) {
 		if format == 0 {
 			return string(raw), nil
 		}
+	case codec.JSON, codec.JSONB:
+		return decodeJSON(oid, format, raw), nil
 	}
 	v, err := codec.Natural(oid, format, raw)
 	if err != nil {
 		return nil, err
 	}
 	return DecodePGXValue(v), nil
+}
+
+// decodeJSON decodes a json or jsonb document as the generic path does
+// (DecodeJSONColumn), numbers as float64. caduceus from v0.2.2 gives them as
+// json.Number; messages have always carried float64, which is what
+// expressions and transformers compare against. Binary jsonb is its text
+// behind a version byte.
+func decodeJSON(oid uint32, format int16, raw []byte) any {
+	if oid == codec.JSONB && format == 1 && len(raw) > 0 && raw[0] == 1 {
+		raw = raw[1:]
+	}
+	return DecodeJSONColumn(raw)
 }
 
 // decodePGArray decodes an array, in either format, into a flat list: a

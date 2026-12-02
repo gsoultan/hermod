@@ -71,7 +71,7 @@ require (
 	github.com/golang/snappy v1.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
-	github.com/gsoultan/caduceus v0.2.1
+	github.com/gsoultan/caduceus v0.2.2
 	github.com/gsoultan/gsmail v0.4.0
 	github.com/gsoultan/metis-sdk v0.3.1
 	github.com/gsoultan/mimir-server v0.3.0

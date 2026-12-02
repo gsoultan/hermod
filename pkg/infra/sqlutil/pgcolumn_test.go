@@ -127,3 +127,39 @@ func TestDecodePGColumnRefusesMalformed(t *testing.T) {
 		t.Error("accepted a truncated interval")
 	}
 }
+
+// caduceus v0.2.2 decodes json and jsonb numbers as json.Number. Messages have
+// always carried them as float64, as pgx gave them and as the generic path
+// (DecodeJSONColumn) still does, and expressions and transformers compare
+// against that. The native path keeps the shape the pipeline was built on, in
+// both formats and inside arrays.
+func TestDecodePGColumnKeepsJSONNumbersAsFloat64(t *testing.T) {
+	want := map[string]any{"n": 1.5, "list": []any{float64(2)}}
+	for _, tc := range []struct {
+		name   string
+		oid    uint32
+		format int16
+		raw    []byte
+	}{
+		{"json text", codec.JSON, 0, []byte(`{"n":1.5,"list":[2]}`)},
+		{"jsonb text", codec.JSONB, 0, []byte(`{"n": 1.5, "list": [2]}`)},
+		{"jsonb binary", codec.JSONB, 1, append([]byte{1}, `{"n": 1.5, "list": [2]}`...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecodePGColumn(tc.oid, tc.format, tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("DecodePGColumn = %#v, want %#v", got, want)
+			}
+		})
+	}
+	got, err := DecodePGColumn(3807, 0, []byte(`{"{\"n\": 1}"}`)) // jsonb[]
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []any{map[string]any{"n": float64(1)}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("jsonb[] = %#v, want %#v", got, want)
+	}
+}
