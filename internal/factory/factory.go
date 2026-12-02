@@ -122,6 +122,7 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/source/webhook"
 	sourcews "github.com/gsoultan/hermod/pkg/comm/source/websocket"
 	"github.com/gsoultan/hermod/pkg/comm/source/yugabyte"
+	zktecosource "github.com/gsoultan/hermod/pkg/comm/source/zkteco"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/infra/compression"
 	srclient "github.com/gsoultan/hermod/pkg/infra/schemaregistry"
@@ -513,6 +514,13 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		src, err = agentsource.New(agenthub.Default, agentsource.Config{
 			AgentID: cfg.Config["agent_id"], Devices: agentsource.ParseDevices(cfg.Config["devices"]),
 			Format: cfg.Config["format"], VHost: cfg.VHost,
+		})
+	case "zkteco_adms":
+		// ZKTeco clocks pushing to the server's /iclock/ endpoint
+		// (pkg/comm/source/zkteco).
+		src, err = zktecosource.NewSource(zktecosource.Default, zktecosource.SourceConfig{
+			Serials: zktecosource.ParseList(cfg.Config["serials"]), TimeZone: cfg.Config["time_zone"],
+			Names: cfg.Config["names"] == "true", AllowFrom: zktecosource.ParseList(cfg.Config["allow_from"]),
 		})
 	case "form":
 		src = sourceform.NewFormSource(cfg.Config["path"], nil) // Storage will be injected by Registry
