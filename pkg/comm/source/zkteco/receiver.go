@@ -238,7 +238,10 @@ func lines(body []byte) int {
 	return n
 }
 
+// text answers a clock in plain text. The only request data that reaches s is
+// the serial number, which ServeHTTP has already matched against validSerial.
 func text(w http.ResponseWriter, s string) {
-	w.Header().Set("Content-Type", "text/plain")
-	_, _ = io.WriteString(w, s)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.WriteString(w, s) //nolint:gosec // G705: plain text with nosniff; the only request data in it is a validSerial-checked serial.
 }
