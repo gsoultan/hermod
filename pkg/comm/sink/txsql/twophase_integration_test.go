@@ -66,13 +66,26 @@ func (m *memStore) List(_ context.Context, prefix string) (map[string][]byte, er
 
 // inDoubt lists what the database holds prepared: PostgreSQL's gids, or
 // MySQL's XA RECOVER rows for Hermod's format id.
+//
+// On PostgreSQL only the transactions holding a lock on this fixture's tables
+// count. Other packages prepare transactions on the same server while this one
+// runs -- txgroup's tests keep two in doubt on purpose -- and counting all of
+// pg_prepared_xacts failed this test with their gids.
 func (f fixture) inDoubt(t *testing.T) []string {
 	t.Helper()
-	q := "SELECT gid FROM pg_prepared_xacts"
+	q := `SELECT p.gid FROM pg_prepared_xacts p
+	       WHERE EXISTS (
+	         SELECT 1 FROM pg_locks l
+	          WHERE l.pid IS NULL AND l.locktype = 'relation'
+	            AND l.relation IN (to_regclass($1)::oid, to_regclass($2)::oid)
+	            AND l.virtualtransaction IN (
+	              SELECT x.virtualtransaction FROM pg_locks x
+	               WHERE x.locktype = 'transactionid' AND x.transactionid = p.transaction))`
+	args := []any{f.orders, f.items}
 	if f.snk.driver == "mysql" {
-		q = "XA RECOVER"
+		q, args = "XA RECOVER", nil
 	}
-	rows, err := f.db.QueryContext(t.Context(), q)
+	rows, err := f.db.QueryContext(t.Context(), q, args...)
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}

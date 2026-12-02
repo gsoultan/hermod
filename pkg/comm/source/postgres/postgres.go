@@ -925,9 +925,9 @@ func (p *PostgresSource) receiveOpenCommit(conn *wire.Conn) {
 		if err != nil {
 			return
 		}
-		switch logicalMsg.(type) {
+		switch lm := logicalMsg.(type) {
 		case *replication.CommitMessage:
-			p.noteReceived(xld.End())
+			p.noteReceived(lm.TransactionEndLSN)
 			p.inTxn = false
 		case *replication.RelationMessage, *replication.TypeMessage, *replication.OriginMessage:
 			// Describes rows; carries none.
@@ -1348,7 +1348,12 @@ func (p *PostgresSource) handleXLogData(ctx context.Context, data []byte) error 
 		return nil
 	}
 
-	currentLSN := xld.End()
+	// A record's start is the one WAL position it carries; a Commit's is the
+	// end of the commit record. Start plus the message's length, which pgx
+	// examples and caduceus's WALRecord.End used, is not a position at all: a
+	// large value moved it past transactions not yet sent, and confirming it
+	// let the server skip them on the next start.
+	currentLSN := xld.Start
 
 	p.noteReceived(currentLSN)
 
