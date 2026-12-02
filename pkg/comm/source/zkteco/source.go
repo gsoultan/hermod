@@ -123,7 +123,11 @@ func (s *Source) Read(ctx context.Context) (hermod.Message, error) {
 	if !ok {
 		return nil, errors.New("zkteco: source closed")
 	}
-	return s.message(v.Interface().(hermod.Message))
+	msg, isMsg := v.Interface().(hermod.Message)
+	if !isMsg {
+		return nil, errors.New("zkteco: the receiver handed over something that is not a message")
+	}
+	return s.message(msg)
 }
 
 // message turns the punch the receiver handed over into attendance JSON in

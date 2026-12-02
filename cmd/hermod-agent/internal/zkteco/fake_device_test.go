@@ -59,7 +59,7 @@ func (d *fakeDevice) seen() []uint16 {
 
 // serveTCP accepts one connection on a loopback port and returns its address.
 func (d *fakeDevice) serveTCP() string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(d.t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func (d *fakeDevice) serveTCP() string {
 
 // serveUDP answers datagrams on a loopback port and returns its address.
 func (d *fakeDevice) serveUDP() string {
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := (&net.ListenConfig{}).ListenPacket(d.t.Context(), "udp", "127.0.0.1:0")
 	if err != nil {
 		d.t.Fatal(err)
 	}

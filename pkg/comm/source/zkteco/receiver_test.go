@@ -31,7 +31,7 @@ type clockClient struct {
 
 func (c clockClient) do(method, target, body string) (int, string) {
 	c.t.Helper()
-	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(c.t.Context(), method, target, strings.NewReader(body))
 	if c.addr != "" {
 		req.RemoteAddr = c.addr
 	}

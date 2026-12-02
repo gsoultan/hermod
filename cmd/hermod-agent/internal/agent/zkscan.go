@@ -74,7 +74,7 @@ func probeZKTeco(ctx context.Context, addr string) (*pb.Device, bool) {
 	if err != nil {
 		return nil, false
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	info, err := c.Info(ctx)
 	if err != nil || info.SerialNumber == "" {
 		return nil, false
