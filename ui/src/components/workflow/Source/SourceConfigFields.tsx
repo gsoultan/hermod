@@ -14,6 +14,7 @@ import { MetisTaskSourceConfig } from './MetisTaskSourceConfig';
 import { ExcelSourceConfig } from './ExcelSourceConfig';
 import { ChatSourceConfig } from './ChatSourceConfig';
 import { AgentSourceConfig } from './AgentSourceConfig';
+import { ZKTecoADMSSourceConfig } from './ZKTecoADMSSourceConfig';
 import type { FC } from 'react';
 import type { Source } from '@/types';
 
@@ -144,6 +145,10 @@ export const SourceConfigFields: FC<SourceConfigFieldsProps> = ({
   // of them.
   if (source.type === 'agent') {
     return <AgentSourceConfig vhost={source.vhost} config={source.config} updateConfig={updateConfig} />;
+  }
+
+  if (source.type === 'zkteco_adms') {
+    return <ZKTecoADMSSourceConfig config={source.config} updateConfig={updateConfig} />;
   }
 
   if (source.type === 'metis') {

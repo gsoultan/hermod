@@ -45,3 +45,27 @@ func TestDeviceSettingsCarryUDPModbusAndHID(t *testing.T) {
 		t.Errorf("ports = %+v", found)
 	}
 }
+
+func TestDeviceSettingsCarryZKTeco(t *testing.T) {
+	list := settingsList([]storage.AgentDevice{{DeviceID: "zkteco:10.0.0.9:4370", Kind: storage.AgentDeviceZKTeco, Enabled: true,
+		ZKTeco: &storage.AgentZKTeco{Address: "10.0.0.9", UDP: true, CommKey: "246810", TimeZone: "Asia/Jakarta",
+			Live: true, CheckIntervalS: 30, ReadUsers: true, FromStart: true, TimeoutMS: 3000}}})
+	d := list.GetDevices()[0]
+	z := d.GetZkteco()
+	if d.GetKind() != pb.DeviceKind_DEVICE_KIND_ZKTECO || z.GetAddress() != "10.0.0.9" || !z.GetUdp() || z.GetCommKey() != 246810 ||
+		!z.GetLive() || z.GetCheckIntervalS() != 30 || !z.GetReadUsers() || !z.GetFromStart() || z.GetTimeoutMs() != 3000 {
+		t.Errorf("zkteco = %v", d)
+	}
+	found := ports([]*pb.Device{{DeviceId: "zkteco:10.0.0.9:4370", Kind: pb.DeviceKind_DEVICE_KIND_ZKTECO, DiscoveredBy: "scan",
+		Product: "K40", SerialNumber: "SN1",
+		Zkteco: &pb.ZktecoStatus{SerialNumber: "SN1", Model: "K40", Firmware: "Ver 6.60", Users: 214, Punches: 12431,
+			PunchCapacity: 100000, Clock: "2026-12-02T08:57:20", ClockReadUnixMs: 1764665840000, LastPunch: "2026-12-02T08:57:13",
+			Error: "x"}}})
+	p := found[0]
+	if p.Kind != storage.AgentDeviceZKTeco || p.ZKTeco == nil || p.ZKTeco.Model != "K40" || p.ZKTeco.Firmware != "Ver 6.60" ||
+		p.ZKTeco.Users != 214 || p.ZKTeco.Punches != 12431 || p.ZKTeco.PunchCapacity != 100000 ||
+		p.ZKTeco.Clock != "2026-12-02T08:57:20" || p.ZKTeco.ClockReadAt.UnixMilli() != 1764665840000 ||
+		p.ZKTeco.LastPunch != "2026-12-02T08:57:13" || p.ZKTeco.Error != "x" {
+		t.Errorf("port = %+v %+v", p, p.ZKTeco)
+	}
+}

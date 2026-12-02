@@ -50,6 +50,9 @@ const (
 	// A USB HID device such as a barcode scanner in keyboard mode, read
 	// directly so its input does not reach the desktop.
 	DeviceKind_DEVICE_KIND_HID DeviceKind = 5
+	// A ZKTeco time attendance clock on the LAN, read over its standalone
+	// protocol (port 4370). Each punch is one record, a JSON object.
+	DeviceKind_DEVICE_KIND_ZKTECO DeviceKind = 6
 )
 
 // Enum value maps for DeviceKind.
@@ -61,6 +64,7 @@ var (
 		3: "DEVICE_KIND_UDP",
 		4: "DEVICE_KIND_MODBUS",
 		5: "DEVICE_KIND_HID",
+		6: "DEVICE_KIND_ZKTECO",
 	}
 	DeviceKind_value = map[string]int32{
 		"DEVICE_KIND_UNSPECIFIED": 0,
@@ -69,6 +73,7 @@ var (
 		"DEVICE_KIND_UDP":         3,
 		"DEVICE_KIND_MODBUS":      4,
 		"DEVICE_KIND_HID":         5,
+		"DEVICE_KIND_ZKTECO":      6,
 	}
 )
 
@@ -1044,7 +1049,9 @@ type Device struct {
 	DiscoveredBy string `protobuf:"bytes,10,opt,name=discovered_by,json=discoveredBy,proto3" json:"discovered_by,omitempty"`
 	// The mDNS service type, for example "_hermod._tcp", when discovered_by is
 	// "mdns".
-	Service       string `protobuf:"bytes,11,opt,name=service,proto3" json:"service,omitempty"`
+	Service string `protobuf:"bytes,11,opt,name=service,proto3" json:"service,omitempty"`
+	// What a ZKTeco clock reported at the agent's last read of it.
+	Zkteco        *ZktecoStatus `protobuf:"bytes,12,opt,name=zkteco,proto3" json:"zkteco,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1156,6 +1163,143 @@ func (x *Device) GetService() string {
 	return ""
 }
 
+func (x *Device) GetZkteco() *ZktecoStatus {
+	if x != nil {
+		return x.Zkteco
+	}
+	return nil
+}
+
+// ZktecoStatus describes a ZKTeco clock as it last answered.
+type ZktecoStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SerialNumber  string                 `protobuf:"bytes,1,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
+	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Firmware      string                 `protobuf:"bytes,3,opt,name=firmware,proto3" json:"firmware,omitempty"`
+	Platform      string                 `protobuf:"bytes,4,opt,name=platform,proto3" json:"platform,omitempty"`
+	Users         uint32                 `protobuf:"varint,5,opt,name=users,proto3" json:"users,omitempty"`
+	Punches       uint32                 `protobuf:"varint,6,opt,name=punches,proto3" json:"punches,omitempty"`
+	PunchCapacity uint32                 `protobuf:"varint,7,opt,name=punch_capacity,json=punchCapacity,proto3" json:"punch_capacity,omitempty"`
+	// The device's wall clock, "2006-01-02T15:04:05" with no zone, and when
+	// the agent read it, so the server can tell how far it is off once it
+	// applies the device's time zone.
+	Clock           string `protobuf:"bytes,8,opt,name=clock,proto3" json:"clock,omitempty"`
+	ClockReadUnixMs int64  `protobuf:"varint,9,opt,name=clock_read_unix_ms,json=clockReadUnixMs,proto3" json:"clock_read_unix_ms,omitempty"`
+	// The last punch the agent read, in the same form as clock.
+	LastPunch string `protobuf:"bytes,10,opt,name=last_punch,json=lastPunch,proto3" json:"last_punch,omitempty"`
+	// Why the agent cannot read the clock now, such as a refused Comm key.
+	Error         string `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ZktecoStatus) Reset() {
+	*x = ZktecoStatus{}
+	mi := &file_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ZktecoStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ZktecoStatus) ProtoMessage() {}
+
+func (x *ZktecoStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ZktecoStatus.ProtoReflect.Descriptor instead.
+func (*ZktecoStatus) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ZktecoStatus) GetSerialNumber() string {
+	if x != nil {
+		return x.SerialNumber
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetFirmware() string {
+	if x != nil {
+		return x.Firmware
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetUsers() uint32 {
+	if x != nil {
+		return x.Users
+	}
+	return 0
+}
+
+func (x *ZktecoStatus) GetPunches() uint32 {
+	if x != nil {
+		return x.Punches
+	}
+	return 0
+}
+
+func (x *ZktecoStatus) GetPunchCapacity() uint32 {
+	if x != nil {
+		return x.PunchCapacity
+	}
+	return 0
+}
+
+func (x *ZktecoStatus) GetClock() string {
+	if x != nil {
+		return x.Clock
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetClockReadUnixMs() int64 {
+	if x != nil {
+		return x.ClockReadUnixMs
+	}
+	return 0
+}
+
+func (x *ZktecoStatus) GetLastPunch() string {
+	if x != nil {
+		return x.LastPunch
+	}
+	return ""
+}
+
+func (x *ZktecoStatus) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // DeviceList is everything the agent can see right now. Each one replaces the
 // last.
 type DeviceList struct {
@@ -1167,7 +1311,7 @@ type DeviceList struct {
 
 func (x *DeviceList) Reset() {
 	*x = DeviceList{}
-	mi := &file_agent_proto_msgTypes[6]
+	mi := &file_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1179,7 +1323,7 @@ func (x *DeviceList) String() string {
 func (*DeviceList) ProtoMessage() {}
 
 func (x *DeviceList) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[6]
+	mi := &file_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1192,7 +1336,7 @@ func (x *DeviceList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceList.ProtoReflect.Descriptor instead.
 func (*DeviceList) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DeviceList) GetDevices() []*Device {
@@ -1219,7 +1363,7 @@ type SerialSettings struct {
 
 func (x *SerialSettings) Reset() {
 	*x = SerialSettings{}
-	mi := &file_agent_proto_msgTypes[7]
+	mi := &file_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +1375,7 @@ func (x *SerialSettings) String() string {
 func (*SerialSettings) ProtoMessage() {}
 
 func (x *SerialSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[7]
+	mi := &file_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1388,7 @@ func (x *SerialSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SerialSettings.ProtoReflect.Descriptor instead.
 func (*SerialSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SerialSettings) GetBaudRate() uint32 {
@@ -1289,7 +1433,7 @@ type UdpSettings struct {
 
 func (x *UdpSettings) Reset() {
 	*x = UdpSettings{}
-	mi := &file_agent_proto_msgTypes[8]
+	mi := &file_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1301,7 +1445,7 @@ func (x *UdpSettings) String() string {
 func (*UdpSettings) ProtoMessage() {}
 
 func (x *UdpSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[8]
+	mi := &file_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1314,7 +1458,7 @@ func (x *UdpSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UdpSettings.ProtoReflect.Descriptor instead.
 func (*UdpSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UdpSettings) GetAddress() string {
@@ -1347,7 +1491,7 @@ type ModbusRead struct {
 
 func (x *ModbusRead) Reset() {
 	*x = ModbusRead{}
-	mi := &file_agent_proto_msgTypes[9]
+	mi := &file_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1359,7 +1503,7 @@ func (x *ModbusRead) String() string {
 func (*ModbusRead) ProtoMessage() {}
 
 func (x *ModbusRead) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[9]
+	mi := &file_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1372,7 +1516,7 @@ func (x *ModbusRead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModbusRead.ProtoReflect.Descriptor instead.
 func (*ModbusRead) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ModbusRead) GetName() string {
@@ -1426,7 +1570,7 @@ type ModbusSettings struct {
 
 func (x *ModbusSettings) Reset() {
 	*x = ModbusSettings{}
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1438,7 +1582,7 @@ func (x *ModbusSettings) String() string {
 func (*ModbusSettings) ProtoMessage() {}
 
 func (x *ModbusSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1451,7 +1595,7 @@ func (x *ModbusSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModbusSettings.ProtoReflect.Descriptor instead.
 func (*ModbusSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ModbusSettings) GetTransport() ModbusTransport {
@@ -1507,7 +1651,7 @@ type HidSettings struct {
 
 func (x *HidSettings) Reset() {
 	*x = HidSettings{}
-	mi := &file_agent_proto_msgTypes[11]
+	mi := &file_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1519,7 +1663,7 @@ func (x *HidSettings) String() string {
 func (*HidSettings) ProtoMessage() {}
 
 func (x *HidSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[11]
+	mi := &file_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1532,7 +1676,7 @@ func (x *HidSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HidSettings.ProtoReflect.Descriptor instead.
 func (*HidSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *HidSettings) GetMode() HidMode {
@@ -1540,6 +1684,127 @@ func (x *HidSettings) GetMode() HidMode {
 		return x.Mode
 	}
 	return HidMode_HID_MODE_UNSPECIFIED
+}
+
+// ZktecoSettings read a ZKTeco attendance clock. The agent only reads: it
+// never asks for fingerprint, face or palm templates, drops user passwords,
+// and never clears or changes the device.
+//
+// Each punch is one record, a JSON object with the device's raw values:
+// {"type":"attendance","device_sn":...,"uid":...,"user_id":...,
+// "time":"2006-01-02T15:04:05" (the device's wall clock, no zone),
+// "verify_code":...,"state_code":...,"work_code":...}, and "name" when users
+// are read. The server names the codes and applies the time zone. The user
+// list itself is not sent; it only puts names on punches.
+type ZktecoSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// host:port; port 4370 when only a host is given.
+	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	// True for UDP, as older ZEM100 and ZEM200 firmware needs. TCP otherwise.
+	Udp bool `protobuf:"varint,2,opt,name=udp,proto3" json:"udp,omitempty"`
+	// The device's Comm key (Comm password); zero when it has none.
+	CommKey uint32 `protobuf:"varint,3,opt,name=comm_key,json=commKey,proto3" json:"comm_key,omitempty"`
+	// True asks the device to send each punch as it happens.
+	Live bool `protobuf:"varint,4,opt,name=live,proto3" json:"live,omitempty"`
+	// How often to read the whole log, to catch punches missed while the
+	// agent was away. Zero means 60; at least 10.
+	CheckIntervalS uint32 `protobuf:"varint,5,opt,name=check_interval_s,json=checkIntervalS,proto3" json:"check_interval_s,omitempty"`
+	// True also reads the user list (PIN, name, card, role), without
+	// passwords, so punches carry names. Read again every hour.
+	ReadUsers bool `protobuf:"varint,6,opt,name=read_users,json=readUsers,proto3" json:"read_users,omitempty"`
+	// True sends every punch already on the device the first time the agent
+	// reads it. False starts from the punches after that first read.
+	FromStart bool `protobuf:"varint,7,opt,name=from_start,json=fromStart,proto3" json:"from_start,omitempty"`
+	// How long to wait for each answer. Zero means 5000.
+	TimeoutMs     uint32 `protobuf:"varint,8,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ZktecoSettings) Reset() {
+	*x = ZktecoSettings{}
+	mi := &file_agent_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ZktecoSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ZktecoSettings) ProtoMessage() {}
+
+func (x *ZktecoSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ZktecoSettings.ProtoReflect.Descriptor instead.
+func (*ZktecoSettings) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ZktecoSettings) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *ZktecoSettings) GetUdp() bool {
+	if x != nil {
+		return x.Udp
+	}
+	return false
+}
+
+func (x *ZktecoSettings) GetCommKey() uint32 {
+	if x != nil {
+		return x.CommKey
+	}
+	return 0
+}
+
+func (x *ZktecoSettings) GetLive() bool {
+	if x != nil {
+		return x.Live
+	}
+	return false
+}
+
+func (x *ZktecoSettings) GetCheckIntervalS() uint32 {
+	if x != nil {
+		return x.CheckIntervalS
+	}
+	return 0
+}
+
+func (x *ZktecoSettings) GetReadUsers() bool {
+	if x != nil {
+		return x.ReadUsers
+	}
+	return false
+}
+
+func (x *ZktecoSettings) GetFromStart() bool {
+	if x != nil {
+		return x.FromStart
+	}
+	return false
+}
+
+func (x *ZktecoSettings) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
 }
 
 // TcpSettings reach a LAN device.
@@ -1556,7 +1821,7 @@ type TcpSettings struct {
 
 func (x *TcpSettings) Reset() {
 	*x = TcpSettings{}
-	mi := &file_agent_proto_msgTypes[12]
+	mi := &file_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1568,7 +1833,7 @@ func (x *TcpSettings) String() string {
 func (*TcpSettings) ProtoMessage() {}
 
 func (x *TcpSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[12]
+	mi := &file_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1581,7 +1846,7 @@ func (x *TcpSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TcpSettings.ProtoReflect.Descriptor instead.
 func (*TcpSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{12}
+	return file_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TcpSettings) GetAddress() string {
@@ -1619,7 +1884,7 @@ type Framing struct {
 
 func (x *Framing) Reset() {
 	*x = Framing{}
-	mi := &file_agent_proto_msgTypes[13]
+	mi := &file_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1631,7 +1896,7 @@ func (x *Framing) String() string {
 func (*Framing) ProtoMessage() {}
 
 func (x *Framing) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[13]
+	mi := &file_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1644,7 +1909,7 @@ func (x *Framing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Framing.ProtoReflect.Descriptor instead.
 func (*Framing) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{13}
+	return file_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Framing) GetKind() FramingKind {
@@ -1722,13 +1987,14 @@ type DeviceSettings struct {
 	// For RTU, serial holds the port settings.
 	Modbus        *ModbusSettings `protobuf:"bytes,10,opt,name=modbus,proto3" json:"modbus,omitempty"`
 	Hid           *HidSettings    `protobuf:"bytes,11,opt,name=hid,proto3" json:"hid,omitempty"`
+	Zkteco        *ZktecoSettings `protobuf:"bytes,12,opt,name=zkteco,proto3" json:"zkteco,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeviceSettings) Reset() {
 	*x = DeviceSettings{}
-	mi := &file_agent_proto_msgTypes[14]
+	mi := &file_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1740,7 +2006,7 @@ func (x *DeviceSettings) String() string {
 func (*DeviceSettings) ProtoMessage() {}
 
 func (x *DeviceSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[14]
+	mi := &file_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1753,7 +2019,7 @@ func (x *DeviceSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceSettings.ProtoReflect.Descriptor instead.
 func (*DeviceSettings) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{14}
+	return file_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeviceSettings) GetDeviceId() string {
@@ -1833,6 +2099,13 @@ func (x *DeviceSettings) GetHid() *HidSettings {
 	return nil
 }
 
+func (x *DeviceSettings) GetZkteco() *ZktecoSettings {
+	if x != nil {
+		return x.Zkteco
+	}
+	return nil
+}
+
 // DeviceSettingsList is every claimed device for this agent. Each one replaces
 // the last, so a device missing from it is no longer read.
 type DeviceSettingsList struct {
@@ -1844,7 +2117,7 @@ type DeviceSettingsList struct {
 
 func (x *DeviceSettingsList) Reset() {
 	*x = DeviceSettingsList{}
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1856,7 +2129,7 @@ func (x *DeviceSettingsList) String() string {
 func (*DeviceSettingsList) ProtoMessage() {}
 
 func (x *DeviceSettingsList) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1869,7 +2142,7 @@ func (x *DeviceSettingsList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceSettingsList.ProtoReflect.Descriptor instead.
 func (*DeviceSettingsList) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{15}
+	return file_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeviceSettingsList) GetDevices() []*DeviceSettings {
@@ -1900,7 +2173,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_agent_proto_msgTypes[16]
+	mi := &file_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1912,7 +2185,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[16]
+	mi := &file_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1925,7 +2198,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{16}
+	return file_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Record) GetSeq() uint64 {
@@ -1973,7 +2246,7 @@ type RecordBatch struct {
 
 func (x *RecordBatch) Reset() {
 	*x = RecordBatch{}
-	mi := &file_agent_proto_msgTypes[17]
+	mi := &file_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1985,7 +2258,7 @@ func (x *RecordBatch) String() string {
 func (*RecordBatch) ProtoMessage() {}
 
 func (x *RecordBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[17]
+	mi := &file_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1998,7 +2271,7 @@ func (x *RecordBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordBatch.ProtoReflect.Descriptor instead.
 func (*RecordBatch) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{17}
+	return file_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RecordBatch) GetRecords() []*Record {
@@ -2019,7 +2292,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_agent_proto_msgTypes[18]
+	mi := &file_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2031,7 +2304,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[18]
+	mi := &file_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2044,7 +2317,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{18}
+	return file_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Ack) GetUpToSeq() uint64 {
@@ -2078,7 +2351,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_agent_proto_msgTypes[19]
+	mi := &file_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2090,7 +2363,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[19]
+	mi := &file_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2103,7 +2376,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{19}
+	return file_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Heartbeat) GetClockUnixMs() int64 {
@@ -2170,7 +2443,7 @@ type Command struct {
 
 func (x *Command) Reset() {
 	*x = Command{}
-	mi := &file_agent_proto_msgTypes[20]
+	mi := &file_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2182,7 +2455,7 @@ func (x *Command) String() string {
 func (*Command) ProtoMessage() {}
 
 func (x *Command) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[20]
+	mi := &file_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2195,7 +2468,7 @@ func (x *Command) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Command.ProtoReflect.Descriptor instead.
 func (*Command) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{20}
+	return file_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Command) GetCommandId() string {
@@ -2241,7 +2514,7 @@ type CommandResult struct {
 
 func (x *CommandResult) Reset() {
 	*x = CommandResult{}
-	mi := &file_agent_proto_msgTypes[21]
+	mi := &file_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2526,7 @@ func (x *CommandResult) String() string {
 func (*CommandResult) ProtoMessage() {}
 
 func (x *CommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[21]
+	mi := &file_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2539,7 @@ func (x *CommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandResult.ProtoReflect.Descriptor instead.
 func (*CommandResult) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{21}
+	return file_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CommandResult) GetCommandId() string {
@@ -2335,7 +2608,7 @@ const file_agent_proto_rawDesc = "" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"A\n" +
 	"\aWelcome\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1b\n" +
-	"\tacked_seq\x18\x02 \x01(\x04R\backedSeq\"\xc3\x02\n" +
+	"\tacked_seq\x18\x02 \x01(\x04R\backedSeq\"\xfa\x02\n" +
 	"\x06Device\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12/\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.hermod.agent.v1.DeviceKindR\x04kind\x12\x12\n" +
@@ -2348,7 +2621,22 @@ const file_agent_proto_rawDesc = "" +
 	"\apresent\x18\t \x01(\bR\apresent\x12#\n" +
 	"\rdiscovered_by\x18\n" +
 	" \x01(\tR\fdiscoveredBy\x12\x18\n" +
-	"\aservice\x18\v \x01(\tR\aservice\"?\n" +
+	"\aservice\x18\v \x01(\tR\aservice\x125\n" +
+	"\x06zkteco\x18\f \x01(\v2\x1d.hermod.agent.v1.ZktecoStatusR\x06zkteco\"\xd0\x02\n" +
+	"\fZktecoStatus\x12#\n" +
+	"\rserial_number\x18\x01 \x01(\tR\fserialNumber\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12\x1a\n" +
+	"\bfirmware\x18\x03 \x01(\tR\bfirmware\x12\x1a\n" +
+	"\bplatform\x18\x04 \x01(\tR\bplatform\x12\x14\n" +
+	"\x05users\x18\x05 \x01(\rR\x05users\x12\x18\n" +
+	"\apunches\x18\x06 \x01(\rR\apunches\x12%\n" +
+	"\x0epunch_capacity\x18\a \x01(\rR\rpunchCapacity\x12\x14\n" +
+	"\x05clock\x18\b \x01(\tR\x05clock\x12+\n" +
+	"\x12clock_read_unix_ms\x18\t \x01(\x03R\x0fclockReadUnixMs\x12\x1d\n" +
+	"\n" +
+	"last_punch\x18\n" +
+	" \x01(\tR\tlastPunch\x12\x14\n" +
+	"\x05error\x18\v \x01(\tR\x05error\"?\n" +
 	"\n" +
 	"DeviceList\x121\n" +
 	"\adevices\x18\x01 \x03(\v2\x17.hermod.agent.v1.DeviceR\adevices\"\xb3\x01\n" +
@@ -2376,7 +2664,19 @@ const file_agent_proto_rawDesc = "" +
 	"timeout_ms\x18\x05 \x01(\rR\ttimeoutMs\x121\n" +
 	"\x05reads\x18\x06 \x03(\v2\x1b.hermod.agent.v1.ModbusReadR\x05reads\";\n" +
 	"\vHidSettings\x12,\n" +
-	"\x04mode\x18\x01 \x01(\x0e2\x18.hermod.agent.v1.HidModeR\x04mode\"U\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x18.hermod.agent.v1.HidModeR\x04mode\"\xf2\x01\n" +
+	"\x0eZktecoSettings\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x10\n" +
+	"\x03udp\x18\x02 \x01(\bR\x03udp\x12\x19\n" +
+	"\bcomm_key\x18\x03 \x01(\rR\acommKey\x12\x12\n" +
+	"\x04live\x18\x04 \x01(\bR\x04live\x12(\n" +
+	"\x10check_interval_s\x18\x05 \x01(\rR\x0echeckIntervalS\x12\x1d\n" +
+	"\n" +
+	"read_users\x18\x06 \x01(\bR\treadUsers\x12\x1d\n" +
+	"\n" +
+	"from_start\x18\a \x01(\bR\tfromStart\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\b \x01(\rR\ttimeoutMs\"U\n" +
 	"\vTcpSettings\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12,\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x18.hermod.agent.v1.TcpModeR\x04mode\"\x93\x02\n" +
@@ -2390,7 +2690,7 @@ const file_agent_proto_rawDesc = "" +
 	"\vprefix_size\x18\x06 \x01(\rR\n" +
 	"prefixSize\x12\x17\n" +
 	"\aidle_ms\x18\a \x01(\rR\x06idleMs\x12(\n" +
-	"\x10max_record_bytes\x18\b \x01(\rR\x0emaxRecordBytes\"\xe9\x03\n" +
+	"\x10max_record_bytes\x18\b \x01(\rR\x0emaxRecordBytes\"\xa2\x04\n" +
 	"\x0eDeviceSettings\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12/\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.hermod.agent.v1.DeviceKindR\x04kind\x12\x12\n" +
@@ -2403,7 +2703,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x03udp\x18\t \x01(\v2\x1c.hermod.agent.v1.UdpSettingsR\x03udp\x127\n" +
 	"\x06modbus\x18\n" +
 	" \x01(\v2\x1f.hermod.agent.v1.ModbusSettingsR\x06modbus\x12.\n" +
-	"\x03hid\x18\v \x01(\v2\x1c.hermod.agent.v1.HidSettingsR\x03hid\"O\n" +
+	"\x03hid\x18\v \x01(\v2\x1c.hermod.agent.v1.HidSettingsR\x03hid\x127\n" +
+	"\x06zkteco\x18\f \x01(\v2\x1f.hermod.agent.v1.ZktecoSettingsR\x06zkteco\"O\n" +
 	"\x12DeviceSettingsList\x129\n" +
 	"\adevices\x18\x01 \x03(\v2\x1f.hermod.agent.v1.DeviceSettingsR\adevices\"\x90\x01\n" +
 	"\x06Record\x12\x10\n" +
@@ -2436,7 +2737,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\x0e2\x1e.hermod.agent.v1.CommandStatusR\x06status\x12\x14\n" +
 	"\x05reply\x18\x03 \x01(\fR\x05reply\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12\x18\n" +
-	"\awritten\x18\x05 \x01(\bR\awritten*\x98\x01\n" +
+	"\awritten\x18\x05 \x01(\bR\awritten*\xb0\x01\n" +
 	"\n" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -2444,7 +2745,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x0fDEVICE_KIND_TCP\x10\x02\x12\x13\n" +
 	"\x0fDEVICE_KIND_UDP\x10\x03\x12\x16\n" +
 	"\x12DEVICE_KIND_MODBUS\x10\x04\x12\x13\n" +
-	"\x0fDEVICE_KIND_HID\x10\x05*u\n" +
+	"\x0fDEVICE_KIND_HID\x10\x05\x12\x16\n" +
+	"\x12DEVICE_KIND_ZKTECO\x10\x06*u\n" +
 	"\x06Parity\x12\x16\n" +
 	"\x12PARITY_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vPARITY_NONE\x10\x01\x12\x0e\n" +
@@ -2505,7 +2807,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_agent_proto_goTypes = []any{
 	(DeviceKind)(0),            // 0: hermod.agent.v1.DeviceKind
 	(Parity)(0),                // 1: hermod.agent.v1.Parity
@@ -2522,61 +2824,65 @@ var file_agent_proto_goTypes = []any{
 	(*Update)(nil),             // 12: hermod.agent.v1.Update
 	(*Welcome)(nil),            // 13: hermod.agent.v1.Welcome
 	(*Device)(nil),             // 14: hermod.agent.v1.Device
-	(*DeviceList)(nil),         // 15: hermod.agent.v1.DeviceList
-	(*SerialSettings)(nil),     // 16: hermod.agent.v1.SerialSettings
-	(*UdpSettings)(nil),        // 17: hermod.agent.v1.UdpSettings
-	(*ModbusRead)(nil),         // 18: hermod.agent.v1.ModbusRead
-	(*ModbusSettings)(nil),     // 19: hermod.agent.v1.ModbusSettings
-	(*HidSettings)(nil),        // 20: hermod.agent.v1.HidSettings
-	(*TcpSettings)(nil),        // 21: hermod.agent.v1.TcpSettings
-	(*Framing)(nil),            // 22: hermod.agent.v1.Framing
-	(*DeviceSettings)(nil),     // 23: hermod.agent.v1.DeviceSettings
-	(*DeviceSettingsList)(nil), // 24: hermod.agent.v1.DeviceSettingsList
-	(*Record)(nil),             // 25: hermod.agent.v1.Record
-	(*RecordBatch)(nil),        // 26: hermod.agent.v1.RecordBatch
-	(*Ack)(nil),                // 27: hermod.agent.v1.Ack
-	(*Heartbeat)(nil),          // 28: hermod.agent.v1.Heartbeat
-	(*Command)(nil),            // 29: hermod.agent.v1.Command
-	(*CommandResult)(nil),      // 30: hermod.agent.v1.CommandResult
+	(*ZktecoStatus)(nil),       // 15: hermod.agent.v1.ZktecoStatus
+	(*DeviceList)(nil),         // 16: hermod.agent.v1.DeviceList
+	(*SerialSettings)(nil),     // 17: hermod.agent.v1.SerialSettings
+	(*UdpSettings)(nil),        // 18: hermod.agent.v1.UdpSettings
+	(*ModbusRead)(nil),         // 19: hermod.agent.v1.ModbusRead
+	(*ModbusSettings)(nil),     // 20: hermod.agent.v1.ModbusSettings
+	(*HidSettings)(nil),        // 21: hermod.agent.v1.HidSettings
+	(*ZktecoSettings)(nil),     // 22: hermod.agent.v1.ZktecoSettings
+	(*TcpSettings)(nil),        // 23: hermod.agent.v1.TcpSettings
+	(*Framing)(nil),            // 24: hermod.agent.v1.Framing
+	(*DeviceSettings)(nil),     // 25: hermod.agent.v1.DeviceSettings
+	(*DeviceSettingsList)(nil), // 26: hermod.agent.v1.DeviceSettingsList
+	(*Record)(nil),             // 27: hermod.agent.v1.Record
+	(*RecordBatch)(nil),        // 28: hermod.agent.v1.RecordBatch
+	(*Ack)(nil),                // 29: hermod.agent.v1.Ack
+	(*Heartbeat)(nil),          // 30: hermod.agent.v1.Heartbeat
+	(*Command)(nil),            // 31: hermod.agent.v1.Command
+	(*CommandResult)(nil),      // 32: hermod.agent.v1.CommandResult
 }
 var file_agent_proto_depIdxs = []int32{
 	11, // 0: hermod.agent.v1.ConnectRequest.hello:type_name -> hermod.agent.v1.Hello
-	15, // 1: hermod.agent.v1.ConnectRequest.devices:type_name -> hermod.agent.v1.DeviceList
-	26, // 2: hermod.agent.v1.ConnectRequest.records:type_name -> hermod.agent.v1.RecordBatch
-	28, // 3: hermod.agent.v1.ConnectRequest.heartbeat:type_name -> hermod.agent.v1.Heartbeat
-	30, // 4: hermod.agent.v1.ConnectRequest.command_result:type_name -> hermod.agent.v1.CommandResult
+	16, // 1: hermod.agent.v1.ConnectRequest.devices:type_name -> hermod.agent.v1.DeviceList
+	28, // 2: hermod.agent.v1.ConnectRequest.records:type_name -> hermod.agent.v1.RecordBatch
+	30, // 3: hermod.agent.v1.ConnectRequest.heartbeat:type_name -> hermod.agent.v1.Heartbeat
+	32, // 4: hermod.agent.v1.ConnectRequest.command_result:type_name -> hermod.agent.v1.CommandResult
 	13, // 5: hermod.agent.v1.ConnectResponse.welcome:type_name -> hermod.agent.v1.Welcome
-	27, // 6: hermod.agent.v1.ConnectResponse.ack:type_name -> hermod.agent.v1.Ack
-	24, // 7: hermod.agent.v1.ConnectResponse.settings:type_name -> hermod.agent.v1.DeviceSettingsList
-	29, // 8: hermod.agent.v1.ConnectResponse.command:type_name -> hermod.agent.v1.Command
+	29, // 6: hermod.agent.v1.ConnectResponse.ack:type_name -> hermod.agent.v1.Ack
+	26, // 7: hermod.agent.v1.ConnectResponse.settings:type_name -> hermod.agent.v1.DeviceSettingsList
+	31, // 8: hermod.agent.v1.ConnectResponse.command:type_name -> hermod.agent.v1.Command
 	12, // 9: hermod.agent.v1.ConnectResponse.update:type_name -> hermod.agent.v1.Update
 	0,  // 10: hermod.agent.v1.Device.kind:type_name -> hermod.agent.v1.DeviceKind
-	14, // 11: hermod.agent.v1.DeviceList.devices:type_name -> hermod.agent.v1.Device
-	1,  // 12: hermod.agent.v1.SerialSettings.parity:type_name -> hermod.agent.v1.Parity
-	2,  // 13: hermod.agent.v1.SerialSettings.stop_bits:type_name -> hermod.agent.v1.StopBits
-	5,  // 14: hermod.agent.v1.ModbusRead.table:type_name -> hermod.agent.v1.ModbusTable
-	4,  // 15: hermod.agent.v1.ModbusSettings.transport:type_name -> hermod.agent.v1.ModbusTransport
-	18, // 16: hermod.agent.v1.ModbusSettings.reads:type_name -> hermod.agent.v1.ModbusRead
-	6,  // 17: hermod.agent.v1.HidSettings.mode:type_name -> hermod.agent.v1.HidMode
-	3,  // 18: hermod.agent.v1.TcpSettings.mode:type_name -> hermod.agent.v1.TcpMode
-	7,  // 19: hermod.agent.v1.Framing.kind:type_name -> hermod.agent.v1.FramingKind
-	0,  // 20: hermod.agent.v1.DeviceSettings.kind:type_name -> hermod.agent.v1.DeviceKind
-	16, // 21: hermod.agent.v1.DeviceSettings.serial:type_name -> hermod.agent.v1.SerialSettings
-	21, // 22: hermod.agent.v1.DeviceSettings.tcp:type_name -> hermod.agent.v1.TcpSettings
-	22, // 23: hermod.agent.v1.DeviceSettings.framing:type_name -> hermod.agent.v1.Framing
-	17, // 24: hermod.agent.v1.DeviceSettings.udp:type_name -> hermod.agent.v1.UdpSettings
-	19, // 25: hermod.agent.v1.DeviceSettings.modbus:type_name -> hermod.agent.v1.ModbusSettings
-	20, // 26: hermod.agent.v1.DeviceSettings.hid:type_name -> hermod.agent.v1.HidSettings
-	23, // 27: hermod.agent.v1.DeviceSettingsList.devices:type_name -> hermod.agent.v1.DeviceSettings
-	25, // 28: hermod.agent.v1.RecordBatch.records:type_name -> hermod.agent.v1.Record
-	8,  // 29: hermod.agent.v1.CommandResult.status:type_name -> hermod.agent.v1.CommandStatus
-	9,  // 30: hermod.agent.v1.AgentService.Connect:input_type -> hermod.agent.v1.ConnectRequest
-	10, // 31: hermod.agent.v1.AgentService.Connect:output_type -> hermod.agent.v1.ConnectResponse
-	31, // [31:32] is the sub-list for method output_type
-	30, // [30:31] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	15, // 11: hermod.agent.v1.Device.zkteco:type_name -> hermod.agent.v1.ZktecoStatus
+	14, // 12: hermod.agent.v1.DeviceList.devices:type_name -> hermod.agent.v1.Device
+	1,  // 13: hermod.agent.v1.SerialSettings.parity:type_name -> hermod.agent.v1.Parity
+	2,  // 14: hermod.agent.v1.SerialSettings.stop_bits:type_name -> hermod.agent.v1.StopBits
+	5,  // 15: hermod.agent.v1.ModbusRead.table:type_name -> hermod.agent.v1.ModbusTable
+	4,  // 16: hermod.agent.v1.ModbusSettings.transport:type_name -> hermod.agent.v1.ModbusTransport
+	19, // 17: hermod.agent.v1.ModbusSettings.reads:type_name -> hermod.agent.v1.ModbusRead
+	6,  // 18: hermod.agent.v1.HidSettings.mode:type_name -> hermod.agent.v1.HidMode
+	3,  // 19: hermod.agent.v1.TcpSettings.mode:type_name -> hermod.agent.v1.TcpMode
+	7,  // 20: hermod.agent.v1.Framing.kind:type_name -> hermod.agent.v1.FramingKind
+	0,  // 21: hermod.agent.v1.DeviceSettings.kind:type_name -> hermod.agent.v1.DeviceKind
+	17, // 22: hermod.agent.v1.DeviceSettings.serial:type_name -> hermod.agent.v1.SerialSettings
+	23, // 23: hermod.agent.v1.DeviceSettings.tcp:type_name -> hermod.agent.v1.TcpSettings
+	24, // 24: hermod.agent.v1.DeviceSettings.framing:type_name -> hermod.agent.v1.Framing
+	18, // 25: hermod.agent.v1.DeviceSettings.udp:type_name -> hermod.agent.v1.UdpSettings
+	20, // 26: hermod.agent.v1.DeviceSettings.modbus:type_name -> hermod.agent.v1.ModbusSettings
+	21, // 27: hermod.agent.v1.DeviceSettings.hid:type_name -> hermod.agent.v1.HidSettings
+	22, // 28: hermod.agent.v1.DeviceSettings.zkteco:type_name -> hermod.agent.v1.ZktecoSettings
+	25, // 29: hermod.agent.v1.DeviceSettingsList.devices:type_name -> hermod.agent.v1.DeviceSettings
+	27, // 30: hermod.agent.v1.RecordBatch.records:type_name -> hermod.agent.v1.Record
+	8,  // 31: hermod.agent.v1.CommandResult.status:type_name -> hermod.agent.v1.CommandStatus
+	9,  // 32: hermod.agent.v1.AgentService.Connect:input_type -> hermod.agent.v1.ConnectRequest
+	10, // 33: hermod.agent.v1.AgentService.Connect:output_type -> hermod.agent.v1.ConnectResponse
+	33, // [33:34] is the sub-list for method output_type
+	32, // [32:33] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_agent_proto_init() }
@@ -2604,7 +2910,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   22,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

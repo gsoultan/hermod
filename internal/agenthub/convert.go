@@ -12,6 +12,8 @@ package agenthub
 
 import (
 	"encoding/hex"
+	"strconv"
+	"time"
 
 	"github.com/gsoultan/hermod/internal/storage"
 	pb "github.com/gsoultan/hermod/pkg/agent/proto"
@@ -59,6 +61,14 @@ func deviceSettings(d storage.AgentDevice) *pb.DeviceSettings {
 	if d.HID != nil {
 		s.Hid = &pb.HidSettings{Mode: hidModes[d.HID.Mode]}
 	}
+	if z := d.ZKTeco; z != nil {
+		key, _ := strconv.ParseUint(z.CommKey, 10, 32) // validated when saved
+		s.Zkteco = &pb.ZktecoSettings{
+			Address: z.Address, Udp: z.UDP, CommKey: uint32(key), Live: z.Live,
+			CheckIntervalS: uint32(z.CheckIntervalS), ReadUsers: z.ReadUsers, FromStart: z.FromStart,
+			TimeoutMs: uint32(z.TimeoutMS),
+		}
+	}
 	return s
 }
 
@@ -101,6 +111,7 @@ var deviceKinds = map[string]pb.DeviceKind{
 	storage.AgentDeviceUDP:    pb.DeviceKind_DEVICE_KIND_UDP,
 	storage.AgentDeviceModbus: pb.DeviceKind_DEVICE_KIND_MODBUS,
 	storage.AgentDeviceHID:    pb.DeviceKind_DEVICE_KIND_HID,
+	storage.AgentDeviceZKTeco: pb.DeviceKind_DEVICE_KIND_ZKTECO,
 }
 
 func deviceKind(kind string) pb.DeviceKind { return deviceKinds[kind] }
@@ -136,7 +147,23 @@ func ports(list []*pb.Device) []storage.AgentPort {
 			PID: d.GetPid(), SerialNumber: d.GetSerialNumber(), Product: d.GetProduct(),
 			StableID: d.GetStableId(), Present: d.GetPresent(),
 			DiscoveredBy: d.GetDiscoveredBy(), Service: d.GetService(),
+			ZKTeco: zktecoStatus(d.GetZkteco()),
 		})
 	}
 	return out
+}
+
+func zktecoStatus(z *pb.ZktecoStatus) *storage.AgentZKTecoStatus {
+	if z == nil {
+		return nil
+	}
+	st := &storage.AgentZKTecoStatus{
+		SerialNumber: z.GetSerialNumber(), Model: z.GetModel(), Firmware: z.GetFirmware(), Platform: z.GetPlatform(),
+		Users: int(z.GetUsers()), Punches: int(z.GetPunches()), PunchCapacity: int(z.GetPunchCapacity()),
+		Clock: z.GetClock(), LastPunch: z.GetLastPunch(), Error: z.GetError(),
+	}
+	if ms := z.GetClockReadUnixMs(); ms > 0 {
+		st.ClockReadAt = time.UnixMilli(ms).UTC()
+	}
+	return st
 }

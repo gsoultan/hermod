@@ -9,7 +9,7 @@ import {
   IconSparkles, IconTextScan2, IconTags, IconFileDescription, IconLanguage, IconVector, IconDatabaseSearch, IconRobot, IconBrain, IconSchool,
   IconLayoutList, IconStack2, IconArrowsMaximize, IconBraces, IconTemplate, IconGitCompare, IconFileSearch, IconMapPin,
   IconScale, IconBinary, IconChartHistogram, IconTimeline, IconAlertTriangle, IconBolt, IconMessageCheck,
-  IconBoxMultiple, IconLogin, IconLogout, IconCpu,
+  IconBoxMultiple, IconLogin, IconLogout, IconCpu, IconFingerprint,
 } from '@tabler/icons-react';
 
 export const NODE_CATEGORIES = [
@@ -197,6 +197,7 @@ export const NODE_CATEGORIES = [
     group: 'sources',
     items: [
       { type: 'source', refId: 'new', label: 'Agent', subType: 'agent', icon: IconCpu, color: 'cyan', description: 'Read devices on USB, serial or the LAN through hermod-agent' },
+      { type: 'source', refId: 'new', label: 'ZKTeco clock (ADMS)', subType: 'zkteco_adms', icon: IconFingerprint, color: 'cyan', description: 'Receive attendance punches that ZKTeco clocks push to Hermod' },
       { type: 'source', refId: 'new', label: 'Webhook', subType: 'webhook', icon: IconWorld, color: 'cyan', description: 'Receive HTTP POST events' },
       { type: 'source', refId: 'new', label: 'Form Submission', subType: 'form', icon: IconWorld, color: 'cyan', description: 'Accept form submissions via HTTP' },
       { type: 'source', refId: 'new', label: 'Chat', subType: 'chat', icon: IconMessage, color: 'cyan', description: 'Answer chat messages from a web widget, Slack or Telegram' },

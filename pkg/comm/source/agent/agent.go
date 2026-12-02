@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,7 +30,9 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/agenthub"
+	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	"github.com/gsoultan/hermod/pkg/comm/source/zkteco"
 )
 
 // MetaSeq is the metadata key holding the record's sequence number on the
@@ -159,16 +162,21 @@ func (s *Source) message(d agenthub.Delivery) hermod.Message {
 	if rec.GetPort() != "" {
 		body["port"] = rec.GetPort()
 	}
-	putValue(body, s.cfg.Format, rec.GetRaw())
+	seq := strconv.FormatUint(rec.GetSeq(), 10)
+	id := d.AgentID + ":" + seq
+	if punch, ok := zktecoPunch(d, body); ok {
+		id = punch
+	} else {
+		putValue(body, s.cfg.Format, rec.GetRaw())
+	}
 	payload, _ := json.Marshal(body) // only strings, numbers and decoded JSON
 
 	table := d.DeviceName
 	if table == "" {
 		table = rec.GetDeviceId()
 	}
-	seq := strconv.FormatUint(rec.GetSeq(), 10)
 	msg := message.AcquireMessage()
-	msg.SetID(d.AgentID + ":" + seq)
+	msg.SetID(id)
 	msg.SetOperation(hermod.OpCreate)
 	msg.SetTable(table)
 	msg.SetPayload(payload)
@@ -176,6 +184,33 @@ func (s *Source) message(d agenthub.Delivery) hermod.Message {
 	msg.SetMetadata(MetaAgentID, d.AgentID)
 	msg.SetMetadata(MetaDeviceID, rec.GetDeviceId())
 	return msg
+}
+
+// zktecoPunch puts a ZKTeco clock's punch into body as a named attendance
+// record and returns the punch's id. A record that does not decode is left to
+// putValue, with the reason in decode_error.
+func zktecoPunch(d agenthub.Delivery, body map[string]any) (string, bool) {
+	if d.DeviceKind != storage.AgentDeviceZKTeco {
+		return "", false
+	}
+	var a zkteco.Attendance
+	punch, err := func() (map[string]any, error) {
+		var err error
+		if a, err = zkteco.FromAgent(d.Record.GetRaw()); err != nil {
+			return nil, err
+		}
+		loc, err := time.LoadLocation(d.TimeZone) // "" is UTC
+		if err != nil {
+			return nil, err
+		}
+		return a.Body(loc)
+	}()
+	if err != nil {
+		body["decode_error"] = err.Error()
+		return "", false
+	}
+	maps.Copy(body, punch)
+	return a.ID(), true
 }
 
 func putValue(body map[string]any, format string, raw []byte) {

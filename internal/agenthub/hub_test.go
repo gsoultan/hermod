@@ -137,6 +137,8 @@ func newFixture(t *testing.T) *fixture {
 				Serial: &storage.AgentSerial{BaudRate: 9600}},
 			{DeviceID: "dev-b", Kind: storage.AgentDeviceTCP, Name: "plc", Enabled: true,
 				TCP: &storage.AgentTCP{Address: "10.0.0.5:502", Mode: "client"}},
+			{DeviceID: "dev-z", Kind: storage.AgentDeviceZKTeco, Name: "lobby", Enabled: true,
+				ZKTeco: &storage.AgentZKTeco{Address: "10.0.0.9", TimeZone: "Asia/Jakarta"}},
 		},
 	})
 	hub := New(func() any { return store }, nil)
@@ -350,7 +352,7 @@ func TestWelcomesTheAgentSendsItsSettingsAndRecordsWhatItReports(t *testing.T) {
 	a.mu.Lock()
 	got := a.settings[0].GetDevices()
 	a.mu.Unlock()
-	if len(got) != 2 || got[0].GetDeviceId() != "dev-a" || got[0].GetSerial().GetBaudRate() != 9600 ||
+	if len(got) != 3 || got[0].GetDeviceId() != "dev-a" || got[0].GetSerial().GetBaudRate() != 9600 ||
 		got[1].GetTcp().GetMode() != pb.TcpMode_TCP_MODE_CLIENT {
 		t.Fatalf("settings = %v", got)
 	}
@@ -420,7 +422,7 @@ func TestOnlyTheAgentsVHostAndChosenDevicesAreDelivered(t *testing.T) {
 	a.sendFrom("dev-a", 1)
 	a.sendFrom("dev-b", 2)
 	d := next(t, onlyB)
-	if d.Record.GetSeq() != 2 || d.DeviceName != "plc" {
+	if d.Record.GetSeq() != 2 || d.DeviceName != "plc" || d.DeviceKind != storage.AgentDeviceTCP {
 		t.Fatalf("delivery = %+v", d)
 	}
 	nothing(t, onlyB)
@@ -568,5 +570,39 @@ func TestDisconnectEndsTheAgentsStream(t *testing.T) {
 	}
 	if f.hub.Live("agt1").Connected {
 		t.Fatal("the hub still reports the agent connected")
+	}
+}
+
+// A ZKTeco clock's records are decoded on the server, which needs to know the
+// device is one and what zone its wall clock is in.
+func TestDeliveryKnowsTheDeviceKindAndZone(t *testing.T) {
+	info := devicesOf([]storage.AgentDevice{{DeviceID: "zk", Kind: storage.AgentDeviceZKTeco, Name: "lobby",
+		ZKTeco: &storage.AgentZKTeco{Address: "10.0.0.9", TimeZone: "Asia/Jakarta"}}})
+	if d := info["zk"]; d.name != "lobby" || d.kind != storage.AgentDeviceZKTeco || d.timeZone != "Asia/Jakarta" {
+		t.Fatalf("device = %+v", d)
+	}
+}
+
+// The device page shows a clock's latest punches. The hub keeps the last few
+// of each clock, newest first, in memory only, and nothing for other kinds.
+func TestRecentPunchesAreKeptForAClockOnly(t *testing.T) {
+	f := newFixture(t)
+	a := f.connect(&pb.Hello{})
+	seqs := make([]uint64, 0, recentPunches+5)
+	for i := range uint64(recentPunches + 5) {
+		seqs = append(seqs, i+1)
+	}
+	a.sendFrom("dev-z", seqs...)
+	a.sendFrom("dev-a", uint64(len(seqs)+1))
+	a.waitAcked(uint64(len(seqs) + 1))
+	got, zone := f.hub.Recent("agt1", "dev-z")
+	if len(got) != recentPunches || got[0].GetSeq() != uint64(len(seqs)) || got[len(got)-1].GetSeq() != 6 || zone != "Asia/Jakarta" {
+		t.Fatalf("recent = %d records, first %d, zone %q", len(got), got[0].GetSeq(), zone)
+	}
+	if other, _ := f.hub.Recent("agt1", "dev-a"); len(other) != 0 {
+		t.Fatalf("a serial device kept %d records", len(other))
+	}
+	if none, _ := f.hub.Recent("nobody", "dev-z"); len(none) != 0 {
+		t.Fatal("an unknown agent has records")
 	}
 }

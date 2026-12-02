@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import {
-  ActionIcon, Alert, Button, Divider, Group, Modal, NumberInput, Select, Stack, Switch, TagsInput, Text, TextInput, Tooltip,
+  ActionIcon, Alert, Button, Divider, Group, Input, Modal, NumberInput, PasswordInput, SegmentedControl, Select, Stack, Switch,
+  TagsInput, Text, TextInput, Tooltip,
 } from '@mantine/core'
-import { IconAlertCircle, IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconAlertCircle, IconPlus, IconShieldCheck, IconTrash } from '@tabler/icons-react'
 import { FormRow } from '@/components/common/FormRow'
 import {
-  DEVICE_KINDS, newDevice, type AgentCommand, type AgentDevice, type AgentFraming, type AgentModbusRead, type DeviceKind,
+  DEVICE_KINDS, newDevice, timeZones, type AgentCommand, type AgentDevice, type AgentFraming, type AgentModbusRead, type AgentZKTeco,
+  type DeviceKind,
 } from '@/lib/agents'
 
 const FRAMINGS = [
@@ -60,6 +62,7 @@ export function DeviceFormModal({ opened, title, initial, kinds, idLocked, onClo
     if (kind === 'modbus' && d.serial) next.modbus = { ...fresh.modbus!, transport: 'rtu', address: '' }
     if (kind === 'modbus' && d.serial) next.serial = d.serial
     if (kind === 'modbus' && d.tcp) next.modbus = { ...fresh.modbus!, address: d.tcp.address }
+    if (kind === 'zkteco' && d.tcp) next.zkteco = { ...fresh.zkteco!, address: d.tcp.address }
     setD(next)
     setError(null)
   }
@@ -174,6 +177,7 @@ export function DeviceFormModal({ opened, title, initial, kinds, idLocked, onClo
             />
           )}
 
+          {d.kind === 'zkteco' && <ZKTecoFields d={d} set={set} />}
           {framed && <FramingFields framing={d.framing} onChange={(framing) => set({ framing })} />}
           {COMMAND_KINDS.has(d.kind) && <CommandFields d={d} set={set} />}
 
@@ -338,6 +342,96 @@ function CommandFields({ d, set }: FieldsProps) {
           </Group>
         </>
       )}
+    </>
+  )
+}
+
+/**
+ * A ZKTeco clock: where it is, its Comm key and zone, and how to read it.
+ * The Comm key is write-only, so a saved one is shown only as saved.
+ */
+function ZKTecoFields({ d, set }: FieldsProps) {
+  const z: AgentZKTeco = d.zkteco ?? { address: '' }
+  const put = (patch: Partial<AgentZKTeco>) => set({ zkteco: { ...z, ...patch } })
+  return (
+    <>
+      <Divider label="Connection" labelPosition="left" />
+      <FormRow cols={2}>
+        <TextInput
+          label="Address"
+          description="host:port. Most clocks use port 4370."
+          placeholder="192.168.1.201:4370"
+          value={z.address}
+          onChange={(e) => put({ address: e.currentTarget.value })}
+          required
+        />
+        <Input.Wrapper label="Protocol" description="UDP only for old black and white models.">
+          <SegmentedControl
+            fullWidth
+            aria-label="Protocol"
+            data={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }]}
+            value={z.udp ? 'udp' : 'tcp'}
+            onChange={(v) => put({ udp: v === 'udp' })}
+          />
+        </Input.Wrapper>
+      </FormRow>
+      <FormRow cols={2}>
+        <PasswordInput
+          label="Comm key"
+          description="Menu, Comm., Comm Key on the clock. Empty when it has none."
+          placeholder={z.comm_key_set ? 'Saved. Type a new one to replace it, 0 to clear it.' : 'None'}
+          value={z.comm_key ?? ''}
+          onChange={(e) => put({ comm_key: e.currentTarget.value })}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+        />
+        <Select
+          label="Device time zone"
+          description="The clock stores times without a zone."
+          data={timeZones(z.time_zone)}
+          value={z.time_zone || 'UTC'}
+          onChange={(v) => put({ time_zone: v === 'UTC' ? '' : v ?? '' })}
+          searchable
+          allowDeselect={false}
+        />
+      </FormRow>
+      <Divider label="Reading" labelPosition="left" />
+      <Switch
+        label="Send punches as they happen"
+        description="The clock tells the agent the moment someone punches. Off reads the log on each check only."
+        checked={!!z.live}
+        onChange={(e) => put({ live: e.currentTarget.checked })}
+      />
+      <Switch
+        label="Put names on punches"
+        description="Also reads the user list (PIN and name) every hour. Passwords are never read."
+        checked={!!z.read_users}
+        onChange={(e) => put({ read_users: e.currentTarget.checked })}
+      />
+      <FormRow cols={2}>
+        <NumberInput
+          label="Check the log every (s)"
+          description="Catches punches missed while offline. At least 10."
+          min={10}
+          allowDecimal={false}
+          value={z.check_interval_s ?? 60}
+          onChange={(v) => put({ check_interval_s: num(v) })}
+        />
+        <Input.Wrapper label="Start from" description="Where the first read begins.">
+          <SegmentedControl
+            fullWidth
+            aria-label="Start from"
+            data={[{ value: 'new', label: 'New punches only' }, { value: 'all', label: 'Everything' }]}
+            value={z.from_start ? 'all' : 'new'}
+            onChange={(v) => put({ from_start: v === 'all' })}
+          />
+        </Input.Wrapper>
+      </FormRow>
+      <Alert color="teal" variant="light" icon={<IconShieldCheck size="1rem" />} title="No biometric data is read">
+        Only attendance punches are read: user ID, time, in or out, and how they verified. Fingerprint, face, palm and
+        finger-vein templates, passwords and photos never leave the clock, and Hermod never clears or changes it.
+      </Alert>
     </>
   )
 }

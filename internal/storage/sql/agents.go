@@ -38,7 +38,7 @@ func (s *sqlStorage) CreateAgent(ctx context.Context, a storage.Agent) error {
 }
 
 func encodeAgent(devices []storage.AgentDevice, status storage.AgentStatus) (string, string, error) {
-	d, err := json.Marshal(devices)
+	d, err := json.Marshal(storage.SealAgentDevices(devices))
 	if err != nil {
 		return "", "", fmt.Errorf("encoding the agent's devices: %w", err)
 	}
@@ -68,6 +68,7 @@ func (r *agentRow) agent() (storage.Agent, error) {
 		if err := json.Unmarshal([]byte(r.devices.String), &a.Devices); err != nil {
 			return storage.Agent{}, fmt.Errorf("the devices of agent %q are unreadable: %w", a.ID, err)
 		}
+		a.Devices = storage.OpenAgentDevices(a.Devices)
 	}
 	if r.status.String != "" {
 		if err := json.Unmarshal([]byte(r.status.String), &a.Status); err != nil {
@@ -131,7 +132,7 @@ func (s *sqlStorage) UpdateAgentDevices(ctx context.Context, id, name string, de
 	if err := storage.ValidateAgent(current); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(devices)
+	raw, err := json.Marshal(storage.SealAgentDevices(devices))
 	if err != nil {
 		return fmt.Errorf("encoding the devices of agent %q: %w", id, err)
 	}

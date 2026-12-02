@@ -157,6 +157,8 @@ func TestPublicEndpointsAreNotProtected(t *testing.T) {
 		"/api/environments/pair",
 		"/api/environments/peer/promotions",
 		"/api/environments/peer/releases",
+		"/iclock/cdata",
+		"/iclock/devicecmd",
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, path, nil)

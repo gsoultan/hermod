@@ -55,6 +55,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/agents/{id}/token", h.EditorOnly(h.ReplaceToken))
 	mux.Handle("DELETE /api/agents/{id}", h.EditorOnly(h.DeleteAgent))
 	mux.Handle("POST /api/agents/{id}/devices/{device}/commands/{name}", h.EditorOnly(h.RunCommand))
+	mux.HandleFunc("GET /api/agents/{id}/devices/{device}/punches", h.RecentPunches)
 }
 
 // agentView is an agent as the API shows it: what is stored, and whether it
@@ -70,7 +71,10 @@ type createResponse struct {
 	Token string `json:"token"`
 }
 
+// view never carries a device's secrets: a ZKTeco Comm key is shown only as
+// set or not.
 func (h *Handler) view(a storage.Agent) agentView {
+	a.Devices = storage.RedactAgentDevices(a.Devices)
 	return agentView{Agent: a, Live: h.hub.Live(a.ID)}
 }
 
@@ -232,7 +236,8 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		h.JsonError(w, "the request body must be the agent's name and devices", http.StatusBadRequest)
 		return
 	}
-	a.Name, a.Devices = strings.TrimSpace(req.Name), req.Devices
+	// The form never had the saved secrets; an empty one keeps them.
+	a.Name, a.Devices = strings.TrimSpace(req.Name), storage.KeepAgentSecrets(req.Devices, a.Devices)
 	if err := storage.ValidateAgent(a); err != nil {
 		h.JsonError(w, err.Error(), http.StatusBadRequest)
 		return

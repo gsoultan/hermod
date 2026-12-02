@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/storage"
 	sqlstore "github.com/gsoultan/hermod/internal/storage/sql"
+	pb "github.com/gsoultan/hermod/pkg/agent/proto"
 )
 
 // ---------------------------------------------------------------------------
@@ -259,5 +261,86 @@ func TestAnEditorRunsASavedCommand(t *testing.T) {
 	}
 	if len(tried) != 2 || !strings.Contains(tried[0], `"command":"tare"`) || !strings.Contains(tried[1], `"command":"reboot"`) {
 		t.Fatalf("command audits = %q", tried)
+	}
+}
+
+// A ZKTeco clock's Comm key is written once and never shown again: responses
+// say only that one is set, and saving the device without it keeps it.
+func TestCommKeyIsWriteOnly(t *testing.T) {
+	h, store := newAPI(t)
+	out := create(t, h, editorA, "plant", "Office")
+	id := map[string]string{"id": out.Agent.ID}
+	dev := func(key string) string {
+		return `{"name":"Office","devices":[{"device_id":"zkteco:10.0.0.9:4370","kind":"zkteco","enabled":true,
+			"zkteco":{"address":"10.0.0.9","comm_key":"` + key + `","time_zone":"Asia/Jakarta"}}]}`
+	}
+	w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("246810"))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "246810") || !strings.Contains(w.Body.String(), `"comm_key_set":true`) {
+		t.Fatalf("PUT = %d %s", w.Code, w.Body)
+	}
+	w = call(h.GetAgent, viewerA, http.MethodGet, id, "")
+	if strings.Contains(w.Body.String(), "246810") || strings.Contains(w.Body.String(), "enc:") {
+		t.Fatalf("GET shows the key: %s", w.Body)
+	}
+	for _, a := range store.audits {
+		if strings.Contains(a.Payload, "246810") {
+			t.Fatalf("the audit log holds the key: %s", a.Payload)
+		}
+	}
+	// Saved again from the form, which never had the key.
+	if w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("")); w.Code != http.StatusOK {
+		t.Fatalf("PUT without key = %d %s", w.Code, w.Body)
+	}
+	saved, _ := store.GetAgent(t.Context(), out.Agent.ID)
+	if saved.Devices[0].ZKTeco.CommKey != "246810" {
+		t.Fatalf("the key was lost: %+v", saved.Devices[0].ZKTeco)
+	}
+	if w := call(h.UpdateAgent, editorA, http.MethodPut, id, dev("0")); w.Code != http.StatusOK {
+		t.Fatalf("PUT 0 = %d %s", w.Code, w.Body)
+	}
+	if saved, _ = store.GetAgent(t.Context(), out.Agent.ID); saved.Devices[0].ZKTeco.CommKey != "" {
+		t.Fatalf("0 did not clear the key: %+v", saved.Devices[0].ZKTeco)
+	}
+}
+
+// A clock's device page shows its latest punches to anyone with the vhost.
+func TestRecentPunchesAreReadPerClock(t *testing.T) {
+	h, _ := newAPI(t)
+	out := create(t, h, editorA, "plant", "Office")
+	body := `{"name":"Office","devices":[{"device_id":"zkteco:10.0.0.9:4370","kind":"zkteco","enabled":true,
+		"zkteco":{"address":"10.0.0.9"}},{"device_id":"tcp:plc","kind":"tcp","enabled":true,
+		"tcp":{"address":"10.0.0.5:502","mode":"client"},"framing":{"kind":"line"}}]}`
+	if w := call(h.UpdateAgent, editorA, http.MethodPut, map[string]string{"id": out.Agent.ID}, body); w.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", w.Code, w.Body)
+	}
+	at := func(device string) map[string]string { return map[string]string{"id": out.Agent.ID, "device": device} }
+	w := call(h.RecentPunches, viewerA, http.MethodGet, at("zkteco:10.0.0.9:4370"), "")
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"punches":[]}` {
+		t.Fatalf("GET = %d %s", w.Code, w.Body)
+	}
+	for name, c := range map[string]struct {
+		user   *storage.User
+		device string
+		want   int
+	}{
+		"other vhost":    {editorB, "zkteco:10.0.0.9:4370", http.StatusNotFound},
+		"unknown device": {viewerA, "zkteco:10.0.0.1:4370", http.StatusNotFound},
+		"not a clock":    {viewerA, "tcp:plc", http.StatusBadRequest},
+	} {
+		if w := call(h.RecentPunches, c.user, http.MethodGet, at(c.device), ""); w.Code != c.want {
+			t.Errorf("%s: %d %s, want %d", name, w.Code, w.Body, c.want)
+		}
+	}
+}
+
+func TestPunchViewsAreTheMessagesAFlowGets(t *testing.T) {
+	raw := `{"type":"attendance","device_sn":"SN1","uid":7,"user_id":"1024","time":"2026-12-02T08:57:13","verify_code":1,"state_code":0,"work_code":0}`
+	views := punchViews([]*pb.Record{
+		{Raw: []byte(raw), ReceivedAtUnixNano: time.Date(2026, 12, 2, 1, 57, 14, 0, time.UTC).UnixNano()},
+		{Raw: []byte("garbage")},
+	}, "Asia/Jakarta")
+	if len(views) != 2 || views[0]["time"] != "2026-12-02T08:57:13+07:00" || views[0]["verify"] != "fingerprint" ||
+		views[0]["received_at"] != "2026-12-02T01:57:14Z" || views[1]["decode_error"] == nil {
+		t.Fatalf("views = %v", views)
 	}
 }

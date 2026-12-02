@@ -54,6 +54,7 @@ const (
 	AgentDeviceUDP    = "udp"
 	AgentDeviceModbus = "modbus"
 	AgentDeviceHID    = "hid"
+	AgentDeviceZKTeco = "zkteco"
 )
 
 // AgentDevice is how the agent reads one claimed device.
@@ -70,6 +71,7 @@ type AgentDevice struct {
 	UDP    *AgentUDP    `json:"udp,omitempty"`
 	Modbus *AgentModbus `json:"modbus,omitempty"`
 	HID    *AgentHID    `json:"hid,omitempty"`
+	ZKTeco *AgentZKTeco `json:"zkteco,omitempty"`
 	// Framing applies to serial and TCP devices. A UDP datagram, a Modbus
 	// poll and a HID scan are already records; only the size limit applies.
 	Framing AgentFraming `json:"framing"`
@@ -185,6 +187,8 @@ type AgentPort struct {
 	// itself, which a user can then add; Service is its mDNS service type.
 	DiscoveredBy string `json:"discovered_by,omitempty"`
 	Service      string `json:"service,omitempty"`
+	// ZKTeco is what a ZKTeco clock reported at the agent's last read.
+	ZKTeco *AgentZKTecoStatus `json:"zkteco,omitempty"`
 }
 
 // AgentSpool is the agent's disk spool: records read but not yet confirmed
@@ -254,7 +258,7 @@ func validateAgentDevice(d AgentDevice) error {
 		return fmt.Errorf("the name may be at most %d characters", maxAgentNameLen)
 	}
 	set := map[string]bool{"serial": d.Serial != nil, "tcp": d.TCP != nil, "udp": d.UDP != nil,
-		"modbus": d.Modbus != nil, "hid": d.HID != nil}
+		"modbus": d.Modbus != nil, "hid": d.HID != nil, "zkteco": d.ZKTeco != nil}
 	var err error
 	switch d.Kind {
 	case AgentDeviceSerial:
@@ -270,14 +274,16 @@ func validateAgentDevice(d AgentDevice) error {
 		}
 	case AgentDeviceHID:
 		err = validateAgentHID(d.HID)
+	case AgentDeviceZKTeco:
+		err = validateAgentZKTeco(d.ZKTeco)
 	default:
-		return fmt.Errorf("unknown device kind %q (serial, tcp, udp, modbus or hid)", d.Kind)
+		return fmt.Errorf("unknown device kind %q (serial, tcp, udp, modbus, hid or zkteco)", d.Kind)
 	}
 	if err != nil {
 		return err
 	}
 	set[d.Kind] = false
-	for _, other := range []string{"serial", "tcp", "udp", "modbus", "hid"} {
+	for _, other := range []string{"serial", "tcp", "udp", "modbus", "hid", "zkteco"} {
 		if set[other] {
 			return fmt.Errorf("a %s device has no %s settings", d.Kind, other)
 		}

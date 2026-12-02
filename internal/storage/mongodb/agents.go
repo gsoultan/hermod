@@ -40,8 +40,8 @@ type agentDoc struct {
 
 func (d agentDoc) agent() storage.Agent {
 	return storage.Agent{
-		ID: d.ID, VHost: d.VHost, Name: d.Name, TokenHash: d.TokenHash, Devices: d.Devices, Status: d.Status,
-		CreatedBy: d.CreatedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
+		ID: d.ID, VHost: d.VHost, Name: d.Name, TokenHash: d.TokenHash, Devices: storage.OpenAgentDevices(d.Devices),
+		Status: d.Status, CreatedBy: d.CreatedBy, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 	}
 }
 
@@ -51,7 +51,8 @@ func (s *mongoStorage) CreateAgent(ctx context.Context, a storage.Agent) error {
 	}
 	now := time.Now().UTC()
 	d := agentDoc{
-		ID: a.ID, VHost: a.VHost, Name: a.Name, TokenHash: a.TokenHash, Devices: a.Devices, Status: a.Status,
+		ID: a.ID, VHost: a.VHost, Name: a.Name, TokenHash: a.TokenHash, Devices: storage.SealAgentDevices(a.Devices),
+		Status:    a.Status,
 		CreatedBy: a.CreatedBy, CreatedAt: now, UpdatedAt: now,
 	}
 	if _, err := s.db.Collection(agentsCollection).InsertOne(ctx, d); err != nil {
@@ -102,7 +103,7 @@ func (s *mongoStorage) UpdateAgentDevices(ctx context.Context, id, name string, 
 	if err := storage.ValidateAgent(current); err != nil {
 		return err
 	}
-	return s.updateAgent(ctx, id, "devices", bson.M{"name": name, "devices": devices, "updated_at": time.Now().UTC()})
+	return s.updateAgent(ctx, id, "devices", bson.M{"name": name, "devices": storage.SealAgentDevices(devices), "updated_at": time.Now().UTC()})
 }
 
 func (s *mongoStorage) UpdateAgentStatus(ctx context.Context, id string, status storage.AgentStatus) error {

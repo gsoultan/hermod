@@ -71,6 +71,7 @@ import (
 	agentpb "github.com/gsoultan/hermod/pkg/agent/proto"
 	grpcsource "github.com/gsoultan/hermod/pkg/comm/source/grpc"
 	"github.com/gsoultan/hermod/pkg/comm/source/grpc/proto"
+	zktecosource "github.com/gsoultan/hermod/pkg/comm/source/zkteco"
 	"github.com/gsoultan/hermod/pkg/infra/filestorage"
 	mlproto "github.com/gsoultan/hermod/pkg/ml/proto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -314,6 +315,10 @@ func (s *Server) Routes() http.Handler {
 	updatesH.RegisterRoutes(mux)
 
 	mux.HandleFunc("POST /api/graphql/{path...}", webhooksH.HandleGraphQL)
+
+	// ZKTeco clocks in ADMS (push) mode call these fixed paths; a clock is
+	// accepted only while a zkteco_adms source lists its serial number.
+	mux.Handle("/iclock/", zktecosource.Default)
 
 	mux.Handle("/metrics", promhttp.Handler())
 

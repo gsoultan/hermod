@@ -27,6 +27,9 @@ const (
 	mdnsWait                = 2 * time.Second
 	scanTimeout             = 500 * time.Millisecond
 	modbusPort              = 502
+	zktecoPort              = 4370
+	zktecoProbeTimeout      = 2 * time.Second
+	zktecoProbes            = 8 // clocks asked at once
 )
 
 // discovery looks for LAN devices on an interval and keeps the last round's
@@ -34,6 +37,9 @@ const (
 type discovery struct {
 	opt     Options
 	changed func()
+	// claimed reports an address a reader already uses, so the scan does
+	// not open a second session with a clock that may allow only one.
+	claimed func(addr string) bool
 
 	mu    sync.Mutex
 	found []*pb.Device
@@ -45,6 +51,9 @@ func newDiscovery(opt Options, changed func()) *discovery {
 	}
 	if opt.ScanPort == 0 {
 		opt.ScanPort = modbusPort
+	}
+	if len(opt.ZKTecoScanPorts) == 0 {
+		opt.ZKTecoScanPorts = []uint16{zktecoPort}
 	}
 	if opt.DiscoverInterval <= 0 {
 		opt.DiscoverInterval = defaultDiscoverInterval
@@ -95,6 +104,7 @@ func (d *discovery) round(ctx context.Context) {
 				Port: ap.String(), StableId: true, Present: true, DiscoveredBy: "scan",
 			})
 		}
+		found = append(found, d.scanZKTeco(ctx)...)
 	}
 	if ctx.Err() != nil {
 		return
