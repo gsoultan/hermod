@@ -1,0 +1,27 @@
+# PostgreSQL CDC catch-up liveness (`pkg/comm/source/postgres`)
+
+A walsender reading WAL it already has (pg_stat_replication state `catchup`) sends a keepalive
+only when its client has been quiet for wal_sender_timeout/2, and WAL holding nothing for the
+publication sends no data. Hermod replies every `standbyMessageTimeout` (10s), so without help a
+catch-up is total silence. The engine's stream-silence watchdog (`pkg/engine/stall.go`,
+3 x wal_sender_timeout/2, 90s by default) then rebuilt the workflow, and the new stream restarted
+decoding from the slot's restart_lsn: a long enough catch-up never finished (production: 12 GB
+kept, slot "catchup" for hours, restarts did nothing).
+
+- Rule: the periodic standby update always sets `ReplyRequested` (`maybeSendStandby` →
+  `sendStandbyUpdate(..., true)`). The walsender answers between WAL records, so a served stream
+  is never silent. Exception: a transaction that spilled past logical_decoding_work_mem is
+  replayed in one step at its commit, where replies are read only every wal_sender_timeout/2,
+  still inside the 3x deadline.
+- Replies to a server keepalive and the final confirm on stop do not request a reply.
+- The 30s idle heartbeat measures distance to the WAL head (`walBehind`, replay LSN on a standby)
+  and logs `CDC catching up ... behind <size>` at >= 16 MB, else `CDC connected, awaiting changes`.
+- `standbyInterval` overrides the cadence for tests; the hub stream inherits it (`newHubStream`).
+- Integration test: `TestACatchingUpStreamIsNotSilent` (60 x 100k-row transactions on an
+  unpublished table; asserts longest silence <= 4 standby intervals).
+- Operator workaround on an old build: `ALTER ROLE <hermod role> SET wal_sender_timeout = '30min'`
+  (user-settable; reaches both the metadata and the replication connection; Hermod reads it from
+  pg_settings, so the silence deadline becomes 45 min).
+- caduceus already carries `ReplyRequested` on `replication.StandbyStatusUpdate` and `Keepalive`;
+  when to ask is stream-owner policy, so it stays out of the driver. Hermod's CDC uses pgx +
+  pglogrepl, not caduceus.
