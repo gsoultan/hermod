@@ -420,7 +420,7 @@ func TestOnlyTheAgentsVHostAndChosenDevicesAreDelivered(t *testing.T) {
 	a.sendFrom("dev-a", 1)
 	a.sendFrom("dev-b", 2)
 	d := next(t, onlyB)
-	if d.Record.GetSeq() != 2 || d.DeviceName != "plc" {
+	if d.Record.GetSeq() != 2 || d.DeviceName != "plc" || d.DeviceKind != storage.AgentDeviceTCP {
 		t.Fatalf("delivery = %+v", d)
 	}
 	nothing(t, onlyB)
@@ -568,5 +568,15 @@ func TestDisconnectEndsTheAgentsStream(t *testing.T) {
 	}
 	if f.hub.Live("agt1").Connected {
 		t.Fatal("the hub still reports the agent connected")
+	}
+}
+
+// A ZKTeco clock's records are decoded on the server, which needs to know the
+// device is one and what zone its wall clock is in.
+func TestDeliveryKnowsTheDeviceKindAndZone(t *testing.T) {
+	info := devicesOf([]storage.AgentDevice{{DeviceID: "zk", Kind: storage.AgentDeviceZKTeco, Name: "lobby",
+		ZKTeco: &storage.AgentZKTeco{Address: "10.0.0.9", TimeZone: "Asia/Jakarta"}}})
+	if d := info["zk"]; d.name != "lobby" || d.kind != storage.AgentDeviceZKTeco || d.timeZone != "Asia/Jakarta" {
+		t.Fatalf("device = %+v", d)
 	}
 }

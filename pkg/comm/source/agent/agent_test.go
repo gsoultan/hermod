@@ -122,3 +122,35 @@ func TestReadsAndAcknowledgesThroughTheHub(t *testing.T) {
 		t.Fatal("Close did not unsubscribe")
 	}
 }
+
+// A ZKTeco clock's punch arrives as the agent's raw JSON and leaves as a named
+// attendance record in the clock's zone, whatever format the source reads.
+func TestZKTecoPunchesAreDecoded(t *testing.T) {
+	at := time.Date(2026, 12, 2, 1, 57, 14, 0, time.UTC)
+	raw := `{"type":"attendance","device_sn":"SN1","uid":7,"user_id":"1024","name":"Siti Rahma","time":"2026-12-02T08:57:13","verify_code":15,"state_code":1,"work_code":0}`
+	s := &Source{cfg: Config{AgentID: "agt1", Format: "hex"}}
+	msg := s.message(agenthub.Delivery{AgentID: "agt1", DeviceName: "lobby", DeviceKind: "zkteco", TimeZone: "Asia/Jakarta",
+		Record: record(9, "zkteco:10.0.0.9:4370", raw, at)})
+	got := decode(t, msg)
+	for k, v := range map[string]any{"type": "attendance", "device_sn": "SN1", "user_id": "1024", "name": "Siti Rahma",
+		"time": "2026-12-02T08:57:13+07:00", "state": "check_out", "verify": "face", "verify_code": float64(15),
+		"device": "lobby", "agent_id": "agt1", "seq": float64(9)} {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v (%s)", k, got[k], v, msg.Payload())
+		}
+	}
+	if _, ok := got["hex"]; ok {
+		t.Errorf("a decoded punch still carries its bytes: %s", msg.Payload())
+	}
+	if msg.ID() != "SN1:1024:2026-12-02T08:57:13" {
+		t.Errorf("id = %q", msg.ID())
+	}
+	if v, _ := hermod.MetadataValue(msg, MetaSeq); v != "9" {
+		t.Errorf("seq metadata = %q", v)
+	}
+
+	bad := s.message(agenthub.Delivery{AgentID: "agt1", DeviceKind: "zkteco", Record: record(10, "zk", "garbage", at)})
+	if got := decode(t, bad); got["decode_error"] == nil || got["hex"] != "67617262616765" || bad.ID() != "agt1:10" {
+		t.Errorf("an undecodable punch: %s id %q", bad.Payload(), bad.ID())
+	}
+}

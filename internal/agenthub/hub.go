@@ -76,8 +76,8 @@ type Hub struct {
 
 // agentState is what the hub knows of one agent, connected or not.
 type agentState struct {
-	vhost string
-	names map[string]string // device id -> name
+	vhost   string
+	devices map[string]deviceInfo // by device id
 
 	ledger ledger
 	sess   *session
@@ -234,19 +234,31 @@ func (h *Hub) SettingsChanged(ctx context.Context, id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := h.state(id)
-	st.vhost, st.names = a.VHost, deviceNames(a.Devices)
+	st.vhost, st.devices = a.VHost, devicesOf(a.Devices)
 	if st.sess != nil {
 		st.sess.settings = settingsList(a.Devices)
 		st.sess.poke()
 	}
 }
 
-func deviceNames(devices []storage.AgentDevice) map[string]string {
-	names := make(map[string]string, len(devices))
+// deviceInfo is what a workflow needs to know about the device a record came
+// from.
+type deviceInfo struct {
+	name, kind string
+	// timeZone is a ZKTeco clock's zone, which its punches' times are in.
+	timeZone string
+}
+
+func devicesOf(devices []storage.AgentDevice) map[string]deviceInfo {
+	out := make(map[string]deviceInfo, len(devices))
 	for _, d := range devices {
-		names[d.DeviceID] = d.Name
+		info := deviceInfo{name: d.Name, kind: d.Kind}
+		if d.ZKTeco != nil {
+			info.timeZone = d.ZKTeco.TimeZone
+		}
+		out[d.DeviceID] = info
 	}
-	return names
+	return out
 }
 
 // Connect serves one agent's stream.
@@ -352,7 +364,7 @@ func (h *Hub) attach(a storage.Agent, hello *pb.Hello, sess *session) uint64 {
 			"agent_id", a.ID)
 	}
 	st.sess, st.connectedAt = sess, time.Now().UTC()
-	st.vhost, st.names = a.VHost, deviceNames(a.Devices)
+	st.vhost, st.devices = a.VHost, devicesOf(a.Devices)
 	st.status = a.Status
 
 	l := &st.ledger
@@ -529,14 +541,19 @@ func (h *Hub) accept(id string, sess *session, rec *pb.Record) (Delivery, []*Sub
 			sess.poke()
 		}
 	}
-	return Delivery{AgentID: id, DeviceName: st.names[rec.GetDeviceId()], Record: rec}, subs
+	dev := st.devices[rec.GetDeviceId()]
+	return Delivery{AgentID: id, DeviceName: dev.name, DeviceKind: dev.kind, TimeZone: dev.timeZone, Record: rec}, subs
 }
 
 // Delivery is one record for a workflow.
 type Delivery struct {
 	AgentID    string
 	DeviceName string
-	Record     *pb.Record
+	// DeviceKind is the device's storage kind (storage.AgentDeviceZKTeco, ...).
+	DeviceKind string
+	// TimeZone is the IANA zone of a ZKTeco clock's wall clock; empty is UTC.
+	TimeZone string
+	Record   *pb.Record
 }
 
 // Subscription is one workflow reading an agent's devices.
