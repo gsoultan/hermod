@@ -7,6 +7,17 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — hermod-agent in the app
+
+hermod-agent had a REST API and nothing in the UI. **Connections → Agents** now lists each agent of
+the vhost with whether it is connected, the machine it runs on and its devices; **Add agent** shows
+the token once with the commands that install it. An agent's page shows its host, version and spool,
+the devices it found (serial and USB ports, HID scanners, LAN devices from mDNS or the Modbus scan)
+and the devices claimed on it. Every kind is claimed or added there: serial (an ESP32 on USB), TCP,
+UDP, Modbus TCP and RTU, and USB HID, with framing and saved commands; a command can be run and its
+reply read, and the token replaced. The Agent source and the Agent device sink can be picked in the
+Sources and Sinks forms and in the workflow editor.
+
 ### Added — a scheduled flow shows its run as it happens
 
 A cron flow's live view looked idle while it ran: its steps take milliseconds, the status frame

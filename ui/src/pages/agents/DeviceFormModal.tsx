@@ -79,7 +79,6 @@ export function DeviceFormModal({ opened, title, initial, kinds, idLocked, onClo
   }
 
   const kindOptions = DEVICE_KINDS.filter((k) => !kinds || kinds.includes(k.value))
-  const rtu = d.kind === 'modbus' && d.modbus?.transport === 'rtu'
   const framed = d.kind === 'serial' || d.kind === 'tcp'
 
   return (

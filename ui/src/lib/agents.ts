@@ -234,7 +234,7 @@ export function machineLine(s: AgentStatus | undefined): string {
   const parts: string[] = []
   if (s.hostname) parts.push(s.hostname)
   if (s.os) parts.push(s.arch ? `${s.os}/${s.arch}` : s.os)
-  if (s.version) parts.push(s.version.startsWith('v') ? s.version : `v${s.version}`)
+  if (s.version) parts.push(/^\d/.test(s.version) ? `v${s.version}` : s.version)
   return parts.length ? parts.join(' · ') : 'Has not reported yet'
 }
 

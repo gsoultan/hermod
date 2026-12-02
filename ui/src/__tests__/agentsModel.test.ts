@@ -33,6 +33,9 @@ describe('machine line', () => {
     expect(machineLine({ hostname: 'pi-line1', os: 'linux', arch: 'arm64', version: '0.3.1', spool: { waiting: 0, bytes: 0, dropped: 0, oversize_dropped: 0 } }))
       .toBe('pi-line1 · linux/arm64 · v0.3.1')
   })
+  it('leaves a build that is not a release as it is', () => {
+    expect(machineLine({ hostname: 'vm', version: 'dev', spool: { waiting: 0, bytes: 0, dropped: 0, oversize_dropped: 0 } })).toBe('vm · dev')
+  })
   it('says the agent has not reported when nothing is known', () => {
     expect(machineLine({ spool: { waiting: 0, bytes: 0, dropped: 0, oversize_dropped: 0 } })).toBe('Has not reported yet')
   })
