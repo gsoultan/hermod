@@ -177,6 +177,33 @@ describe('Secrets page', () => {
     expect(await screen.findByText('B_KEY')).toBeInTheDocument()
   })
 
+  // The page had no search: a vhost with dozens of keys meant scrolling the
+  // table by eye to find one.
+  it('finds a secret by any part of its name, ignoring case', async () => {
+    secretsApi({ 'tenant-a': [apiKey, { ...apiKey, name: 'DB_PASSWORD' }, { ...apiKey, name: 'SLACK_TOKEN' }] })
+    const user = userEvent.setup()
+    renderPage('tenant-a')
+
+    await screen.findByText('API_KEY')
+    await user.type(screen.getByRole('searchbox', { name: /search secrets/i }), 'pass')
+
+    expect(screen.getByText('DB_PASSWORD')).toBeInTheDocument()
+    expect(screen.queryByText('API_KEY')).toBeNull()
+    expect(screen.queryByText('SLACK_TOKEN')).toBeNull()
+  })
+
+  it('says nothing matched, rather than that the vhost has no secrets', async () => {
+    secretsApi({ 'tenant-a': [apiKey] })
+    const user = userEvent.setup()
+    renderPage('tenant-a')
+
+    await screen.findByText('API_KEY')
+    await user.type(screen.getByRole('searchbox', { name: /search secrets/i }), 'nope')
+
+    expect(await screen.findByText(/no secrets match "nope"/i)).toBeInTheDocument()
+    expect(screen.queryByText(/no secrets in tenant-a yet/i)).toBeNull()
+  })
+
   it('shows what the server said when a save is refused', async () => {
     secretsApi({})
     server.use(

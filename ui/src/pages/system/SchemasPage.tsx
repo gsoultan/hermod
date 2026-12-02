@@ -7,8 +7,8 @@ import {
 import { apiFetch } from '@/api';
 import { formatDateTime } from '@/utils/dateUtils';
 import { notifications } from '@mantine/notifications';
-import { IconAlertCircle, IconBraces, IconCode, IconDotsVertical, IconDownload, IconHistory, IconPlus, IconTrash } from '@tabler/icons-react';
-import { SectionHeader } from '@/components/rows';
+import { IconAlertCircle, IconBraces, IconCode, IconDotsVertical, IconDownload, IconHistory, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { FilterBar, SectionHeader } from '@/components/rows';
 export function SchemasPage() {
   const [schemas, setSchemas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +70,14 @@ export function SchemasPage() {
     }
   };
 
-  const rows = (Array.isArray(schemas) ? schemas : []).map((schema) => (
+  // The registry returns every schema at once, so the search runs here.
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+  const all = Array.isArray(schemas) ? schemas : [];
+  const shown = all.filter((schema) => !q ||
+    [schema.name, schema.type, schema.id].some((f) => String(f ?? '').toLowerCase().includes(q)));
+
+  const rows = shown.map((schema) => (
     <Table.Tr key={schema.id}>
       <Table.Td>
         <Group gap="sm">
@@ -139,22 +146,34 @@ export function SchemasPage() {
           <Button variant="light" onClick={() => setModalOpened(true)}>Register schema</Button>
         </Paper>
       ) : (
-        <Paper withBorder radius="md">
-          <Table.ScrollContainer minWidth={700}>
-            <Table verticalSpacing="sm">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Name</Table.Th>
-                <Table.Th>Type</Table.Th>
-                <Table.Th>Latest Version</Table.Th>
-                <Table.Th>Registered At</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>{rows}</Table.Tbody>
-          </Table>
-          </Table.ScrollContainer>
-        </Paper>
+        <>
+          <FilterBar search={{ value: search, onChange: setSearch, placeholder: 'Search schemas' }} />
+          {rows.length === 0 ? (
+            <Paper withBorder p="xl" radius="md" ta="center">
+              <IconSearch size="2rem" color="var(--mantine-color-dimmed)" style={{ marginBottom: rem(10) }} />
+              <Text fw={500}>No schemas match "{search.trim()}"</Text>
+              <Text size="sm" c="dimmed" mb="md">Try another part of the name, or a type such as avro.</Text>
+              <Button variant="light" onClick={() => setSearch('')}>Clear search</Button>
+            </Paper>
+          ) : (
+            <Paper withBorder radius="md">
+              <Table.ScrollContainer minWidth={700}>
+                <Table verticalSpacing="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Name</Table.Th>
+                    <Table.Th>Type</Table.Th>
+                    <Table.Th>Latest Version</Table.Th>
+                    <Table.Th>Registered At</Table.Th>
+                    <Table.Th />
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>{rows}</Table.Tbody>
+              </Table>
+              </Table.ScrollContainer>
+            </Paper>
+          )}
+        </>
       )}
 
       <Modal
