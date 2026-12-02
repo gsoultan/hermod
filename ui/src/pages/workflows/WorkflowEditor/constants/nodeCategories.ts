@@ -9,7 +9,7 @@ import {
   IconSparkles, IconTextScan2, IconTags, IconFileDescription, IconLanguage, IconVector, IconDatabaseSearch, IconRobot, IconBrain, IconSchool,
   IconLayoutList, IconStack2, IconArrowsMaximize, IconBraces, IconTemplate, IconGitCompare, IconFileSearch, IconMapPin,
   IconScale, IconBinary, IconChartHistogram, IconTimeline, IconAlertTriangle, IconBolt, IconMessageCheck,
-  IconBoxMultiple, IconLogin, IconLogout,
+  IconBoxMultiple, IconLogin, IconLogout, IconCpu,
 } from '@tabler/icons-react';
 
 export const NODE_CATEGORIES = [
@@ -196,6 +196,7 @@ export const NODE_CATEGORIES = [
     title: 'Others',
     group: 'sources',
     items: [
+      { type: 'source', refId: 'new', label: 'Agent', subType: 'agent', icon: IconCpu, color: 'cyan', description: 'Read devices on USB, serial or the LAN through hermod-agent' },
       { type: 'source', refId: 'new', label: 'Webhook', subType: 'webhook', icon: IconWorld, color: 'cyan', description: 'Receive HTTP POST events' },
       { type: 'source', refId: 'new', label: 'Form Submission', subType: 'form', icon: IconWorld, color: 'cyan', description: 'Accept form submissions via HTTP' },
       { type: 'source', refId: 'new', label: 'Chat', subType: 'chat', icon: IconMessage, color: 'cyan', description: 'Answer chat messages from a web widget, Slack or Telegram' },
@@ -270,6 +271,7 @@ export const NODE_CATEGORIES = [
     title: 'Notifications & Others',
     group: 'sinks',
     items: [
+      { type: 'sink', refId: 'new', label: 'Agent device', subType: 'agent', icon: IconCpu, color: 'lime', description: 'Send a saved command to a device through hermod-agent' },
       { type: 'sink', refId: 'new', label: 'API / Webhook', subType: 'http', icon: IconCloudUpload, color: 'lime', description: 'POST events to HTTP endpoints' },
       { type: 'sink', refId: 'new', label: 'SMTP (Email)', subType: 'smtp', icon: IconMail, color: 'lime', description: 'Send messages via email' },
       { type: 'sink', refId: 'new', label: 'Panmail', subType: 'panmail', icon: IconMail, color: 'lime', description: 'Send email through a panmail gateway' },

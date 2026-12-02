@@ -100,6 +100,8 @@ const SOURCE_REQUIREMENTS: Record<string, RequiredField[]> = {
   kafka: [{ key: 'brokers', label: 'Brokers', example: 'broker1:9092, broker2:9092' }],
   metis: metisConnection,
   metis_task: metisTaskConnection,
+  // The factory's case "agent" reads nothing without an agent.
+  agent: [{ key: 'agent_id', label: 'Agent', example: 'Line 1 Pi' }],
   nats: [{ key: 'url', label: 'NATS URL', example: 'nats://nats.example.com:4222' }],
   rabbitmq: [
     { key: 'host', aliases: URL_KEYS, label: 'Host', example: 'rabbit.example.com' },
@@ -195,6 +197,12 @@ const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
   // Next could never enable for an elasticsearch sink.
   elasticsearch: [
     { key: 'addresses', label: 'Addresses', example: 'https://es.example.com:9200' },
+  ],
+  // agentsink.New refuses a sink without its agent, device or command.
+  agent: [
+    { key: 'agent_id', label: 'Agent', example: 'Line 1 Pi' },
+    { key: 'device_id', label: 'Device', example: 'tcp:scale' },
+    { key: 'command', label: 'Command', example: 'tare' },
   ],
   http: [{ key: 'url', label: 'Destination URL', example: 'https://api.example.com/ingest' }],
   websocket: [{ key: 'url', label: 'WebSocket URL', example: 'wss://receiver.example.com/in' }],

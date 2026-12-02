@@ -54,6 +54,7 @@ export const SOURCE_TYPES = [
   { value: 'sap', label: 'SAP OData' , group: 'Enterprise' },
   { value: 'dynamics365', label: 'Dynamics 365' , group: 'Enterprise' },
   { value: 'mainframe', label: 'Mainframe' , group: 'Enterprise' },
+  { value: 'agent', label: 'Agent (devices on USB, serial or the LAN)' , group: 'Devices' },
   { value: 'webhook', label: 'Webhook' , group: 'APIs & Triggers' },
   { value: 'chat', label: 'Chat (web widget, Slack, Telegram)' , group: 'APIs & Triggers' },
   { value: 'metis', label: 'Metis (BPMN Workflow)' , group: 'APIs & Triggers' },

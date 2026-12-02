@@ -8,10 +8,8 @@ on its own disk, and sends the readings to a Hermod server. A reading leaves
 the agent's disk only after the server confirms delivery, so a network outage
 or a server restart loses nothing.
 
-> **Status:** the agent and Hermod's side of it (the agent service, the REST
-> API, the Agent source and the Agent device sink) are built. The Agents page
-> in the UI is the next change; until then agents are added and their devices
-> claimed through the API below.
+In the app, agents are under **Connections → Agents**. The API calls below do
+the same as the pages, for scripts and provisioning.
 
 ## What it reads
 
@@ -164,8 +162,23 @@ devices even while the server is unreachable.
 ## Adding an agent and claiming devices
 
 An agent belongs to one vhost. An Editor of the vhost adds it, and is shown
-its token once (these calls go to Hermod's API as a signed-in user, like the
-UI's):
+its token once.
+
+**In the app:** on **Connections → Agents**, **Add agent** asks for a name (and
+the vhost, when every vhost is shown) and then shows the token with the
+commands that install the agent as a service. The agent's page shows its host,
+platform, version and spool, a **Found devices** list (serial and USB ports, HID
+scanners, and LAN devices from mDNS or the Modbus scan) with **Claim** on each,
+and a **Claimed devices** list with whether each is reading. **Add device**
+adds a TCP, UDP or Modbus TCP device by address; every kind (serial, TCP, UDP,
+Modbus TCP and RTU, USB HID) is edited in the same form, with its framing and
+its saved commands. A device's menu runs a command and shows the reply, pauses
+or removes it. **New token** replaces the token; the page's menu renames or
+deletes the agent. In a flow, the **Agent** source and the **Agent device**
+sink are in the Sources and Sinks forms and in the editor's palette.
+
+**Through the API** (these calls go to Hermod's API as a signed-in user, like
+the UI's):
 
 ```sh
 curl -X POST https://hermod.example.com/api/vhosts/plant/agents -d '{"name":"Line 1 Pi"}'

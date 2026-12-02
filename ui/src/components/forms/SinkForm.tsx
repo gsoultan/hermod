@@ -44,6 +44,7 @@ const StdoutSinkConfig = lazy(() => import('../workflow/Sink/StdoutSinkConfig').
 const EventStoreSinkConfig = lazy(() => import('../workflow/Sink/EventStoreSinkConfig').then(m => ({ default: m.EventStoreSinkConfig })));
 const SocialSinkConfig = lazy(() => import('../workflow/Sink/SocialSinkConfig').then(m => ({ default: m.SocialSinkConfig })));
 const PanmailSinkConfig = lazy(() => import('../workflow/Sink/PanmailSinkConfig').then(m => ({ default: m.PanmailSinkConfig })));
+const AgentSinkConfig = lazy(() => import('../workflow/Sink/AgentSinkConfig').then(m => ({ default: m.AgentSinkConfig })));
 const MetisSinkConfig = lazy(() => import('../workflow/Sink/MetisSinkConfig').then(m => ({ default: m.MetisSinkConfig })));
 const FcmSinkConfig = lazy(() => import('../workflow/Sink/FcmSinkConfig').then(m => ({ default: m.FcmSinkConfig })));
 const RedisSetSinkConfig = lazy(() => import('../workflow/Sink/RedisSetSinkConfig').then(m => ({ default: m.RedisSetSinkConfig })));
@@ -80,6 +81,7 @@ export const SINK_TYPES = [
   { value: 'pubsub', label: 'Google Pub/Sub' , group: 'Messaging & Streams' },
   { value: 'kinesis', label: 'AWS Kinesis' , group: 'Messaging & Streams' },
   { value: 'pulsar', label: 'Apache Pulsar' , group: 'Messaging & Streams' },
+  { value: 'agent', label: 'Agent device (send a command)' , group: 'Devices' },
   { value: 'http', label: 'API / Webhook' , group: 'APIs & Triggers' },
   { value: 'smtp', label: 'SMTP (Email)' , group: 'APIs & Triggers' },
   { value: 'panmail', label: 'Panmail (Email Gateway)' , group: 'APIs & Triggers' },
@@ -150,6 +152,7 @@ export const configComponents: Record<string, any> = {
   http: HttpSinkConfig,
   panmail: PanmailSinkConfig,
   metis: MetisSinkConfig,
+  agent: AgentSinkConfig,
   websocket: WebSocketSinkConfig,
   mqtt: MqttSinkConfig,
   file: FileSinkConfig,

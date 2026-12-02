@@ -67,6 +67,10 @@ function requiredLabels(kind: Kind, type: string) {
 const BUILT_ELSEWHERE: Record<string, string> = {
   'source:batch_sql':
     'its queries are written in the SQL Query Builder over another database source, so this stops after C2; batch_sql_available_fields_e2e runs a saved batch_sql source',
+  'source:agent':
+    'its agent is picked from the agents of the virtual host, which a fresh stack has none of, so this stops after C2; agentConnectors.test.tsx covers the form and agents_e2e.spec.ts reads a real agent record through it',
+  'sink:agent':
+    'its agent, device and command are picked from an agent of the virtual host, which a fresh stack has none of, so this stops after C2; agentConnectors.test.tsx covers the form and agents_e2e.spec.ts saves one against a real agent record',
   'sink:txsql':
     'its statements are written as Guided steps or SQL statements, not typed into a labelled field, so this stops after C2; txSqlSinkForm.test.tsx covers the form and the txsql integration tests run a saved sink against real databases',
 };

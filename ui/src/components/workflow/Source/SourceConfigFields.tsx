@@ -13,6 +13,7 @@ import { MetisSourceConfig } from './MetisSourceConfig';
 import { MetisTaskSourceConfig } from './MetisTaskSourceConfig';
 import { ExcelSourceConfig } from './ExcelSourceConfig';
 import { ChatSourceConfig } from './ChatSourceConfig';
+import { AgentSourceConfig } from './AgentSourceConfig';
 import type { FC } from 'react';
 import type { Source } from '@/types';
 
@@ -141,6 +142,10 @@ export const SourceConfigFields: FC<SourceConfigFieldsProps> = ({
   // Explicit rather than left to OtherSourceConfig: the metis source needs its
   // own project, stream and auth fields, and the fall-through form writes none
   // of them.
+  if (source.type === 'agent') {
+    return <AgentSourceConfig vhost={source.vhost} config={source.config} updateConfig={updateConfig} />;
+  }
+
   if (source.type === 'metis') {
     return <MetisSourceConfig config={source.config} updateConfig={updateConfig} />;
   }
