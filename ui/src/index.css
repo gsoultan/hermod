@@ -568,6 +568,240 @@
 @media (prefers-reduced-motion: reduce) {
   .hermod-live-dot { animation: none; }
 }
+/*
+ * A scheduled flow's run on the read-only canvas (live/runProgress.ts). The
+ * step working now breathes blue with a moving bar along its foot; a step done
+ * in this run has a green edge, a failed one is red, one the run will not reach
+ * is faded and dashed. One dot travels the line into the working step. With
+ * reduced motion the glow, bar and dot stand still and the colours stay.
+ */
+.hermod-step[data-run='running'] {
+  border: 2px solid var(--mantine-color-blue-6);
+  animation: hermod-run-glow 1.6s ease-in-out infinite;
+}
+@keyframes hermod-run-glow {
+  0%, 100% { box-shadow: 0 0 0 3px var(--mantine-color-blue-light); }
+  50% { box-shadow: 0 0 0 8px transparent; }
+}
+.hermod-step[data-run='done'], .hermod-step[data-run='filtered'] {
+  border-color: var(--mantine-color-green-outline);
+}
+.hermod-step[data-run='failed'] {
+  border: 2px solid var(--mantine-color-red-6);
+  background: color-mix(in srgb, var(--mantine-color-red-light) 60%, var(--mantine-color-body));
+}
+.hermod-step[data-run='skipped'] { opacity: 0.5; border-style: dashed; }
+.hermod-step[data-run='waiting'] { opacity: 0.8; }
+.hermod-run-badge {
+  position: absolute;
+  top: -10px;
+  right: 10px;
+  z-index: 104;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-dimmed);
+  border: 1px solid var(--mantine-color-default-border);
+}
+.hermod-run-badge[data-state='running'] { background: var(--mantine-color-blue-6); color: #fff; border-color: transparent; }
+.hermod-run-badge[data-state='done'], .hermod-run-badge[data-state='filtered'] {
+  background: var(--mantine-color-green-light); color: var(--mantine-color-green-light-color); border-color: transparent;
+}
+.hermod-run-badge[data-state='failed'] { background: var(--mantine-color-red-6); color: #fff; border-color: transparent; }
+.hermod-run-badge[data-last] { background: var(--mantine-color-default); color: var(--mantine-color-dimmed); border-color: var(--mantine-color-default-border); }
+.hermod-run-spin {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  animation: hermod-run-rotate 0.8s linear infinite;
+}
+@keyframes hermod-run-rotate { to { transform: rotate(360deg); } }
+.hermod-run-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 0 0 var(--mantine-radius-md) var(--mantine-radius-md);
+}
+.hermod-run-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: var(--mantine-color-blue-6);
+  animation: hermod-run-indeterminate 1.3s ease-in-out infinite;
+}
+@keyframes hermod-run-indeterminate { from { left: -40%; } to { left: 100%; } }
+@keyframes hermod-run-flow { to { stroke-dashoffset: -13; } }
+.react-flow__edge-path[data-run='transit'] { animation: hermod-run-flow 0.6s linear infinite; }
+.hermod-run-comet {
+  fill: var(--mantine-color-blue-6);
+  filter: drop-shadow(0 0 4px var(--mantine-color-blue-6));
+  pointer-events: none;
+}
+.hermod-edge-chip[data-tone='done'] { color: var(--mantine-color-green-text); border-color: var(--mantine-color-green-outline); }
+.hermod-edge-chip[data-tone='done'][data-last] { opacity: 0.8; }
+/* The run strip on top of a scheduled flow's canvas (live/RunStrip.tsx). */
+.hermod-run-strip {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-xs);
+}
+.hermod-run-strip[data-state='long'] { border-color: var(--mantine-color-orange-outline); }
+.hermod-run-strip[data-state='failed'] { border-color: var(--mantine-color-red-outline); }
+.hermod-run-who { white-space: nowrap; }
+.hermod-run-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hermod-run-meta b, .hermod-run-last b, .hermod-run-strip b { color: var(--mantine-color-text); font-weight: 500; }
+.hermod-run-last { min-width: 0; padding-left: 14px; border-left: 1px solid var(--mantine-color-default-border); }
+.hermod-run-pulse {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mantine-color-blue-6);
+}
+.hermod-run-pulse[data-tone='warn'] { background: var(--mantine-color-orange-6); }
+.hermod-run-pulse::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  color: inherit;
+  border-color: var(--mantine-color-blue-6);
+  animation: hermod-run-ping 1.4s ease-out infinite;
+}
+@keyframes hermod-run-ping { from { transform: scale(0.6); opacity: 0.9; } to { transform: scale(1.6); opacity: 0; } }
+.hermod-run-seg {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  min-width: 120px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--mantine-color-default-border);
+}
+.hermod-run-seg i, .hermod-run-counts i { display: block; height: 100%; }
+.hermod-run-seg i[data-k='done'], .hermod-run-counts i[data-k='done'] { background: var(--mantine-color-green-6); }
+.hermod-run-seg i[data-k='running'], .hermod-run-counts i[data-k='running'] { background: var(--mantine-color-blue-6); }
+.hermod-run-seg i[data-k='failed'], .hermod-run-counts i[data-k='failed'] { background: var(--mantine-color-red-6); }
+.hermod-run-seg i[data-k='skipped'], .hermod-run-counts i[data-k='skipped'] { background: var(--mantine-color-gray-4); }
+.hermod-run-counts i[data-k='waiting'] { border: 1px dashed var(--mantine-color-dimmed); }
+.hermod-run-counts { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 12px; color: var(--mantine-color-dimmed); }
+.hermod-run-counts span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.hermod-run-counts i { width: 8px; height: 8px; border-radius: 2px; }
+.hermod-run-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  vertical-align: -3px;
+}
+.hermod-run-dot[data-tone='ok'] { background: var(--mantine-color-green-6); }
+.hermod-run-dot[data-tone='err'] { background: var(--mantine-color-red-6); }
+.hermod-run-dot[data-tone='warn'] { background: var(--mantine-color-orange-6); }
+@media (max-width: 47.99em) {
+  .hermod-run-strip { left: 8px; right: 8px; top: 8px; padding: 8px 10px; gap: 6px 10px; }
+  .hermod-run-last { padding-left: 0; border-left: none; flex-basis: 100%; }
+}
+
+/* This run, step by step, on one time axis (live/RunTimeline.tsx). */
+.hermod-run-timeline { list-style: none; margin: 0; padding: 0; }
+.hermod-run-timeline li > button {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 72px 52px;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 4px;
+  border-radius: 6px;
+}
+.hermod-run-timeline li > button:focus-visible { outline: 2px solid var(--mantine-color-blue-filled); outline-offset: -2px; }
+.hermod-run-timeline li > button:hover { background: var(--mantine-color-default-hover); }
+.hermod-run-timeline li[data-state='running'] > button { background: var(--mantine-color-blue-light); }
+.hermod-run-timeline .ic {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+  color: #fff;
+}
+.hermod-run-timeline .ic[data-state='done'], .hermod-run-timeline .ic[data-state='filtered'] { background: var(--mantine-color-green-6); }
+.hermod-run-timeline .ic[data-state='failed'] { background: var(--mantine-color-red-6); }
+.hermod-run-timeline .ic[data-state='running'] { background: var(--mantine-color-blue-6); }
+.hermod-run-timeline .ic[data-state='waiting'] { border: 1.5px dashed var(--mantine-color-dimmed); }
+.hermod-run-timeline .ic[data-state='skipped'] { background: var(--mantine-color-default-border); color: var(--mantine-color-dimmed); }
+.hermod-run-timeline .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.hermod-run-timeline .g { position: relative; height: 6px; border-radius: 3px; background: var(--mantine-color-default-border); }
+.hermod-run-timeline .g i { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 3px; }
+.hermod-run-timeline .g i[data-state='done'], .hermod-run-timeline .g i[data-state='filtered'] { background: var(--mantine-color-green-6); }
+.hermod-run-timeline .g i[data-state='failed'] { background: var(--mantine-color-red-6); }
+.hermod-run-timeline .g i[data-state='running'] { background: var(--mantine-color-blue-6); }
+.hermod-run-timeline .t { text-align: right; font-size: 11.5px; color: var(--mantine-color-dimmed); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hermod-run-panel {
+  flex: none;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+}
+.hermod-run-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  max-height: 55%;
+  border-top: 1px solid var(--mantine-color-default-border);
+  border-radius: 16px 16px 0 0;
+  background: var(--mantine-color-body);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.08);
+}
+.hermod-run-sheet .grab { width: 38px; height: 4px; border-radius: 2px; background: var(--mantine-color-default-border); margin: 8px auto 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .hermod-step[data-run='running'] { animation: none; box-shadow: 0 0 0 3px var(--mantine-color-blue-light); }
+  .hermod-run-spin, .hermod-run-bar::after, .react-flow__edge-path[data-run='transit'] { animation: none; }
+  .hermod-run-bar::after { left: 0; width: 100%; }
+  .hermod-run-comet { display: none; }
+  .hermod-run-pulse::after { animation: none; }
+}
 @media (max-width: 47.99em) {
   .hermod-hide-phone { display: none; }
   .hermod-flow-actions .mantine-Button-group { display: flex; }

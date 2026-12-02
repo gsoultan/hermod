@@ -140,6 +140,7 @@ GET /api/workflows/{id}/insights
 GET /api/workflows/{id}/insights/databases
 GET /api/workflows/{id}/proposals
 GET /api/workflows/{id}/report
+GET /api/workflows/{id}/schedule
 GET /api/workflows/{id}/traces
 GET /api/workflows/{id}/traces/
 GET /api/workflows/{id}/transactions

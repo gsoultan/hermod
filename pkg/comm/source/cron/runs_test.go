@@ -148,7 +148,7 @@ func TestARunThatNeverEndsIsGivenUpOn(t *testing.T) {
 	}
 	// Its report, if it ever comes, changes nothing.
 	s.RunFinished(lost, true)
-	if v := s.GetState()[stateLastSuccess]; v != "" {
+	if v := s.GetState()[StateLastSuccess]; v != "" {
 		t.Errorf("a late report from an abandoned run moved the last success to %q", v)
 	}
 }

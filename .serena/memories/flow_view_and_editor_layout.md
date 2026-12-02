@@ -55,3 +55,9 @@ Mantine `Grid h="100%"` wraps columns in an element with no height, so nothing
 scrolled. The panes are now a CSS grid bounded by the tab, each scrolling on its
 own; on a phone it is one pane at a time (list, then journey with "All traces").
 A step is `traces/JourneyStep.tsx`; on a phone input/output sit behind a switch.
+
+## Run view on a scheduled flow
+
+A flow with a cron source draws its runs instead of rates: which step is
+working, what each did, the lines a record crossed, and between runs a
+countdown to the next one. See [live_run_progress](live_run_progress.md).

@@ -492,6 +492,7 @@ func (e *Engine) GetStatus() telemetry.StatusUpdate {
 		update.EdgeCounts = edgeCounts
 	}
 	update.SampledAt = sampledAt
+	update.Run = e.statusTracker.Runs().Snapshot()
 
 	if e.dqScorer != nil {
 		update.AverageDQScore = e.dqScorer.GetAverageScore(e.workflowID) * 100

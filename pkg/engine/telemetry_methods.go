@@ -206,6 +206,11 @@ func (e *Engine) UpdateNodeSample(nodeID string, data map[string]any) {
 	e.statusTracker.UpdateNodeSample(nodeID, data)
 }
 
+// Runs is the tracker of the workflow's runs, which the status frame carries.
+func (e *Engine) Runs() *telemetry.RunTracker {
+	return e.statusTracker.Runs()
+}
+
 // NodeStats returns the live counters for a workflow node. Resolve it once and
 // keep it: updating it is lock- and allocation-free.
 func (e *Engine) NodeStats(nodeID string) *telemetry.NodeStats {

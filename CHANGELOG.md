@@ -7,6 +7,20 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — a scheduled flow shows its run as it happens
+
+A cron flow's live view looked idle while it ran: its steps take milliseconds, the status frame
+arrives every one to five seconds, and every card read "1 processed" and every line "0/s". The engine
+now records the progress of one run at a time (at most one a second) and sends it on the existing
+status frame, so it also comes through remote workers. On a flow with a cron source, the view draws
+that run: a strip says the run is in progress, how long it has taken against the usual time and how
+many steps are done, working, failed, skipped or waiting; the working step is highlighted with its
+timer and followed on the canvas; each step shows how long it took or why it failed; the lines a
+record crossed are marked, with a moving dot on the line into the working step; and branches not
+taken are dimmed. Between runs the strip counts down to the next run and sums up the last one,
+names the step a failed run stopped at, and can replay the last run. A desktop lists the run's steps
+on one time axis beside the canvas; a phone has them in a sheet. Next runs come from a new
+`GET /api/workflows/{id}/schedule`. Streaming flows and the editor are unchanged.
 ### Fixed — flows recorded every message step by step, and nothing let you turn it down
 
 Hermod's own database kept growing because every flow saved from the editor recorded **every**

@@ -59,4 +59,7 @@ type StatusUpdate struct {
 	ErrorRate        float64            `json:"error_rate,omitempty"`
 	Backpressure     float64            `json:"backpressure,omitempty"`
 	PendingApprovals map[string]uint64  `json:"pending_approvals,omitempty"`
+	// Run is the run in progress, or the last one between runs: what each step
+	// did in it and which lines it crossed. Nil before the first run.
+	Run *RunProgress `json:"run,omitempty"`
 }

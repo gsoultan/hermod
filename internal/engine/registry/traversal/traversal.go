@@ -22,6 +22,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 	pkgengine "github.com/gsoultan/hermod/pkg/engine"
+	"github.com/gsoultan/hermod/pkg/engine/telemetry"
 )
 
 type Registry interface {
@@ -75,6 +76,11 @@ type WorkflowTraversal struct {
 	Routed   []pkgengine.RoutedMessage
 	RoutedMu sync.Mutex
 	Wg       sync.WaitGroup
+
+	// Run records this message's run for the canvas: each step's state and
+	// time, the lines crossed and the steps a branch left out. nil, the usual
+	// case, records nothing and costs one nil check per step.
+	Run *telemetry.RunRecorder
 
 	// InlineDelivered records that at least one sink node wrote this message
 	// itself. Such a node routes nothing on purpose, so without this the engine
@@ -202,6 +208,7 @@ func Release(t *WorkflowTraversal) {
 	t.Eng = nil
 	t.Telemetry = nil
 	t.EdgeIDs = nil
+	t.Run = nil
 	TraversalPool.Put(t)
 }
 
@@ -431,6 +438,9 @@ func (t *WorkflowTraversal) runNode(ctx context.Context, idx int, node *storage.
 	if node.Type == "source" {
 		t.Telemetry.count(idx)
 		t.Telemetry.sample(idx, node.ID, msg, time.Time{})
+		if t.Run != nil {
+			t.Run.StepDone(node.ID, time.Now(), 0, nil, 1)
+		}
 		// Every message in the returned slice is owned by the caller, which
 		// releases each one after handleResults — the same contract
 		// Registry.RunWorkflowNode implements by retaining when it passes the
@@ -455,6 +465,7 @@ func (t *WorkflowTraversal) runNode(ctx context.Context, idx int, node *storage.
 	// In flight from here to done, so a node that never returns shows as busy
 	// rather than as idle.
 	t.Telemetry.begin(idx, start)
+	t.Run.StepStarted(node.ID, start)
 	ended := false
 	defer func() {
 		// A panicking node is recovered by processNode; without this it would
@@ -482,6 +493,7 @@ func (t *WorkflowTraversal) runNode(ctx context.Context, idx int, node *storage.
 	done := time.Now()
 	t.Telemetry.end(idx, done)
 	ended = true
+	t.Run.StepDone(node.ID, done, done.Sub(start), err, len(msgs))
 
 	// Per-node count, errors and run time. The debugger pause above is
 	// outside the measured span, so a breakpoint does not read as a slow node.
@@ -578,6 +590,9 @@ func (t *WorkflowTraversal) handleResults(ctx context.Context, node *storage.Wor
 		if len(msgs) > 0 && TakesEdge(branch, t.edgeLabel(node.ID, targets, pos)) {
 			took = true
 			t.Telemetry.edge(nodeIdx, pos, len(msgs))
+			if t.Run != nil {
+				t.Run.Crossed(t.edgeID(node.ID, pos), len(msgs))
+			}
 			for _, msg := range msgs {
 				// Clone the message if it's going to multiple targets to avoid data races
 				// when nodes modify the message concurrently.
@@ -650,6 +665,15 @@ func (t *WorkflowTraversal) holdAtEdge(ctx context.Context, edgeID, targetID str
 	})
 }
 
+// edgeID is the canvas ID of source's pos-th out-edge, "" when it has none.
+func (t *WorkflowTraversal) edgeID(source string, pos int) string {
+	ids := t.EdgeIDs[source]
+	if pos >= len(ids) {
+		return ""
+	}
+	return ids[pos]
+}
+
 // edgeLabel is the label of the edge at targets[pos] in source's out-edges.
 // Adj lists a target once per edge, so the k-th time a target appears is the
 // k-th edge into it from source, and gets that edge's label. Looking the label
@@ -719,6 +743,7 @@ func (t *WorkflowTraversal) walkFrom(ctx context.Context, node *storage.Workflow
 		t.EdgeLabels, t.EdgeBreakpoints, t.InDegree, t.SinkNodeToIndex)
 	child.Telemetry = t.Telemetry
 	child.EdgeIDs = t.EdgeIDs
+	child.Run = t.Run
 
 	child.handleResults(ctx, node, []hermod.Message{msg}, branch, nil)
 	child.Wg.Wait()
@@ -777,6 +802,7 @@ func (t *WorkflowTraversal) pruneBranch(ctx context.Context, targetID string) {
 				return
 			}
 			// Reached only by pruned branches: prune what it feeds, too.
+			t.Run.Skipped(targetID)
 			for _, nextID := range t.Adj[targetID] {
 				t.pruneBranch(ctx, nextID)
 			}

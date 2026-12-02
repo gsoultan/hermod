@@ -11,6 +11,7 @@ import type { LogEntry } from '../../../../types';
 import type { FlowSample } from '../live/edgeFlow';
 import type { NodeBusy } from '../live/liveHealth';
 import type { EdgePause } from '../live/edgePauses';
+import type { RunProgress, RunReplay } from '../live/runProgress';
 import { remapBranchEdges } from '../nodes/branchHandleId';
 
 /** The graph a simulation ran on, as it stood when the run was asked for. */
@@ -125,6 +126,16 @@ export interface WorkflowState {
   nodeLatencies: Record<string, number>;
   /** The status feed is down, or a running workflow has gone silent. */
   statusFeedStale: boolean;
+  /** The run in progress, or the last one, as the status feed reports it. */
+  liveRun: RunProgress | null;
+  /** The run the canvas draws: the live one, or the moment a replay is at. */
+  shownRun: RunProgress | null;
+  /** The canvas draws runs rather than rates: a scheduled flow's read-only view. */
+  runView: boolean;
+  /** Keep the step working now in view. */
+  runFollow: boolean;
+  /** The last run playing back: which run, the wall time it began, and how fast. */
+  runReplay: RunReplay | null;
   /** Animate edges. Off keeps every state and number, without the motion. */
   pulseEnabled: boolean;
 
@@ -297,6 +308,11 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   edgePauses: {},
   nodeLatencies: {},
   statusFeedStale: false,
+  liveRun: null,
+  shownRun: null,
+  runView: false,
+  runFollow: true,
+  runReplay: null,
   pulseEnabled: true,
 
   setNodes: (nodes) => set((state) => {
