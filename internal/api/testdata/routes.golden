@@ -8,6 +8,7 @@
 /debug/pprof/profile
 /debug/pprof/symbol
 /debug/pprof/trace
+/iclock/
 /metrics
 DELETE /api/agents/{id}
 DELETE /api/environments/links/{id}
@@ -32,6 +33,7 @@ DELETE /api/workers/{id}
 DELETE /api/workflows/{id}
 DELETE /api/workspaces/{id}
 GET /api/agents/{id}
+GET /api/agents/{id}/devices/{device}/punches
 GET /api/approvals
 GET /api/approvals/{id}
 GET /api/auth/callback
