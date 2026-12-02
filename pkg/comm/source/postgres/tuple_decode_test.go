@@ -15,8 +15,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jackc/pglogrepl"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/gsoultan/caduceus/codec"
+	"github.com/gsoultan/caduceus/replication"
 )
 
 // The pgoutput tuple decoder is the only place a live CDC row is turned into
@@ -36,41 +36,34 @@ import (
 // integration tests beside them prove the same thing against a real
 // replication stream.
 
-func rel(cols ...pglogrepl.RelationMessageColumn) *pglogrepl.RelationMessage {
-	return &pglogrepl.RelationMessage{
+func rel(cols ...replication.RelationColumn) *replication.RelationMessage {
+	return &replication.RelationMessage{
 		RelationName: "orders",
 		Namespace:    "public",
-		Columns:      colPtrs(cols),
+		Columns:      cols,
 	}
 }
 
-func colPtrs(cols []pglogrepl.RelationMessageColumn) []*pglogrepl.RelationMessageColumn {
-	out := make([]*pglogrepl.RelationMessageColumn, len(cols))
-	for i := range cols {
-		c := cols[i]
-		out[i] = &c
-	}
-	return out
+func col(name string, oid uint32) replication.RelationColumn {
+	return replication.RelationColumn{Name: name, DataType: oid}
 }
 
-func col(name string, oid uint32) pglogrepl.RelationMessageColumn {
-	return pglogrepl.RelationMessageColumn{Name: name, DataType: oid}
+func tuple(cols ...replication.TupleColumn) *replication.TupleData {
+	return &replication.TupleData{Columns: cols}
 }
 
-func tuple(cols ...*pglogrepl.TupleDataColumn) *pglogrepl.TupleData {
-	return &pglogrepl.TupleData{Columns: cols}
+func text(s string) replication.TupleColumn {
+	return replication.TupleColumn{Kind: replication.TupleText, Data: []byte(s)}
 }
-
-func text(s string) *pglogrepl.TupleDataColumn {
-	return &pglogrepl.TupleDataColumn{DataType: 't', Data: []byte(s)}
+func null() replication.TupleColumn { return replication.TupleColumn{Kind: replication.TupleNull} }
+func toast() replication.TupleColumn {
+	return replication.TupleColumn{Kind: replication.TupleUnchanged}
 }
-func null() *pglogrepl.TupleDataColumn  { return &pglogrepl.TupleDataColumn{DataType: 'n'} }
-func toast() *pglogrepl.TupleDataColumn { return &pglogrepl.TupleDataColumn{DataType: 'u'} }
 
 const doc = `{"tier":"gold","addr":{"city":"Jakarta"},"tags":["a","b"]}`
 
 func TestTupleDecodeJSONBBecomesAnObject(t *testing.T) {
-	r := rel(col("id", pgtype.Int4OID), col("meta", pgtype.JSONBOID))
+	r := rel(col("id", codec.Int4), col("meta", codec.JSONB))
 	got, missing := decodeTuple(r, tuple(text("7"), text(doc)), nil)
 
 	if len(missing) != 0 {
@@ -95,7 +88,7 @@ func TestTupleDecodeJSONBBecomesAnObject(t *testing.T) {
 }
 
 func TestTupleDecodeJSONColumnToo(t *testing.T) {
-	r := rel(col("doc", pgtype.JSONOID))
+	r := rel(col("doc", codec.JSON))
 	got, _ := decodeTuple(r, tuple(text(doc)), nil)
 	if _, ok := got["doc"].(map[string]any); !ok {
 		t.Errorf("json column decoded to %T, want map[string]any", got["doc"])
@@ -105,7 +98,7 @@ func TestTupleDecodeJSONColumnToo(t *testing.T) {
 // A jsonb column holding an array or a scalar is still valid JSON and must not
 // be mangled into a string.
 func TestTupleDecodeJSONBArrayAndScalar(t *testing.T) {
-	r := rel(col("tags", pgtype.JSONBOID), col("n", pgtype.JSONBOID))
+	r := rel(col("tags", codec.JSONB), col("n", codec.JSONB))
 	got, _ := decodeTuple(r, tuple(text(`["a","b"]`), text(`42`)), nil)
 	if _, ok := got["tags"].([]any); !ok {
 		t.Errorf("tags is %T, want []any", got["tags"])
@@ -119,7 +112,7 @@ func TestTupleDecodeJSONBArrayAndScalar(t *testing.T) {
 // message. Postgres will not normally store it, but a corrupt WAL record or a
 // future type we misidentify should degrade to the old behaviour, not to a gap.
 func TestTupleDecodeInvalidJSONFallsBackToText(t *testing.T) {
-	r := rel(col("meta", pgtype.JSONBOID))
+	r := rel(col("meta", codec.JSONB))
 	got, _ := decodeTuple(r, tuple(text(`{not json`)), nil)
 	if got["meta"] != `{not json` {
 		t.Errorf("meta = %#v, want the raw text preserved", got["meta"])
@@ -127,7 +120,7 @@ func TestTupleDecodeInvalidJSONFallsBackToText(t *testing.T) {
 }
 
 func TestTupleDecodeNullStaysNull(t *testing.T) {
-	r := rel(col("meta", pgtype.JSONBOID))
+	r := rel(col("meta", codec.JSONB))
 	got, missing := decodeTuple(r, tuple(null()), nil)
 	v, present := got["meta"]
 	if !present || v != nil {
@@ -142,7 +135,7 @@ func TestTupleDecodeNullStaysNull(t *testing.T) {
 // value even when the new tuple says 'u' -- verified against a live stream in
 // TestJSONBToastUnchanged -- so the after-image can be completed from it.
 func TestTupleDecodeUnchangedToastRecoveredFromOldTuple(t *testing.T) {
-	r := rel(col("id", pgtype.Int4OID), col("email", pgtype.TextOID), col("meta", pgtype.JSONBOID))
+	r := rel(col("id", codec.Int4), col("email", codec.Text), col("meta", codec.JSONB))
 	old := tuple(text("7"), text("a@x.com"), text(doc))
 	newT := tuple(text("7"), text("b@x.com"), toast())
 
@@ -167,7 +160,7 @@ func TestTupleDecodeUnchangedToastRecoveredFromOldTuple(t *testing.T) {
 // there is nothing to recover from. Dropping the column silently is what caused
 // the data loss; the column stays out of the image, but the caller is told.
 func TestTupleDecodeUnrecoverableToastIsReported(t *testing.T) {
-	r := rel(col("id", pgtype.Int4OID), col("meta", pgtype.JSONBOID))
+	r := rel(col("id", codec.Int4), col("meta", codec.JSONB))
 	got, missing := decodeTuple(r, tuple(text("7"), toast()), nil)
 
 	if _, present := got["meta"]; present {
@@ -181,7 +174,7 @@ func TestTupleDecodeUnrecoverableToastIsReported(t *testing.T) {
 // An old tuple that is itself 'u' for that column is no better than no old
 // tuple at all.
 func TestTupleDecodeToastInBothTuplesIsReported(t *testing.T) {
-	r := rel(col("meta", pgtype.JSONBOID))
+	r := rel(col("meta", codec.JSONB))
 	got, missing := decodeTuple(r, tuple(toast()), tuple(toast()))
 	if _, present := got["meta"]; present {
 		t.Errorf("meta = %#v, want it absent", got["meta"])
@@ -194,7 +187,7 @@ func TestTupleDecodeToastInBothTuplesIsReported(t *testing.T) {
 // A tuple with more columns than the relation describes must not panic; the
 // existing decoders guarded on this and the guard has to survive the rewrite.
 func TestTupleDecodeIgnoresColumnsBeyondTheRelation(t *testing.T) {
-	r := rel(col("id", pgtype.Int4OID))
+	r := rel(col("id", codec.Int4))
 	got, _ := decodeTuple(r, tuple(text("7"), text("stray")), nil)
 	if len(got) != 1 || got["id"] != "7" {
 		t.Errorf("got %#v, want just id", got)
@@ -203,7 +196,7 @@ func TestTupleDecodeIgnoresColumnsBeyondTheRelation(t *testing.T) {
 
 // The whole point is that the after-image serialises as a real nested object.
 func TestTupleDecodeMarshalsAsNestedJSON(t *testing.T) {
-	r := rel(col("meta", pgtype.JSONBOID))
+	r := rel(col("meta", codec.JSONB))
 	got, _ := decodeTuple(r, tuple(text(doc)), nil)
 	b, err := json.Marshal(got)
 	if err != nil {

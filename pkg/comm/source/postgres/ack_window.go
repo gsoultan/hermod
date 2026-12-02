@@ -13,7 +13,7 @@ package postgres
 import (
 	"container/heap"
 
-	"github.com/jackc/pglogrepl"
+	"github.com/gsoultan/caduceus/replication"
 )
 
 // ackWindow turns out-of-order acknowledgements into the position that may be
@@ -36,17 +36,17 @@ import (
 // before emit records the handover, because the channel send comes first; it
 // is held in early until it does. The caller holds PostgresSource.mu.
 type ackWindow struct {
-	outstanding map[pglogrepl.LSN]int
-	early       map[pglogrepl.LSN]int
+	outstanding map[replication.LSN]int
+	early       map[replication.LSN]int
 	// low holds every outstanding position, and may hold some that are no
 	// longer: they are discarded when they reach the top.
 	low        lsnHeap
-	maxEmitted pglogrepl.LSN
-	safe       pglogrepl.LSN
+	maxEmitted replication.LSN
+	safe       replication.LSN
 }
 
 // emit records a change handed to the consumer.
-func (w *ackWindow) emit(lsn pglogrepl.LSN) {
+func (w *ackWindow) emit(lsn replication.LSN) {
 	w.maxEmitted = max(w.maxEmitted, lsn)
 	if n := w.early[lsn]; n > 0 {
 		if n == 1 {
@@ -56,7 +56,7 @@ func (w *ackWindow) emit(lsn pglogrepl.LSN) {
 		}
 	} else {
 		if w.outstanding == nil {
-			w.outstanding = make(map[pglogrepl.LSN]int)
+			w.outstanding = make(map[replication.LSN]int)
 		}
 		if w.outstanding[lsn] == 0 {
 			heap.Push(&w.low, lsn)
@@ -67,11 +67,11 @@ func (w *ackWindow) emit(lsn pglogrepl.LSN) {
 }
 
 // ack records one acknowledgement.
-func (w *ackWindow) ack(lsn pglogrepl.LSN) {
+func (w *ackWindow) ack(lsn replication.LSN) {
 	switch n := w.outstanding[lsn]; n {
 	case 0:
 		if w.early == nil {
-			w.early = make(map[pglogrepl.LSN]int)
+			w.early = make(map[replication.LSN]int)
 		}
 		w.early[lsn]++
 	case 1:
@@ -110,13 +110,13 @@ func (w *ackWindow) pending() bool { return len(w.outstanding) > 0 }
 
 func (w *ackWindow) reset() { *w = ackWindow{} }
 
-type lsnHeap []pglogrepl.LSN
+type lsnHeap []replication.LSN
 
 func (h lsnHeap) Len() int           { return len(h) }
 func (h lsnHeap) Less(i, j int) bool { return h[i] < h[j] }
 func (h lsnHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *lsnHeap) Push(x any) {
-	lsn, _ := x.(pglogrepl.LSN) // only ever pushed an LSN, by emit
+	lsn, _ := x.(replication.LSN) // only ever pushed an LSN, by emit
 	*h = append(*h, lsn)
 }
 func (h *lsnHeap) Pop() any {

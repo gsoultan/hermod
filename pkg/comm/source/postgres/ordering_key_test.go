@@ -13,9 +13,9 @@ package postgres
 import (
 	"testing"
 
+	"github.com/gsoultan/caduceus/codec"
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pglogrepl"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // ---------------------------------------------------------------------------
@@ -28,12 +28,12 @@ import (
 // says which columns are the key (Flags == 1); nothing read it.
 // ---------------------------------------------------------------------------
 
-func keyCol(name string, oid uint32) pglogrepl.RelationMessageColumn {
-	return pglogrepl.RelationMessageColumn{Name: name, DataType: oid, Flags: 1}
+func keyCol(name string, oid uint32) replication.RelationColumn {
+	return replication.RelationColumn{Name: name, DataType: oid, Flags: 1}
 }
 
 func TestOrderingKeyUsesThePrimaryKey(t *testing.T) {
-	r := rel(keyCol("id", pgtype.Int8OID), col("status", pgtype.TextOID))
+	r := rel(keyCol("id", codec.Int8), col("status", codec.Text))
 	tup := tuple(text("42"), text("shipped"))
 
 	got := relationOrderingKey(r, tup)
@@ -50,7 +50,7 @@ func TestOrderingKeyUsesThePrimaryKey(t *testing.T) {
 // Two changes to the same row must produce the same key even when the non-key
 // columns differ — that is the whole point.
 func TestTwoChangesToOneRowShareAKey(t *testing.T) {
-	r := rel(keyCol("id", pgtype.Int8OID), col("status", pgtype.TextOID))
+	r := rel(keyCol("id", codec.Int8), col("status", codec.Text))
 
 	first := relationOrderingKey(r, tuple(text("42"), text("pending")))
 	second := relationOrderingKey(r, tuple(text("42"), text("shipped")))
@@ -61,7 +61,7 @@ func TestTwoChangesToOneRowShareAKey(t *testing.T) {
 }
 
 func TestDifferentRowsGetDifferentKeys(t *testing.T) {
-	r := rel(keyCol("id", pgtype.Int8OID), col("status", pgtype.TextOID))
+	r := rel(keyCol("id", codec.Int8), col("status", codec.Text))
 
 	a := relationOrderingKey(r, tuple(text("42"), text("shipped")))
 	b := relationOrderingKey(r, tuple(text("43"), text("shipped")))
@@ -73,7 +73,7 @@ func TestDifferentRowsGetDifferentKeys(t *testing.T) {
 
 // A composite key has to use every key column, or two distinct rows collide.
 func TestCompositeKeyUsesEveryKeyColumn(t *testing.T) {
-	r := rel(keyCol("tenant", pgtype.TextOID), keyCol("id", pgtype.Int8OID), col("v", pgtype.TextOID))
+	r := rel(keyCol("tenant", codec.Text), keyCol("id", codec.Int8), col("v", codec.Text))
 
 	a := relationOrderingKey(r, tuple(text("acme"), text("1"), text("x")))
 	b := relationOrderingKey(r, tuple(other, text("1"), text("x")))
@@ -89,7 +89,7 @@ var other = text("globex")
 // identified. Returning a table-wide key is wrong (it would serialise the whole
 // table silently); returning nothing is honest and keeps today's parallelism.
 func TestNoKeyColumnsYieldsNoKey(t *testing.T) {
-	r := rel(col("a", pgtype.TextOID), col("b", pgtype.TextOID))
+	r := rel(col("a", codec.Text), col("b", codec.Text))
 
 	if got := relationOrderingKey(r, tuple(text("1"), text("2"))); got != "" {
 		t.Errorf("a keyless relation produced ordering key %q", got)
@@ -100,7 +100,7 @@ func TestNilRelationOrTupleIsSafe(t *testing.T) {
 	if got := relationOrderingKey(nil, tuple(text("1"))); got != "" {
 		t.Errorf("nil relation produced %q", got)
 	}
-	r := rel(keyCol("id", pgtype.Int8OID))
+	r := rel(keyCol("id", codec.Int8))
 	if got := relationOrderingKey(r, nil); got != "" {
 		t.Errorf("nil tuple produced %q", got)
 	}
@@ -109,17 +109,17 @@ func TestNilRelationOrTupleIsSafe(t *testing.T) {
 // The key is only useful if the handlers actually put it on the message. Each
 // CDC operation carries the row it changed, so each must stamp it.
 func TestCDCHandlersStampTheOrderingKey(t *testing.T) {
-	r := rel(keyCol("id", pgtype.Int8OID), col("status", pgtype.TextOID))
+	r := rel(keyCol("id", codec.Int8), col("status", codec.Text))
 	r.RelationID = 7
 
 	newSource := func() *PostgresSource {
-		p := &PostgresSource{relations: map[uint32]*pglogrepl.RelationMessage{7: r}}
+		p := &PostgresSource{relations: map[uint32]*replication.RelationMessage{7: r}}
 		return p
 	}
 	want := hermod.BuildOrderingKey("public", "orders", []string{"42"})
 
 	t.Run("insert", func(t *testing.T) {
-		m := newSource().handleInsert(100, &pglogrepl.InsertMessage{
+		m := newSource().handleInsert(100, &replication.InsertMessage{
 			RelationID: 7,
 			Tuple:      tuple(text("42"), text("new")),
 		})
@@ -129,7 +129,7 @@ func TestCDCHandlersStampTheOrderingKey(t *testing.T) {
 	})
 
 	t.Run("update", func(t *testing.T) {
-		m := newSource().handleUpdate(101, &pglogrepl.UpdateMessage{
+		m := newSource().handleUpdate(101, &replication.UpdateMessage{
 			RelationID: 7,
 			NewTuple:   tuple(text("42"), text("shipped")),
 		})
@@ -141,7 +141,7 @@ func TestCDCHandlersStampTheOrderingKey(t *testing.T) {
 	// A delete only has the old tuple, and it is the change most in need of
 	// ordering: a delete overtaking the update before it resurrects the row.
 	t.Run("delete", func(t *testing.T) {
-		m := newSource().handleDelete(102, &pglogrepl.DeleteMessage{
+		m := newSource().handleDelete(102, &replication.DeleteMessage{
 			RelationID: 7,
 			OldTuple:   tuple(text("42"), text("shipped")),
 		})
@@ -152,11 +152,11 @@ func TestCDCHandlersStampTheOrderingKey(t *testing.T) {
 
 	// All three changes to one row must agree, or they do not serialise.
 	t.Run("all three agree", func(t *testing.T) {
-		ins := hermod.OrderingKey(newSource().handleInsert(100, &pglogrepl.InsertMessage{
+		ins := hermod.OrderingKey(newSource().handleInsert(100, &replication.InsertMessage{
 			RelationID: 7, Tuple: tuple(text("42"), text("new"))}))
-		upd := hermod.OrderingKey(newSource().handleUpdate(101, &pglogrepl.UpdateMessage{
+		upd := hermod.OrderingKey(newSource().handleUpdate(101, &replication.UpdateMessage{
 			RelationID: 7, NewTuple: tuple(text("42"), text("shipped"))}))
-		del := hermod.OrderingKey(newSource().handleDelete(102, &pglogrepl.DeleteMessage{
+		del := hermod.OrderingKey(newSource().handleDelete(102, &replication.DeleteMessage{
 			RelationID: 7, OldTuple: tuple(text("42"), text("shipped"))}))
 
 		if ins != upd || upd != del {
@@ -182,10 +182,10 @@ func TestSnapshotAndCDCAgreeOnTheKey(t *testing.T) {
 	snap := <-p.msgChan
 	defer snap.Release()
 
-	r := rel(keyCol("id", pgtype.Int8OID), col("status", pgtype.TextOID))
+	r := rel(keyCol("id", codec.Int8), col("status", codec.Text))
 	r.RelationID = 7
-	cdcSrc := &PostgresSource{relations: map[uint32]*pglogrepl.RelationMessage{7: r}}
-	cdc := cdcSrc.handleUpdate(101, &pglogrepl.UpdateMessage{
+	cdcSrc := &PostgresSource{relations: map[uint32]*replication.RelationMessage{7: r}}
+	cdc := cdcSrc.handleUpdate(101, &replication.UpdateMessage{
 		RelationID: 7, NewTuple: tuple(text("42"), text("shipped"))})
 
 	if got, want := hermod.OrderingKey(snap), hermod.OrderingKey(cdc); got != want {

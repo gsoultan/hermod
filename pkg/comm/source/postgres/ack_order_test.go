@@ -13,12 +13,12 @@ package postgres
 import (
 	"testing"
 
-	"github.com/jackc/pglogrepl"
+	"github.com/gsoultan/caduceus/replication"
 
 	"github.com/gsoultan/hermod/pkg/comm/message"
 )
 
-func ackLSN(t *testing.T, p *PostgresSource, lsn pglogrepl.LSN) {
+func ackLSN(t *testing.T, p *PostgresSource, lsn replication.LSN) {
 	t.Helper()
 	m := message.AcquireMessage()
 	defer message.ReleaseMessage(m)
@@ -45,7 +45,7 @@ func TestAcknowledgedPositionIsTheContiguousLowWaterMark(t *testing.T) {
 	p.lastReceivedLSN = 9000
 	p.mu.Unlock()
 
-	for _, lsn := range []pglogrepl.LSN{100, 200, 300} {
+	for _, lsn := range []replication.LSN{100, 200, 300} {
 		p.noteEmitted(lsn)
 	}
 
@@ -93,7 +93,7 @@ func TestAcknowledgementBeforeEmissionIsRecorded(t *testing.T) {
 func TestAckWindowBehindAStuckChangeStaysSmall(t *testing.T) {
 	var w ackWindow
 	w.emit(1) // never acknowledged
-	for lsn := pglogrepl.LSN(2); lsn < 200_000; lsn++ {
+	for lsn := replication.LSN(2); lsn < 200_000; lsn++ {
 		w.emit(lsn)
 		w.ack(lsn)
 	}

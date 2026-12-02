@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pglogrepl"
+	"github.com/gsoultan/caduceus/replication"
 )
 
 const (
@@ -58,7 +58,7 @@ func formatWALBytes(n int64) string {
 
 // walBehind measures how much WAL the server holds past read. On a standby the
 // newest WAL is the replayed position, since pg_current_wal_lsn errors there.
-func (p *PostgresSource) walBehind(ctx context.Context, read pglogrepl.LSN) (int64, bool) {
+func (p *PostgresSource) walBehind(ctx context.Context, read replication.LSN) (int64, bool) {
 	p.mu.Lock()
 	pool := p.pool
 	p.mu.Unlock()

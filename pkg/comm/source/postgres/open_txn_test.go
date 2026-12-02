@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/jackc/pglogrepl"
 )
 
 // A stream that stops inside a transaction may read on to its Commit and
@@ -35,7 +35,7 @@ func TestADroppedRowKeepsItsTransactionOpenForReplay(t *testing.T) {
 
 	stopped, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := p.emit(stopped, pglogrepl.LSN(100), message.AcquireMessage()); err == nil {
+	if err := p.emit(stopped, replication.LSN(100), message.AcquireMessage()); err == nil {
 		t.Fatal("emit on a stopped stream with no reader handed the row over")
 	}
 	if p.mayFinishOpenTxn() {

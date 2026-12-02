@@ -1,0 +1,37 @@
+// Copyright (c) 2025 Gembit Soultan Shirazi. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-Hermod-Proprietary
+//
+// Governed by the Hermod Proprietary License; see LICENSE for the terms.
+// Every use, copy, change or distribution needs written permission.
+// May not be sold, resold or sublicensed to any third party.
+// Bundling it into a paid or hosted service for others is prohibited.
+// It is proprietary and confidential to Gembit Soultan Shirazi.
+// There is no warranty of any kind; it is provided "AS IS".
+
+package pgxutil
+
+import "github.com/gsoultan/caduceus/wire"
+
+// ParseWireConfig is ParseConfigAs for a caduceus connection: Hermod's own
+// keys (the pooler markers and pool_lookup_reserve) are stripped, which a
+// server would refuse as startup parameters, and the connection is named
+// appName unless the DSN or PGAPPNAME already names it. The second result
+// reports whether the string declares a pooler.
+//
+// caduceus drops the settings only pgx read (pool_max_conns,
+// statement_cache_capacity and the like), so a string written for pgx
+// connects unchanged.
+func ParseWireConfig(connString, appName string) (*wire.Config, bool, error) {
+	cleaned, pooled := stripPoolerParams(connString)
+	cfg, err := wire.ParseConfig(cleaned)
+	if err != nil {
+		return nil, pooled, err
+	}
+	if cfg.RuntimeParams == nil {
+		cfg.RuntimeParams = map[string]string{}
+	}
+	if cfg.RuntimeParams["application_name"] == "" {
+		cfg.RuntimeParams["application_name"] = appName
+	}
+	return cfg, pooled, nil
+}

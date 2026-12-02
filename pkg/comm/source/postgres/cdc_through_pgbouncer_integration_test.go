@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // A CDC source whose connection string went through PgBouncer was refused
@@ -50,7 +50,7 @@ func TestCDCThroughPgBouncerIsTriedNotRefused(t *testing.T) {
 		_ = conn.Close(t.Context())
 		t.Skip("this PgBouncer passes replication through")
 	}
-	var pgErr *pgconn.PgError
+	var pgErr *wire.Error
 	if !errors.As(err, &pgErr) {
 		t.Fatalf("openReplicationConn = %v; want PgBouncer's own refusal, not a refusal made before trying", err)
 	}

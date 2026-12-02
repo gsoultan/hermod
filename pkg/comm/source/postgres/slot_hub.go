@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
-	"github.com/jackc/pglogrepl"
 )
 
 // A replication slot admits one walsender, and every slot decodes the whole
@@ -43,13 +43,13 @@ type hubStream interface {
 	Close() error
 	setTables(ctx context.Context, tables []string) error
 	// confirmed is the position the stream has confirmed to the slot.
-	confirmed() pglogrepl.LSN
+	confirmed() replication.LSN
 	// setHold stops the stream confirming the slot past lsn, or with ok
 	// false lets it go on.
-	setHold(lsn pglogrepl.LSN, ok bool)
+	setHold(lsn replication.LSN, ok bool)
 	// rewind restarts the stream from the slot's confirmed position, and
 	// confirms nothing past from until it has.
-	rewind(from pglogrepl.LSN)
+	rewind(from replication.LSN)
 }
 
 // hubMember names a workflow on a shared slot, so the hub knows it again
@@ -66,10 +66,10 @@ const sharedSlotHoldLimit = 24 * time.Hour
 type absence struct {
 	// safe is the commit position up to which it acknowledged every
 	// transaction it was handed: replaying it more would be duplicates.
-	safe pglogrepl.LSN
+	safe replication.LSN
 	// freeze is where the slot was confirmed when it stopped, and must stay
 	// until it is back, so the slot can replay what it missed.
-	freeze pglogrepl.LSN
+	freeze replication.LSN
 	timer  *time.Timer
 }
 
@@ -165,7 +165,7 @@ type slotHub struct {
 	// absence.
 	absent map[hubMember]*absence
 	// complete is the newest commit whose changes have all been dispatched.
-	complete  pglogrepl.LSN
+	complete  replication.LSN
 	holdLimit time.Duration
 }
 
@@ -292,7 +292,7 @@ func (h *slotHub) expire(member hubMember, away *absence) {
 // applyHoldLocked holds the stream at the earliest place a stopped workflow
 // needs, or releases it.
 func (h *slotHub) applyHoldLocked() {
-	var hold pglogrepl.LSN
+	var hold replication.LSN
 	held := false
 	for _, away := range h.absent {
 		if !held || away.freeze < hold {
@@ -486,7 +486,7 @@ func (h *slotHub) route(ctx context.Context, msg hermod.Message) {
 		return
 	}
 	msg.Release()
-	commit, err := pglogrepl.ParseLSN(raw)
+	commit, err := replication.ParseLSN(raw)
 	if err != nil {
 		return
 	}
@@ -546,7 +546,7 @@ func (h *slotHub) dispatch(ctx context.Context, msg hermod.Message) {
 // targetsLocked picks the workflows msg goes to and counts it as owed by each.
 func (h *slotHub) targetsLocked(msg hermod.Message, lsn string) []*hubSubscription {
 	commit := commitOf(msg)
-	row, _ := pglogrepl.ParseLSN(lsn)
+	row, _ := replication.ParseLSN(lsn)
 	var targets []*hubSubscription
 	for sub := range h.subs {
 		if sub.match.matches(msg.Schema(), msg.Table()) && !sub.hasLocked(commit, row) {
@@ -584,17 +584,17 @@ type hubSubscription struct {
 	// and skip is where it left off when it last stopped: together they say
 	// which transactions it has acknowledged in full, which a replay skips.
 	window ackWindow
-	skip   pglogrepl.LSN
+	skip   replication.LSN
 	// handedCommit and handedRow are the newest change it was handed.
-	handedCommit pglogrepl.LSN
-	handedRow    pglogrepl.LSN
+	handedCommit replication.LSN
+	handedRow    replication.LSN
 }
 
 // hasLocked reports whether this workflow has the change at row, in the
 // transaction committed at commit, already: it acknowledged that transaction
 // in full, or it is the newest one and the change is one it was handed. A
 // change with no commit position is never skipped.
-func (s *hubSubscription) hasLocked(commit, row pglogrepl.LSN) bool {
+func (s *hubSubscription) hasLocked(commit, row replication.LSN) bool {
 	if commit == 0 {
 		return false
 	}
@@ -607,7 +607,7 @@ func (s *hubSubscription) hasLocked(commit, row pglogrepl.LSN) bool {
 // noteHandedLocked records the newest change this workflow was handed. A
 // transaction's changes arrive in order, so a replay of the newest one is
 // skipped up to here and delivered from there on.
-func (s *hubSubscription) noteHandedLocked(commit, row pglogrepl.LSN) {
+func (s *hubSubscription) noteHandedLocked(commit, row replication.LSN) {
 	if commit == 0 {
 		return
 	}
@@ -622,7 +622,7 @@ func (s *hubSubscription) noteHandedLocked(commit, row pglogrepl.LSN) {
 // of that transaction may not have arrived yet. A transaction is known whole
 // once the stream says it is complete (markCommitted), or a later one has
 // begun; until then the newest stays open.
-func (s *hubSubscription) doneLocked() pglogrepl.LSN {
+func (s *hubSubscription) doneLocked() replication.LSN {
 	if safe := s.window.safe; safe < s.window.maxEmitted || safe <= s.hub.complete {
 		return safe
 	}
@@ -630,12 +630,12 @@ func (s *hubSubscription) doneLocked() pglogrepl.LSN {
 }
 
 // commitOf is the commit position of the transaction msg belongs to, or 0.
-func commitOf(msg hermod.Message) pglogrepl.LSN {
+func commitOf(msg hermod.Message) replication.LSN {
 	raw := msg.Metadata()["commit_lsn"]
 	if raw == "" {
 		return 0
 	}
-	lsn, err := pglogrepl.ParseLSN(raw)
+	lsn, err := replication.ParseLSN(raw)
 	if err != nil {
 		return 0
 	}
