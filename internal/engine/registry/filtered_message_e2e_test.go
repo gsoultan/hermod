@@ -156,8 +156,13 @@ func TestARecordAFilterDropsIsAcknowledged(t *testing.T) {
 	}) {
 		t.Fatalf("the record the filter kept was never delivered")
 	}
-	waitUntil(t, 2*time.Second, "the dropped record to be acknowledged", func() bool {
-		return src.wasAcked("dropped")
+	// The sink counts a record before the engine acknowledges it to the
+	// source, and the filtered record is usually acknowledged first. Waiting on
+	// the dropped record alone therefore returned at once and checked the kept
+	// one's acknowledgement while it was still on its way, which failed under
+	// CI load. Wait for both.
+	waitUntil(t, 2*time.Second, "both records to be acknowledged", func() bool {
+		return src.wasAcked("kept") && src.wasAcked("dropped")
 	})
 
 	if !src.wasAcked("kept") {
