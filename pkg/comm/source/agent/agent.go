@@ -193,27 +193,16 @@ func zktecoPunch(d agenthub.Delivery, body map[string]any) (string, bool) {
 	if d.DeviceKind != storage.AgentDeviceZKTeco {
 		return "", false
 	}
-	var rec struct {
-		DeviceSN   string `json:"device_sn"`
-		UID        int    `json:"uid"`
-		UserID     string `json:"user_id"`
-		Name       string `json:"name"`
-		Time       string `json:"time"`
-		VerifyCode int    `json:"verify_code"`
-		StateCode  int    `json:"state_code"`
-		WorkCode   int    `json:"work_code"`
-	}
 	var a zkteco.Attendance
 	punch, err := func() (map[string]any, error) {
-		if err := json.Unmarshal(d.Record.GetRaw(), &rec); err != nil {
+		var err error
+		if a, err = zkteco.FromAgent(d.Record.GetRaw()); err != nil {
 			return nil, err
 		}
 		loc, err := time.LoadLocation(d.TimeZone) // "" is UTC
 		if err != nil {
 			return nil, err
 		}
-		a = zkteco.Attendance{DeviceSN: rec.DeviceSN, UserID: rec.UserID, Name: rec.Name, UID: rec.UID,
-			LocalTime: rec.Time, StateCode: rec.StateCode, VerifyCode: rec.VerifyCode, WorkCode: rec.WorkCode}
 		return a.Body(loc)
 	}()
 	if err != nil {

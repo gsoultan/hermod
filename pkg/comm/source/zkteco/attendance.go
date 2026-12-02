@@ -8,7 +8,6 @@
 // It is proprietary and confidential to Gembit Soultan Shirazi.
 // There is no warranty of any kind; it is provided "AS IS".
 
-
 // Package zkteco turns ZKTeco attendance punches into JSON: the ones a
 // hermod-agent reads from a clock over port 4370, and the ones a clock in
 // ADMS (push) mode sends to Hermod itself.

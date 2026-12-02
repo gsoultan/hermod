@@ -28,6 +28,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,10 @@ type agentState struct {
 	ledger ledger
 	sess   *session
 	subs   map[*Subscription]struct{}
+
+	// recent are a ZKTeco clock's latest punches by device id, newest
+	// first, for its device page. Memory only.
+	recent map[string][]*pb.Record
 
 	unrouted    uint64
 	connectedAt time.Time
@@ -542,7 +547,34 @@ func (h *Hub) accept(id string, sess *session, rec *pb.Record) (Delivery, []*Sub
 		}
 	}
 	dev := st.devices[rec.GetDeviceId()]
+	if dev.kind == storage.AgentDeviceZKTeco {
+		st.remember(rec)
+	}
 	return Delivery{AgentID: id, DeviceName: dev.name, DeviceKind: dev.kind, TimeZone: dev.timeZone, Record: rec}, subs
+}
+
+// recentPunches is how many of a clock's punches its device page shows.
+const recentPunches = 20
+
+func (st *agentState) remember(rec *pb.Record) {
+	if st.recent == nil {
+		st.recent = map[string][]*pb.Record{}
+	}
+	id := rec.GetDeviceId()
+	list := append([]*pb.Record{rec}, st.recent[id]...)
+	st.recent[id] = list[:min(len(list), recentPunches)]
+}
+
+// Recent returns a ZKTeco clock's latest punches, newest first, and the zone
+// its times are in. It is empty for any other device, and after a restart.
+func (h *Hub) Recent(agentID, deviceID string) ([]*pb.Record, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st, ok := h.agents[agentID]
+	if !ok {
+		return nil, ""
+	}
+	return slices.Clone(st.recent[deviceID]), st.devices[deviceID].timeZone
 }
 
 // Delivery is one record for a workflow.

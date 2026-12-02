@@ -55,6 +55,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/agents/{id}/token", h.EditorOnly(h.ReplaceToken))
 	mux.Handle("DELETE /api/agents/{id}", h.EditorOnly(h.DeleteAgent))
 	mux.Handle("POST /api/agents/{id}/devices/{device}/commands/{name}", h.EditorOnly(h.RunCommand))
+	mux.HandleFunc("GET /api/agents/{id}/devices/{device}/punches", h.RecentPunches)
 }
 
 // agentView is an agent as the API shows it: what is stored, and whether it

@@ -8,7 +8,6 @@
 // It is proprietary and confidential to Gembit Soultan Shirazi.
 // There is no warranty of any kind; it is provided "AS IS".
 
-
 package zkteco
 
 import (
@@ -65,6 +64,19 @@ func TestCodesHaveNames(t *testing.T) {
 	for code, want := range map[int]string{0: "password", 1: "fingerprint", 2: "card", 15: "face", 25: "palm", 99: "unknown"} {
 		if got := Verify(code); got != want {
 			t.Errorf("Verify(%d) = %q, want %q", code, got, want)
+		}
+	}
+}
+
+func TestFromAgentReadsTheAgentsRecord(t *testing.T) {
+	a, err := FromAgent([]byte(`{"type":"attendance","device_sn":"SN1","uid":7,"user_id":"1024","name":"Siti","time":"2026-12-02T08:57:13","verify_code":15,"state_code":1,"work_code":3}`))
+	want := Attendance{DeviceSN: "SN1", UID: 7, UserID: "1024", Name: "Siti", LocalTime: "2026-12-02T08:57:13", VerifyCode: 15, StateCode: 1, WorkCode: 3}
+	if err != nil || a != want {
+		t.Fatalf("FromAgent = %+v, %v", a, err)
+	}
+	for _, bad := range []string{"nope", `{"type":"other"}`, `{"type":"attendance","user_id":"1"}`} {
+		if _, err := FromAgent([]byte(bad)); err == nil {
+			t.Errorf("FromAgent(%s) was accepted", bad)
 		}
 	}
 }
