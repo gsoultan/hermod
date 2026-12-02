@@ -81,3 +81,10 @@ Verified on PostgreSQL 16: `HERMOD_INTEGRATION=1 POSTGRES_DSN=... go test -race
 sink's 2PC tests, `max_slot_wal_keep_size=1MB -c max_wal_size=32MB` for the lost-slot test) and
 `pkg/comm/sink/postgres`; registry `TestE2E*` need a server on localhost:5432 with databases
 `hermod_metadata`, `hermod_test_source`, `hermod_test_sink`.
+
+**caduceus v0.2.1 (pinned after step 3).** `replication.WALRecord.End()` is gone: Start plus the
+decoded message's length was never a WAL position (pglogrepl examples used the same sum). A
+large value moved it past unsent transactions, and confirming it let the server skip them. The
+source now uses `xld.Start` as a change's position and `CommitMessage.TransactionEndLSN` when
+finishing an open transaction (`received_position_test.go`). Message `lsn` metadata is the
+record's start now, a little lower than before; `commit_lsn` is unchanged.
