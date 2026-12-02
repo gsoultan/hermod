@@ -78,6 +78,7 @@ func (p *PostgresSource) newHubStream(logs hermod.Logger) hubStream {
 	stream.persistentSlot = persistent
 	stream.initialLoad = initialLoad
 	stream.afterEmit = afterEmit
+	stream.standbyInterval = p.standbyInterval
 	stream.acceptedGap = acceptedGap
 	stream.server, stream.seenSlot = server, seenSlot
 	stream.logger = logs

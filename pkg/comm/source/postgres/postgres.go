@@ -179,6 +179,11 @@ type PostgresSource struct {
 	// therefore how long silence must last to mean something. Zero means the
 	// server sends no keepalives, so silence proves nothing.
 	walSenderTimeout atomic.Int64
+
+	// standbyInterval overrides standbyMessageTimeout; tests shorten it.
+	standbyInterval time.Duration
+	// lastDecodingLog rate-limits the "CDC decoding" line; stream goroutine only.
+	lastDecodingLog time.Time
 	// afterEmit, when set, runs on the stream goroutine once a change has been
 	// handed to consumers. Tests use it to hold the stream between a row and
 	// the record that commits it; it is nil in production.
@@ -762,7 +767,23 @@ func (p *PostgresSource) Read(ctx context.Context) (hermod.Message, error) {
 // without periodic heartbeats the replication connection is silently dropped
 // after some idle time and CDC stops delivering changes. Sending well within
 // that window keeps the connection alive across quiet periods.
+//
+// Each of these updates also asks the server to reply. A walsender reading WAL
+// it already has (state "catchup") sends a keepalive only when its client has
+// been quiet for wal_sender_timeout/2, which this cadence never allows; and WAL
+// holding nothing for the flow's tables sends no data. Without the request a
+// catch-up was silence for as long as it lasted, the engine's stream-silence
+// watchdog took it for a dead stream, and the rebuild restarted decoding from
+// the slot's restart_lsn, so a long enough catch-up never finished.
 const standbyMessageTimeout = 10 * time.Second
+
+// standbyEvery is how often this source sends its periodic standby update.
+func (p *PostgresSource) standbyEvery() time.Duration {
+	if p.standbyInterval > 0 {
+		return p.standbyInterval
+	}
+	return standbyMessageTimeout
+}
 
 // idleHeartbeatLogInterval controls how often an INFO "awaiting changes" line
 // is emitted to the live log while the replication stream is connected but no
@@ -1159,7 +1180,7 @@ func (p *PostgresSource) refreshWalSenderTimeout(ctx context.Context) {
 // periodic Standby Status Updates (heartbeats) even when no changes arrive,
 // keeping the connection alive within Postgres' wal_sender_timeout window.
 func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) error {
-	nextStandby := time.Now().Add(standbyMessageTimeout)
+	nextStandby := time.Now().Add(p.standbyEvery())
 	nextHeartbeatLog := time.Now().Add(idleHeartbeatLogInterval)
 	// A stream always starts at a transaction boundary.
 	p.inTxn, p.txnRowDropped = false, false
@@ -1184,11 +1205,9 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *pgx.Conn) erro
 			// Periodically surface an INFO heartbeat to the live log so an
 			// idle-but-healthy source is clearly distinguishable from a dead
 			// one (otherwise the live log stays empty and looks broken).
+			p.probeSilentWalsender(ctx, conn)
 			if time.Now().After(nextHeartbeatLog) {
-				p.log("INFO", "CDC connected, awaiting changes",
-					"slot", p.slotName,
-					"publication", p.publicationName,
-					"last_received_lsn", p.snapshotLastReceivedLSN().String())
+				p.logStreamHeartbeat(ctx)
 				nextHeartbeatLog = time.Now().Add(idleHeartbeatLogInterval)
 			}
 			continue
@@ -1218,10 +1237,10 @@ func (p *PostgresSource) maybeSendStandby(ctx context.Context, conn *pgx.Conn, n
 	if time.Now().Before(*next) {
 		return nil
 	}
-	if err := p.sendStandbyStatus(ctx, conn); err != nil {
+	if err := p.sendStandbyUpdate(ctx, conn, true); err != nil {
 		return fmt.Errorf("send standby status update: %w", err)
 	}
-	*next = time.Now().Add(standbyMessageTimeout)
+	*next = time.Now().Add(p.standbyEvery())
 	return nil
 }
 
@@ -1287,15 +1306,27 @@ func (p *PostgresSource) flushPosition() pglogrepl.LSN {
 }
 
 func (p *PostgresSource) sendStandbyStatus(ctx context.Context, conn *pgx.Conn) error {
+	return p.sendStandbyUpdate(ctx, conn, false)
+}
+
+// sendStandbyUpdate reports the positions, and with requestReply asks the
+// server to answer with a keepalive straight away.
+func (p *PostgresSource) sendStandbyUpdate(ctx context.Context, conn *pgx.Conn, requestReply bool) error {
+	return pglogrepl.SendStandbyStatusUpdate(ctx, conn.PgConn(), p.standbyStatus(requestReply))
+}
+
+// standbyStatus builds the standby status update for the current positions.
+func (p *PostgresSource) standbyStatus(requestReply bool) pglogrepl.StandbyStatusUpdate {
 	p.mu.Lock()
 	write := p.lastReceivedLSN
 	p.mu.Unlock()
 	flush := p.flushPosition()
-	return pglogrepl.SendStandbyStatusUpdate(ctx, conn.PgConn(), pglogrepl.StandbyStatusUpdate{
+	return pglogrepl.StandbyStatusUpdate{
 		WALWritePosition: write,
 		WALFlushPosition: flush,
 		WALApplyPosition: flush,
-	})
+		ReplyRequested:   requestReply,
+	}
 }
 
 // handleReplicationMessage dispatches a single backend message received on the

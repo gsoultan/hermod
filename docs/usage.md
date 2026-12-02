@@ -211,7 +211,21 @@ You can download the latest binaries and packages (`.deb`, `.rpm`, `.apk`) from 
      lost, because un-acknowledged changes replay from the replication slot.
    - `Source stream has gone silent: not even a keepalive has arrived` — the replication
      connection is open and the slot still reports it attached, but the server has stopped
-     serving it. Look at the source database, not the sinks.
+     serving it. Look at the source database, not the sinks. Every standby update Hermod
+     sends asks the server to reply, so a stream the server is still serving is never silent,
+     including while it reads a large backlog.
+   - `CDC catching up: the server is reading WAL kept for the slot` — the stream is healthy
+     and working through WAL retained while it was behind (the walsender shows state
+     `catchup`). `behind` says how much is left. Rows for the flow arrive as it reaches them;
+     WAL for other tables passes without producing any. Leave it running: a restart sends the
+     server back to the slot's oldest kept position and the catch-up starts over.
+   - `CDC connected, awaiting changes` — the stream is level with the server and nothing
+     has changed in the flow's tables.
+   - `CDC decoding: the server is working through a large transaction` — the stream is
+     silent because PostgreSQL is replaying one transaction bigger than
+     `logical_decoding_work_mem` and sends nothing until it is done. Hermod has checked that
+     the walsender is busy (on the CPU or reading WAL), so it does not count the silence
+     against the stream. Leave it running.
    - `Workflow stalled again while the last automatic restart was still settling` — informational.
      The previous rebuild is being given its chance; backoff widens with each attempt.
    - `Workflow stalled but automatic recovery is exhausted; manual intervention required` — the
