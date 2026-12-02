@@ -271,7 +271,9 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   tags: [],
   cron: '',
   retentionDays: null,
-  traceSampleRate: 1.0,
+  // One message in a hundred. Every recorded step is stored with its payload,
+  // so recording every message was the largest writer to Hermod's database.
+  traceSampleRate: 0.01,
   traceRetention: '7d',
   auditRetention: '30d',
   cpuRequest: 0,

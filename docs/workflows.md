@@ -129,7 +129,7 @@ compare readings over time appear after about two minutes and 100 messages.
 | Source is falling behind | Lag is above 10,000 and still growing |
 | Step is sometimes very slow | 95% of a step's runs finish within a time at least 8 times its median, and at least 100 ms |
 | Lookup cache is off | A DB or API lookup has `ttl` set to `0` |
-| Runs are not being recorded | Trace sampling is off |
+| Runs are not being recorded | Record runs step by step is Off in Flow settings |
 
 Run times are counted in doubling buckets, so "95% of runs finish within" is an upper bound
 accurate to a factor of two.
@@ -273,6 +273,26 @@ rewrite at 5,784, returning the same rows.
 
 On a database other than PostgreSQL only the text is read; the tab says index advice needs a
 PostgreSQL plan, and nothing reaches the database, so nothing is audited.
+
+## Recording runs, and what it costs in storage
+
+**Flow settings** in the editor's menu decides how much of a flow's traffic Hermod keeps for the
+**Runs** tab, and for how long:
+
+- **Record runs step by step**: the share of messages recorded with every step's data. Off, 1, 5,
+  10 or 25 in 100, or every message. A new flow records 1 in 100. Recording is decided per message,
+  so a recorded message has all its steps. Manual runs are always recorded.
+- **Trace Retention**: how long recorded runs are kept (1 day to 90 days, or indefinitely).
+- **Audit Log Retention**: how long the audit log is kept. The audit log is shared by the whole
+  deployment, so it is kept for the longest window any flow asks for.
+
+Recorded runs are the largest thing Hermod writes to its own database: one row per step, each with
+its payload (compressed, and stored once per message when steps do not change it). Storage grows
+with messages per second × share recorded × steps × retention. Recording every message of a busy flow
+for a week can take tens of gigabytes; 1 in 100 takes a hundredth of that.
+
+Logs are kept for **Settings › Platform › Log Retention (Days)** (30 by default; 0 keeps them
+forever). The hourly sweep deletes what is past each window.
 
 ## Workflows as MCP tools
 

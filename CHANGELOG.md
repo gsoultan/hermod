@@ -7,6 +7,27 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — flows recorded every message step by step, and nothing let you turn it down
+
+Hermod's own database kept growing because every flow saved from the editor recorded **every**
+message for the Runs tab: each step, with its payload, kept 7 days. The editor set the rate to 100%
+by itself and showed no control for it, and a flow set to record nothing (through the API or the
+advisor's suggested fix) went back to 100% the next time anything in it was saved, because the
+server leaves a rate of 0 out of the workflow and the editor read the missing field as 100%. The
+flow's Trace Retention and Audit Log Retention dropdowns were drawn but connected to nothing, so
+choosing "1 Day" changed nothing. And **Settings › Platform › Log Retention (Days)** was saved but
+never read: logs were always kept 30 days.
+
+- A new flow records 1 message in 100. The flow's settings now show **Record runs step by step**
+  (Off, 1, 5, 10 or 25 in 100, or every message), and a missing rate loads as Off.
+- Trace Retention and Audit Log Retention are saved with the flow.
+- The hourly sweep keeps logs for the chosen Log Retention (Days); 0 keeps them forever, and a flow's
+  own window still wins. Nothing saved, or a value that is not a whole number of days, keeps 30.
+
+Deleted rows free space inside PostgreSQL's tables for new rows, but the files do not shrink. To give
+the space back to the disk after the sweep has caught up, run `VACUUM (FULL, ANALYZE)` on the largest
+tables in a maintenance window (it locks the table), or use `pg_repack` to do it online.
+
 ### Added — every error in every flow, in one place
 
 Seeing why flows failed meant opening each flow and reading its log, runs and dead letters one by one;
