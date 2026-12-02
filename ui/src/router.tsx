@@ -13,6 +13,7 @@ const SinksPage = lazy(async () => ({ default: (await import('./pages/sinks/Sink
 const AddSinkPage = lazy(async () => ({ default: (await import('./pages/sinks/AddSinkPage')).AddSinkPage }))
 const EditSinkPage = lazy(async () => ({ default: (await import('./pages/sinks/EditSinkPage')).EditSinkPage }))
 const AgentDetailPage = lazy(async () => ({ default: (await import('./pages/agents/AgentDetailPage')).AgentDetailPage }))
+const ClockPage = lazy(async () => ({ default: (await import('./pages/agents/ClockPage')).ClockPage }))
 const UsersPage = lazy(async () => ({ default: (await import('./pages/admin/UsersPage')).UsersPage }))
 const ProfilePage = lazy(async () => ({ default: (await import('./pages/system/ProfilePage')).ProfilePage }))
 const AboutPage = lazy(async () => ({ default: (await import('./pages/system/AboutPage')).AboutPage }))
@@ -243,6 +244,17 @@ const agentRoute = createRoute({
   component: () => (
     <Suspense fallback={<Center h="100vh"><Loader size="xl" /></Center>}>
       <AgentDetailPage />
+    </Suspense>
+  ),
+})
+
+// A ZKTeco clock claimed on an agent: its status and latest punches.
+const clockRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agents/$agentId/devices/$deviceId',
+  component: () => (
+    <Suspense fallback={<Center h="100vh"><Loader size="xl" /></Center>}>
+      <ClockPage />
     </Suspense>
   ),
 })
@@ -804,6 +816,7 @@ const routeTree = rootRoute.addChildren([
     editSourceRoute,
   ]),
   agentRoute,
+  clockRoute,
   sinksRoute.addChildren([
     sinksIndexRoute,
     addSinkRoute,

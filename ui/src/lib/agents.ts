@@ -12,7 +12,7 @@ import type { Tone } from '@/components/rows'
  * rule here.
  */
 
-export type DeviceKind = 'serial' | 'tcp' | 'udp' | 'modbus' | 'hid'
+export type DeviceKind = 'serial' | 'tcp' | 'udp' | 'modbus' | 'hid' | 'zkteco'
 
 export interface AgentSerial {
   baud_rate: number
@@ -51,6 +51,39 @@ export interface AgentHID {
   mode: 'keyboard' | 'raw' | string
 }
 
+/**
+ * A ZKTeco attendance clock read over port 4370 (internal/storage/agents_zkteco.go).
+ * comm_key is write-only: the server never returns it, only comm_key_set.
+ * Sending it empty keeps the saved key; "0" clears it.
+ */
+export interface AgentZKTeco {
+  address: string
+  udp?: boolean
+  comm_key?: string
+  comm_key_set?: boolean
+  time_zone?: string
+  live?: boolean
+  check_interval_s?: number
+  read_users?: boolean
+  from_start?: boolean
+  timeout_ms?: number
+}
+
+/** What a ZKTeco clock reported at the agent's last read. Times are its wall clock. */
+export interface AgentZKTecoStatus {
+  serial_number?: string
+  model?: string
+  firmware?: string
+  platform?: string
+  users: number
+  punches: number
+  punch_capacity: number
+  clock?: string
+  clock_read_at?: string
+  last_punch?: string
+  error?: string
+}
+
 export interface AgentFraming {
   kind: string
   delimiter_hex?: string
@@ -79,6 +112,7 @@ export interface AgentDevice {
   udp?: AgentUDP
   modbus?: AgentModbus
   hid?: AgentHID
+  zkteco?: AgentZKTeco
   framing: AgentFraming
   allow_commands?: boolean
   commands?: AgentCommand[]
@@ -96,6 +130,7 @@ export interface AgentPort {
   present: boolean
   discovered_by?: string
   service?: string
+  zkteco?: AgentZKTecoStatus
 }
 
 export interface AgentSpool {
@@ -154,6 +189,7 @@ export const DEVICE_KINDS: { value: DeviceKind; label: string }[] = [
   { value: 'udp', label: 'UDP datagrams' },
   { value: 'modbus', label: 'Modbus (TCP or RTU)' },
   { value: 'hid', label: 'USB HID (barcode scanner)' },
+  { value: 'zkteco', label: 'ZKTeco attendance (port 4370)' },
 ]
 
 /** A vhost an agent can belong to: a real one, not the "every vhost" filter. */
@@ -266,14 +302,35 @@ export function newDevice(kind: DeviceKind): AgentDevice {
       }
     case 'hid':
       return { ...base, hid: { mode: 'keyboard' }, framing: { kind: '' } }
+    case 'zkteco':
+      return { ...base, framing: { kind: '' }, zkteco: { address: '', live: true, check_interval_s: 60, time_zone: localZone() } }
+  }
+}
+
+/** Every IANA zone the browser knows, UTC first, for a clock's time zone. */
+export function timeZones(current?: string): string[] {
+  let all: string[] = []
+  try {
+    all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []
+  } catch { /* an old browser: the current value and UTC */ }
+  return [...new Set(['UTC', ...(current ? [current] : []), ...all])]
+}
+
+/** The browser's IANA zone, a clock's most likely one; empty when unknown. */
+export function localZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  } catch {
+    return ''
   }
 }
 
 /** Settings to start from for a device the agent found by itself. */
 export function deviceFromPort(p: AgentPort): AgentDevice {
-  const kind = (['serial', 'tcp', 'udp', 'modbus', 'hid'].includes(p.kind) ? p.kind : 'serial') as DeviceKind
+  const kind = (['serial', 'tcp', 'udp', 'modbus', 'hid', 'zkteco'].includes(p.kind) ? p.kind : 'serial') as DeviceKind
   const d: AgentDevice = { ...newDevice(kind), device_id: p.device_id, name: p.product ?? '' }
   if (d.tcp) d.tcp = { ...d.tcp, address: p.port ?? '' }
+  if (d.zkteco) d.zkteco = { ...d.zkteco, address: p.port ?? '' }
   if (d.modbus) d.modbus = { ...d.modbus, address: p.port ?? '' }
   return d
 }
@@ -311,6 +368,11 @@ export function cleanDevice(d: AgentDevice): AgentDevice {
   if (d.kind === 'tcp' && d.tcp) out.tcp = { ...d.tcp, address: d.tcp.address.trim() }
   if (d.kind === 'udp' && d.udp) out.udp = nonEmpty({ ...d.udp, address: d.udp.address.trim() })
   if (d.kind === 'hid' && d.hid) out.hid = d.hid
+  if (d.kind === 'zkteco' && d.zkteco) {
+    // comm_key_set is the server's to say; an empty key keeps the saved one.
+    const { comm_key_set: _set, ...z } = d.zkteco
+    out.zkteco = nonEmpty({ ...z, address: z.address.trim(), comm_key: z.comm_key?.trim() })
+  }
   if (d.kind === 'modbus' && d.modbus) {
     const m = nonEmpty({ ...d.modbus })
     if (rtu) delete m.address
@@ -344,6 +406,8 @@ export function describeDevice(d: AgentDevice): string {
     }
     case 'hid':
       return `USB HID · ${d.hid?.mode || 'keyboard'}`
+    case 'zkteco':
+      return `ZKTeco · ${d.zkteco?.address ?? ''} · ${d.zkteco?.live ? 'live punches' : `every ${d.zkteco?.check_interval_s || 60} s`}`
     default:
       return d.kind
   }
@@ -352,9 +416,56 @@ export function describeDevice(d: AgentDevice): string {
 /** "USB serial · /dev/ttyUSB0 · FT232R", for a device the agent found. */
 export function describePort(p: AgentPort): string {
   const how = p.discovered_by === 'mdns' ? `Found by mDNS${p.service ? ` (${p.service})` : ''}`
-    : p.discovered_by === 'scan' ? 'Found by the Modbus scan'
+    : p.discovered_by === 'scan' ? (p.kind === 'zkteco' ? 'Found by the ZKTeco scan' : 'Found by the Modbus scan')
     : p.kind === 'hid' ? 'USB HID' : p.kind === 'serial' ? 'Serial port' : p.kind.toUpperCase()
-  return [how, p.port, p.product].filter(Boolean).join(' · ')
+  const sn = p.kind === 'zkteco' && p.serial_number ? `SN ${p.serial_number}` : ''
+  return [how, p.port, p.product, sn].filter(Boolean).join(' · ')
+}
+
+/** What a claimed ZKTeco clock last reported, from the agent's status. */
+export function zktecoStatus(a: Agent, deviceId: string): AgentZKTecoStatus | undefined {
+  return a.status?.ports?.find((p) => p.device_id === deviceId)?.zkteco
+}
+
+/** "2026-12-02T08:57:20" as a clock's wall time, "2026-12-02 08:57:20". */
+const wall = (t?: string) => (t ? t.replace('T', ' ') : '—')
+const count = (n: number) => n.toLocaleString('en-US')
+
+/** The facts a clock's device page shows, as [label, value]. */
+export function clockFacts(st: AgentZKTecoStatus | undefined): [string, string][] {
+  if (!st) return []
+  return [
+    ['Model', st.model || '—'],
+    ['Serial number', st.serial_number || '—'],
+    ['Firmware', st.firmware || '—'],
+    ['Device clock', wall(st.clock)],
+    ['Punches on device', st.punch_capacity ? `${count(st.punches)} of ${count(st.punch_capacity)}` : count(st.punches)],
+    ['Users on device', count(st.users)],
+    ['Last punch', wall(st.last_punch)],
+  ]
+}
+
+/** One punch as a flow receives it, plus when the agent read it. */
+export interface Punch {
+  type?: string
+  device_sn?: string
+  user_id?: string
+  name?: string
+  uid?: number
+  time?: string
+  state?: string
+  state_code?: number
+  verify?: string
+  verify_code?: number
+  work_code?: number
+  received_at: string
+  decode_error?: string
+}
+
+/** A clock's latest punches, newest first. The server keeps them in memory only. */
+export async function recentPunches(agentId: string, deviceId: string, signal?: AbortSignal): Promise<Punch[]> {
+  const res = await apiFetch(`${agentUrl(agentId)}/devices/${encodeURIComponent(deviceId)}/punches`, { signal, silent: true })
+  return (((await res.json()) as { punches?: Punch[] }).punches ?? [])
 }
 
 /** The {{field}} placeholders a command template fills from a message. */

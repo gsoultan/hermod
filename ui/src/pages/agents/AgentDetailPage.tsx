@@ -3,7 +3,7 @@ import {
   ActionIcon, Alert, Button, Group, Loader, Menu, Modal, Paper, SimpleGrid, Stack, Text, TextInput, Title,
 } from '@mantine/core'
 import {
-  IconAlertCircle, IconBarcode, IconCpu, IconDots, IconEdit, IconKey, IconNetwork, IconPlayerPause, IconPlayerPlay,
+  IconAlertCircle, IconBarcode, IconCpu, IconDots, IconEdit, IconFingerprint, IconKey, IconNetwork, IconPlayerPause, IconPlayerPlay,
   IconPlus, IconTerminal2, IconTrash, IconUsb,
 } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -13,7 +13,7 @@ import { useConfirm } from '@/components/common/ConfirmProvider'
 import { EmptyState, PageHeader, Row, RowList, StatePill } from '@/components/rows'
 import {
   agentKey, agentState, agentsKey, deleteAgent, describeDevice, describePort, deviceFromPort, getAgent, newDevice,
-  replaceAgentToken, saveAgent, unclaimedPorts, when, type AgentDevice, type AgentPort, type AgentView, type DeviceKind,
+  replaceAgentToken, saveAgent, unclaimedPorts, when, zktecoStatus, type Agent, type AgentDevice, type AgentPort, type AgentView, type DeviceKind,
 } from '@/lib/agents'
 import { AgentToken } from './AgentToken'
 import { DeviceFormModal } from './DeviceFormModal'
@@ -27,7 +27,24 @@ function bytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MiB`
 }
 
-const KIND_ICON = { serial: IconUsb, hid: IconBarcode, tcp: IconNetwork, udp: IconNetwork, modbus: IconCpu } as Record<string, typeof IconUsb>
+const KIND_ICON = {
+  serial: IconUsb, hid: IconBarcode, tcp: IconNetwork, udp: IconNetwork, modbus: IconCpu, zkteco: IconFingerprint,
+} as Record<string, typeof IconUsb>
+
+/**
+ * Where a claimed device stands, and a word on it: a clock says when it last
+ * punched, or why it cannot be read.
+ */
+function deviceState(a: Agent, d: AgentDevice, present: Set<string>): { tone: 'ok' | 'warn' | 'off'; label: string; note?: string } {
+  if (!d.enabled) return { tone: 'off', label: 'Paused' }
+  if (d.kind === 'zkteco') {
+    const st = zktecoStatus(a, d.device_id)
+    if (st?.error) return { tone: 'warn', label: 'Cannot read', note: st.error }
+    return { tone: 'ok', label: 'Reading', note: st?.last_punch ? `Last punch ${st.last_punch.replace('T', ' ')}` : undefined }
+  }
+  if ((d.kind === 'serial' || d.kind === 'hid') && !present.has(d.device_id)) return { tone: 'warn', label: 'Not plugged in' }
+  return { tone: 'ok', label: 'Reading' }
+}
 
 /** The kinds a found device may be claimed as: a serial port can also carry Modbus RTU. */
 function kindsFor(p: AgentPort): DeviceKind[] {
@@ -36,7 +53,7 @@ function kindsFor(p: AgentPort): DeviceKind[] {
   return [p.kind as DeviceKind]
 }
 
-function Fact({ label, value }: { label: string; value: React.ReactNode }) {
+export function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <Stack gap={2}>
       <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{label}</Text>
@@ -184,7 +201,7 @@ export function AgentDetailPage() {
         <Stack gap="sm">
           <Title order={2} size="h4">Found devices</Title>
           <Text size="sm" c="dimmed" mt={-8}>
-            What the agent found by itself: serial and USB ports, HID scanners, and LAN devices it saw by mDNS or the Modbus scan. Claim one to read it.
+            What the agent found by itself: serial and USB ports, HID scanners, and LAN devices it saw by mDNS, the Modbus scan or the ZKTeco scan. Claim one to read it.
           </Text>
           {found.length === 0 ? (
             <Paper withBorder radius={12}>
@@ -228,8 +245,8 @@ export function AgentDetailPage() {
           ) : (
             <RowList aria-label="Claimed devices">
               {devices.map((d) => {
-                const tone = !d.enabled ? 'off' : (d.kind === 'serial' || d.kind === 'hid') && !present.has(d.device_id) ? 'warn' : 'ok'
-                const label = !d.enabled ? 'Paused' : tone === 'warn' ? 'Not plugged in' : 'Reading'
+                const { tone, label, note } = deviceState(a, d, present)
+                const clock = d.kind === 'zkteco'
                 const canRun = !!d.allow_commands && (d.commands?.length ?? 0) > 0
                 return (
                   <Row
@@ -240,10 +257,13 @@ export function AgentDetailPage() {
                     state={
                       <Group gap="md" wrap="nowrap">
                         <StatePill tone={tone}>{label}</StatePill>
+                        {note && <Text size="sm" c="dimmed" truncate="end" maw={260}>{note}</Text>}
                         {canRun && <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{plural(d.commands!.length, 'command')}</Text>}
                       </Group>
                     }
-                    onOpen={canEdit ? () => setEditing({ title: 'Edit device', device: d, idLocked: false, replaces: d.device_id }) : undefined}
+                    to={clock ? '/agents/$agentId/devices/$deviceId' : undefined}
+                    params={clock ? { agentId, deviceId: d.device_id } : undefined}
+                    onOpen={canEdit && !clock ? () => setEditing({ title: 'Edit device', device: d, idLocked: false, replaces: d.device_id }) : undefined}
                     action={canEdit ? (
                       <Menu position="bottom-end" withArrow shadow="md">
                         <Menu.Target>

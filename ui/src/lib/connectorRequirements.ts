@@ -102,6 +102,8 @@ const SOURCE_REQUIREMENTS: Record<string, RequiredField[]> = {
   metis_task: metisTaskConnection,
   // The factory's case "agent" reads nothing without an agent.
   agent: [{ key: 'agent_id', label: 'Agent', example: 'Line 1 Pi' }],
+  // zktecosource.NewSource refuses a source that accepts no clock.
+  zkteco_adms: [{ key: 'serials', label: 'Serial numbers', example: 'CN8R2134500127' }],
   nats: [{ key: 'url', label: 'NATS URL', example: 'nats://nats.example.com:4222' }],
   rabbitmq: [
     { key: 'host', aliases: URL_KEYS, label: 'Host', example: 'rabbit.example.com' },
