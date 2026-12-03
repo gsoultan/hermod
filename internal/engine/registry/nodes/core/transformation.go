@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -84,8 +85,10 @@ func (n *TransformationNode) runPipeline(ctx context.Context, nctx interfaces.No
 	if cached, ok := node.Config["_parsed_steps"].([]map[string]any); ok {
 		steps = cached
 	} else {
-		stepsStr, _ := node.Config["steps"].(string)
-		_ = json.Unmarshal([]byte(stepsStr), &steps)
+		var err error
+		if steps, err = pipelineSteps(node); err != nil {
+			return nil, "", err
+		}
 	}
 
 	current := msg
@@ -104,13 +107,31 @@ func (n *TransformationNode) runPipeline(ctx context.Context, nctx interfaces.No
 	return []hermod.Message{current}, "", nil
 }
 
+// pipelineSteps parses a pipeline node's steps. Malformed steps used to be
+// ignored: the pipeline ran no step and passed the record on untouched, so a
+// pipeline meant to mask a column wrote it unmasked while reporting healthy.
+// No steps at all is still a pass-through.
+func pipelineSteps(node *storage.WorkflowNode) ([]map[string]any, error) {
+	stepsStr, _ := node.Config["steps"].(string)
+	if strings.TrimSpace(stepsStr) == "" {
+		return nil, nil
+	}
+	var steps []map[string]any
+	if err := json.Unmarshal([]byte(stepsStr), &steps); err != nil {
+		return nil, fmt.Errorf("pipeline node %s: its steps are not valid JSON: %w", node.ID, err)
+	}
+	return steps, nil
+}
+
 func (n *TransformationNode) runParallelPipeline(ctx context.Context, nctx interfaces.NodeContext, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {
 	var steps []map[string]any
 	if cached, ok := node.Config["_parsed_steps"].([]map[string]any); ok {
 		steps = cached
 	} else {
-		stepsStr, _ := node.Config["steps"].(string)
-		_ = json.Unmarshal([]byte(stepsStr), &steps)
+		var err error
+		if steps, err = pipelineSteps(node); err != nil {
+			return nil, "", err
+		}
 	}
 
 	if len(steps) == 0 {
@@ -125,11 +146,19 @@ func (n *TransformationNode) runParallelPipeline(ctx context.Context, nctx inter
 		wg.Add(1)
 		go func(i int, step map[string]any) {
 			defer wg.Done()
+			st, _ := step["transType"].(string)
+			// This goroutine is outside the traversal's recover: a panic here
+			// used to reach the runtime and end the whole process. It is this
+			// record's error instead, as it would be for a step run in line.
+			defer func() {
+				if p := recover(); p != nil {
+					errs[i] = fmt.Errorf("parallel step %d (%s) panicked: %v", i, st, p)
+				}
+			}()
 			// Each parallel step gets its own clone of the message
 			mClone := msg.Clone()
 			defer mClone.Release()
 
-			st, _ := step["transType"].(string)
 			res, err := nctx.ApplyTransformation(ctx, mClone, st, step)
 			if err != nil {
 				errs[i] = err

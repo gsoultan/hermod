@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
@@ -37,10 +38,95 @@ type aggState struct {
 	Last      time.Time  `json:"last"`
 	Start     time.Time  `json:"start"`
 	IsSession bool       `json:"is_session"`
+
+	// expires is when the window can take no more messages: the end of a
+	// tumbling or sliding window, or a session's last message plus its gap.
+	// Zero means never (a running total with no window).
+	expires time.Time
+	// owner is the "workflow:node:" prefix of the state's key, so a sweep
+	// deletes from a state store only what belongs to the node it runs for.
+	owner string
+	// persisted is whether the state is also kept in its node's state store.
+	persisted bool
+	// dead is set, under mu, when a sweep has removed the state from the map.
+	// A Transform that loaded it just before must not count into it.
+	dead bool
 }
 
 type AggregateTransformer struct {
 	states sync.Map // map[string]*aggState
+
+	// lastSweep is when, in UnixNano, closed windows were last dropped.
+	lastSweep atomic.Int64
+	// now is time.Now unless a test sets a clock.
+	now func() time.Time
+}
+
+// aggSweepInterval bounds how often closed windows are looked for. A sweep
+// walks every state, so it runs at most this often, and at most once a window.
+const aggSweepInterval = time.Minute
+
+func (t *AggregateTransformer) clock() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+	return time.Now()
+}
+
+// liveState returns the state for key, never one a sweep has just removed.
+// It is returned locked.
+func (t *AggregateTransformer) liveState(key string, now time.Time) *aggState {
+	for {
+		actual, _ := t.states.LoadOrStore(key, &aggState{Start: now})
+		state, ok := actual.(*aggState)
+		if !ok {
+			t.states.Delete(key)
+			continue
+		}
+		state.mu.Lock()
+		if !state.dead {
+			return state
+		}
+		state.mu.Unlock()
+	}
+}
+
+// sweep drops the states of windows that have closed. Before, nothing ever
+// removed one: every tumbling and sliding window, and every session, stayed in
+// memory, and in the state store when persistent, for as long as Hermod ran.
+// The transformer is shared by every workflow, so states are dropped from
+// memory whoever owns them, but deleted from store only for owner, the node
+// whose store it is; another node's persisted state is left for that node.
+func (t *AggregateTransformer) sweep(ctx context.Context, now time.Time, every time.Duration, owner string, store hermod.StateStore) {
+	last := t.lastSweep.Load()
+	if now.UnixNano()-last < int64(every) || !t.lastSweep.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	var gone []string
+	t.states.Range(func(k, v any) bool {
+		key, kok := k.(string)
+		state, vok := v.(*aggState)
+		if !kok || !vok {
+			return true
+		}
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		if state.expires.IsZero() || !now.After(state.expires) {
+			return true
+		}
+		if state.persisted && state.owner != owner {
+			return true
+		}
+		state.dead = true
+		t.states.Delete(key)
+		if state.persisted && store != nil {
+			gone = append(gone, key)
+		}
+		return true
+	})
+	for _, key := range gone {
+		_ = store.Delete(ctx, "agg:"+key)
+	}
 }
 
 func (t *AggregateTransformer) Prepare(config map[string]any) (map[string]any, error) {
@@ -103,14 +189,19 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 	workflowID, _ := ctx.Value(hermod.WorkflowIDKey).(string)
 	nodeID, _ := ctx.Value(hermod.NodeIDKey).(string)
 
-	now := time.Now()
+	now := t.clock()
 	stateKey := ""
 	var stateKeys []string
+	// expiries[i] is when stateKeys[i]'s window closes; zero for a session,
+	// whose expiry moves with each message.
+	var expiries []time.Time
 
 	if windowType == "tumbling" && window > 0 {
-		windowStart := now.Truncate(window).Unix()
+		start := now.Truncate(window)
+		windowStart := start.Unix()
 		stateKey = fmt.Sprintf("%s:%s:%s:%s:t:%d", workflowID, nodeID, field, groupVal, windowStart)
 		stateKeys = append(stateKeys, stateKey)
+		expiries = append(expiries, start.Add(window))
 	} else if windowType == "sliding" && window > 0 {
 		var slide time.Duration
 		if d, ok := config["_parsed_slide"].(time.Duration); ok {
@@ -132,13 +223,17 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 		for i := firstIndex; i <= lastIndex; i++ {
 			sKey := fmt.Sprintf("%s:%s:%s:%s:s:%d", workflowID, nodeID, field, groupVal, i)
 			stateKeys = append(stateKeys, sKey)
+			// Window i covers now while i*slide is within the last window.
+			expiries = append(expiries, time.Unix(0, i*slide.Nanoseconds()).Add(window))
 		}
 		// For the current message's return value, we'll use the most recent window
 		stateKey = stateKeys[len(stateKeys)-1]
 	} else {
 		stateKey = fmt.Sprintf("%s:%s:%s:%s", workflowID, nodeID, field, groupVal)
 		stateKeys = append(stateKeys, stateKey)
+		expiries = append(expiries, time.Time{})
 	}
+	owner := workflowID + ":" + nodeID + ":"
 
 	var store hermod.StateStore
 	if s, ok := ctx.Value(hermod.StateStoreKey).(hermod.StateStore); ok {
@@ -146,11 +241,10 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 	}
 
 	var currentState *aggState
-	for _, sKey := range stateKeys {
-		actual, _ := t.states.LoadOrStore(sKey, &aggState{Start: now})
-		state := actual.(*aggState)
-
-		state.mu.Lock()
+	for k, sKey := range stateKeys {
+		state := t.liveState(sKey, now)
+		state.owner = owner
+		state.persisted = persistent && store != nil
 
 		// If persistent and newly created (Count == 0), try to load from store
 		if state.Count == 0 && persistent && store != nil {
@@ -183,6 +277,10 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 		state.Count++
 		state.Sum += val
 		state.Last = now
+		state.expires = expiries[k]
+		if state.expires.IsZero() && window > 0 && (windowType == "" || windowType == "session") {
+			state.expires = now.Add(window)
+		}
 
 		if sKey == stateKey {
 			currentState = &aggState{
@@ -203,6 +301,8 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 			state.mu.Unlock()
 		}
 	}
+
+	t.sweep(ctx, now, min(max(window, time.Second), aggSweepInterval), owner, store)
 
 	currentSum := currentState.Sum
 	currentCount := currentState.Count

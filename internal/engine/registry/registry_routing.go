@@ -73,6 +73,20 @@ func retryDelay(failures int) time.Duration {
 	return d
 }
 
+// readSubSource reads one message from source, turning a panic in its Read
+// into a read error. Each sub-source is read on a goroutine of its own, outside
+// the engine's recover, so a connector bug used to end the whole process; as an
+// error it backs this one source off and leaves its siblings and every other
+// workflow running.
+func readSubSource(ctx context.Context, source hermod.Source) (msg hermod.Message, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			msg, err = nil, fmt.Errorf("source read panicked: %v", p)
+		}
+	}()
+	return source.Read(ctx)
+}
+
 type multiSource struct {
 	sources []*subSource
 	msgChan chan hermod.Message
@@ -120,7 +134,7 @@ func (m *multiSource) Read(ctx context.Context) (hermod.Message, error) {
 					if ctx.Err() != nil {
 						return
 					}
-					msg, err := ss.source.Read(ctx)
+					msg, err := readSubSource(ctx, ss.source)
 					if err != nil {
 						// Hold this source back before it is respawned. Only the
 						// failing source is delayed; its healthy peers keep
