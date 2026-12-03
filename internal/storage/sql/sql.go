@@ -327,6 +327,14 @@ func (s *sqlStorage) Init(ctx context.Context) error {
 		_, _ = s.db.ExecContext(ctx, s.prepareQuery(q), backfilledAt)
 	}
 
+	// Names saved before they were trimmed on write keep their spaces, and a
+	// query by name finds nothing for them. Best-effort and idempotent.
+	if n, err := s.trimStoredWorkflowNames(ctx); err != nil {
+		slog.Warn("storage: trimming saved workflow names", "error", err, "rewritten", n)
+	} else if n > 0 {
+		slog.Info("storage: trimmed the spaces around saved workflow names", "rewritten", n)
+	}
+
 	// Workflows saved before nodeclean held copies of their connections,
 	// passwords included, and credentials typed into steps. Best-effort: a
 	// row it cannot clean is still cleaned on every read.
@@ -1840,6 +1848,7 @@ func (s *sqlStorage) ListWorkflows(ctx context.Context, filter storage.CommonFil
 }
 
 func (s *sqlStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) error {
+	wf.Name = strings.TrimSpace(wf.Name)
 	if wf.ID == "" {
 		wf.ID = uuid.New().String()
 	}
@@ -1868,6 +1877,7 @@ func (s *sqlStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) er
 
 // UpdateWorkflow updates an existing workflow's metadata and topology (nodes/edges) by ID.
 func (s *sqlStorage) UpdateWorkflow(ctx context.Context, wf storage.Workflow) error {
+	wf.Name = strings.TrimSpace(wf.Name)
 	nodes, err := nodeclean.ForWrite(ctx, s, wf.VHost, wf.ID, wf.Nodes)
 	if err != nil {
 		return err
