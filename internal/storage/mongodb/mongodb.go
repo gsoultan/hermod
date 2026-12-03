@@ -18,6 +18,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -1125,6 +1126,7 @@ func (s *mongoStorage) GetWorkspace(ctx context.Context, id string) (storage.Wor
 }
 
 func (s *mongoStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) error {
+	wf.Name = strings.TrimSpace(wf.Name)
 	if wf.ID == "" {
 		wf.ID = uuid.New().String()
 	}
@@ -1177,6 +1179,7 @@ func (s *mongoStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) 
 }
 
 func (s *mongoStorage) UpdateWorkflow(ctx context.Context, wf storage.Workflow) error {
+	wf.Name = strings.TrimSpace(wf.Name)
 	nodes, err := nodeclean.ForWrite(ctx, s, wf.VHost, wf.ID, wf.Nodes)
 	if err != nil {
 		return err

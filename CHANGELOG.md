@@ -23,6 +23,13 @@ Windows service. The token is now shown with a Linux or macOS / Windows switch; 
 Administrator PowerShell steps that put the token in a file only SYSTEM and Administrators can read
 and install and start the service.
 
+### Fixed — workflow names are saved without surrounding spaces
+
+A name typed or pasted with a space at either end, such as `Class To Catalog Syncronization `,
+looked the same everywhere but a search or a query by its exact name did not find it. Names are now
+trimmed whenever a workflow is saved, by the editor, an import or any other path. A name of only
+spaces is refused. Names already stored with spaces are trimmed once when Hermod starts.
+
 ### Added — ZKTeco attendance clocks
 
 Hermod reads the punches of ZKTeco attendance clocks and hands each to a flow as JSON: the user
