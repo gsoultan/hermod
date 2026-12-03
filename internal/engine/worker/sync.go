@@ -13,6 +13,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"sync"
@@ -252,6 +253,7 @@ func (w *Worker) trackLeaseAcquisition(wf storage.Workflow, workerID string) {
 func (w *Worker) handleRunningWorkflow(ctx context.Context, wf storage.Workflow, sctx SyncContext) {
 	if !wf.Active {
 		w.logger.Info("Worker: stopping workflow (inactive)", "workflow_id", wf.ID)
+		w.restarts.forget(wf.ID)
 		_ = w.registry.StopEngine(ctx, wf.ID)
 		w.stopLeaseRenewal(wf.ID)
 		if w.workerGUID != "" {
@@ -260,8 +262,9 @@ func (w *Worker) handleRunningWorkflow(ctx context.Context, wf storage.Workflow,
 		return
 	}
 
-	if w.hasConfigChanged(wf, sctx) {
-		w.logger.Info("Worker: config changed, restarting", "workflow_id", wf.ID)
+	if change := w.configChange(wf, sctx); change != "" {
+		w.logger.Info("Worker: config changed, restarting", "workflow_id", wf.ID, "changed", change)
+		w.noteRestart(ctx, wf.ID, change)
 		_ = w.storage.UpdateWorkflowStatus(ctx, wf.ID, "Restarting")
 		_ = w.registry.StopEngineWithoutUpdate(ctx, wf.ID)
 		w.stopLeaseRenewal(wf.ID)
@@ -270,20 +273,60 @@ func (w *Worker) handleRunningWorkflow(ctx context.Context, wf storage.Workflow,
 }
 
 func (w *Worker) hasConfigChanged(wf storage.Workflow, sctx SyncContext) bool {
+	return w.configChange(wf, sctx) != ""
+}
+
+// configChange names what differs between the saved workflow and the one
+// running here, or returns "" when nothing does. The name goes into the log,
+// so a restart nobody asked for says what the worker thought had changed.
+func (w *Worker) configChange(wf storage.Workflow, sctx SyncContext) string {
 	curWf, ok := w.registry.GetWorkflowConfig(wf.ID)
 	if !ok {
-		return true
+		return "not running in this worker"
 	}
-	if !jsonEqual(curWf.Nodes, wf.Nodes) {
-		return true
+	if change := workflowChange(curWf, wf); change != "" {
+		return change
 	}
-	if !jsonEqual(curWf.Edges, wf.Edges) {
-		return true
+	return w.resourceConfigChange(wf.ID, sctx.SourceMap, sctx.SinkMap)
+}
+
+// workflowChange names the part of the workflow itself that differs.
+func workflowChange(cur, next storage.Workflow) string {
+	switch {
+	case !jsonEqual(cur.Nodes, next.Nodes):
+		return "nodes"
+	case !jsonEqual(cur.Edges, next.Edges):
+		return "edges"
+	case workflowRuntimeConfigDiffers(cur, next):
+		return "workflow settings"
 	}
-	if workflowRuntimeConfigDiffers(curWf, wf) {
-		return true
+	return ""
+}
+
+// noteRestart counts a config-change restart and, once a workflow is
+// restarting too often to be an edit, says so as an ERROR on the workflow's
+// own log as well as the process log. Without it a restart loop was one INFO
+// line per restart, in the process log only.
+func (w *Worker) noteRestart(ctx context.Context, id, change string) {
+	count, alarm := w.restarts.note(id, time.Now())
+	if !alarm {
+		return
 	}
-	return w.hasResourceConfigChanged(wf.ID, sctx.SourceMap, sctx.SinkMap)
+	msg := fmt.Sprintf("Workflow restarted %d times in %s because its saved config kept differing from the running one (%s). "+
+		"If nobody is editing it, the comparison is wrong and the workflow is being restarted for nothing.",
+		count, restartStormWindow, change)
+	w.logger.Error("Worker: "+msg, "workflow_id", id, "changed", change)
+	if w.storage == nil {
+		return
+	}
+	logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = w.storage.CreateLog(logCtx, storage.Log{
+		Timestamp:  time.Now(),
+		Level:      "ERROR",
+		Message:    msg,
+		WorkflowID: id,
+	})
 }
 
 // workflowRuntimeConfigDiffers reports whether a saved workflow differs from
@@ -340,6 +383,7 @@ func (w *Worker) reportWorkflowHealth(ctx context.Context, id string) {
 }
 
 func (w *Worker) stopWorkflow(ctx context.Context, id string) {
+	w.restarts.forget(id)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -358,44 +402,50 @@ func (w *Worker) stopWorkflow(ctx context.Context, id string) {
 	}()
 }
 
-func (w *Worker) hasResourceConfigChanged(workflowID string, sourceMap map[string]storage.Source, sinkMap map[string]storage.Sink) bool {
-	if srcConfigs, ok := w.registry.GetSourceConfigs(workflowID); ok && sourceConfigsChanged(srcConfigs, sourceMap) {
-		return true
+// resourceConfigChange names the first source or sink whose stored config
+// differs from the running one, or returns "".
+func (w *Worker) resourceConfigChange(workflowID string, sourceMap map[string]storage.Source, sinkMap map[string]storage.Sink) string {
+	if srcConfigs, ok := w.registry.GetSourceConfigs(workflowID); ok {
+		if id := changedSourceConfig(srcConfigs, sourceMap); id != "" {
+			return "source " + id
+		}
 	}
-	if snkConfigs, ok := w.registry.GetSinkConfigs(workflowID); ok && sinkConfigsChanged(snkConfigs, sinkMap) {
-		return true
+	if snkConfigs, ok := w.registry.GetSinkConfigs(workflowID); ok {
+		if id := changedSinkConfig(snkConfigs, sinkMap); id != "" {
+			return "sink " + id
+		}
 	}
-	return false
+	return ""
 }
 
-// sourceConfigsChanged reports whether any running source config differs from
-// its stored counterpart.
-func sourceConfigsChanged(running []factory.SourceConfig, stored map[string]storage.Source) bool {
+// changedSourceConfig returns the id of the first running source whose config
+// differs from its stored counterpart, or "".
+func changedSourceConfig(running []factory.SourceConfig, stored map[string]storage.Source) string {
 	for _, sc := range running {
 		dbSrc, exists := stored[sc.ID]
 		if !exists {
 			continue
 		}
 		if !jsonEqual(dbSrc.Config, sc.Config) || dbSrc.Type != sc.Type {
-			return true
+			return sc.ID
 		}
 	}
-	return false
+	return ""
 }
 
-// sinkConfigsChanged reports whether any running sink config differs from its
-// stored counterpart.
-func sinkConfigsChanged(running []factory.SinkConfig, stored map[string]storage.Sink) bool {
+// changedSinkConfig returns the id of the first running sink whose config
+// differs from its stored counterpart, or "".
+func changedSinkConfig(running []factory.SinkConfig, stored map[string]storage.Sink) string {
 	for _, sc := range running {
 		dbSnk, exists := stored[sc.ID]
 		if !exists {
 			continue
 		}
 		if !jsonEqual(dbSnk.Config, sc.Config) || dbSnk.Type != sc.Type {
-			return true
+			return sc.ID
 		}
 	}
-	return false
+	return ""
 }
 
 // jsonEqual reports whether a and b are equal after canonical JSON encoding.

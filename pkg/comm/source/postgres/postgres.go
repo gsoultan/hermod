@@ -30,6 +30,7 @@ import (
 	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/caduceus/wire"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 	"github.com/gsoultan/hermod/pkg/infra/dbactivity"
@@ -275,6 +276,26 @@ func (p *PostgresSource) SetLogger(logger hermod.Logger) {
 	p.logMu.Lock()
 	defer p.logMu.Unlock()
 	p.logger = logger
+}
+
+// goGuarded runs fn on the source's wait group and hands a panic in it to Read
+// as an error, which fails this workflow alone. Unguarded, a panic on one of
+// these goroutines ended the process and every workflow on it.
+func (p *PostgresSource) goGuarded(where string, fn func()) {
+	p.wg.Go(func() {
+		defer guard.Recover(where, p.reportPanic)
+		fn()
+	})
+}
+
+// reportPanic logs a panic recovered on one of the source's goroutines and
+// hands it to Read. Non-blocking: nothing may be reading any more.
+func (p *PostgresSource) reportPanic(err error) {
+	p.log("ERROR", "Recovered a panic in the PostgreSQL source", "error", err, "stack", guard.StackOf(err))
+	select {
+	case p.errChan <- err:
+	default:
+	}
 }
 
 func (p *PostgresSource) log(level, msg string, keysAndValues ...any) {
@@ -2036,7 +2057,7 @@ func (p *PostgresSource) initialize(ctx context.Context) error {
 			}
 			pollCtx, cancel := context.WithCancel(context.Background())
 			p.cancel = cancel
-			p.wg.Go(func() {
+			p.goGuarded("postgres query poller", func() {
 				p.pollLoop(pollCtx)
 			})
 		}
@@ -2083,7 +2104,7 @@ func (p *PostgresSource) initialize(ctx context.Context) error {
 	p.cancel = cancel
 	backfill := p.exportedSnapshot
 	tables := p.tableList()
-	p.wg.Go(func() {
+	p.goGuarded("postgres CDC stream", func() {
 		// The backfill runs before streaming and on the same goroutine, so the
 		// rows already in the tables reach the pipeline ahead of any change to
 		// them. It cannot run inline in Read(): it delivers into the same

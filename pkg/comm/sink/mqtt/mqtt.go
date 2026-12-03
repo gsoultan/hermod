@@ -22,6 +22,7 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 )
 
 // Sink implements hermod.Sink for MQTT brokers using Eclipse Paho.
@@ -161,14 +162,21 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 	token := s.client.Publish(s.topic, s.qos, s.retain, data)
 	// Respect context if provided
 	done := make(chan struct{})
+	var waitPanic error
 	go func() {
+		defer close(done)
+		// Runs before close(done), so waitPanic is set before done fires.
+		// Unrecovered, a panic here ended the process and every workflow on it.
+		defer guard.Recover("mqtt publish", func(err error) { waitPanic = err })
 		token.Wait()
-		close(done)
 	}()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-done:
+		if waitPanic != nil {
+			return fmt.Errorf("mqtt: publish failed: %w", waitPanic)
+		}
 		if err := token.Error(); err != nil {
 			return fmt.Errorf("mqtt: publish failed: %w", err)
 		}

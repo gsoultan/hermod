@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -146,6 +147,12 @@ func (m *MongoDBSource) SetLogger(logger hermod.Logger) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.logger = logger
+}
+
+// reportInitialLoadPanic logs a panic recovered on the initial load.
+func (m *MongoDBSource) reportInitialLoadPanic(err error) {
+	m.log("ERROR", "Initial load panicked; documents already in the source were not all carried across, "+
+		"and the next start will try again", "error", err.Error(), "stack", guard.StackOf(err))
 }
 
 func (m *MongoDBSource) log(level, msg string, keysAndValues ...any) {
@@ -327,6 +334,10 @@ func (m *MongoDBSource) init(ctx context.Context) error {
 // restart tries again rather than quietly settling for a partial copy.
 func (m *MongoDBSource) runInitialLoad(ctx context.Context, done chan struct{}) {
 	defer close(done)
+	// A panic is handled as the failure above is: logged, the completion
+	// record left unwritten so the next start tries again, and the stream
+	// served. Unrecovered, it ended the process and every workflow on it.
+	defer guard.Recover("mongodb initial load", m.reportInitialLoadPanic)
 
 	collections, err := m.initialLoadCollections(ctx)
 	if err != nil {

@@ -7,6 +7,23 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — a panic in one connector no longer stops every flow
+
+Several connectors read on goroutines of their own: the PostgreSQL CDC stream, query poller and
+shared-slot reader, the MySQL binlog reader, the MongoDB initial load, the RabbitMQ consumer, the
+WebSocket reader and its replies, gRPC replies, MQTT publishes, the transaction-group reaper and
+the Cassandra connect. A panic on any of them ended the Hermod process, and every flow on it with
+the one that met the bad record. Each now turns the panic into an error for its own flow, which
+fails with "panic in …" on its log and the stack in the process log, and is started again from
+where its source last confirmed. A panic in the loop that hands the buffer to the sinks used to be
+logged and dropped, leaving the flow "running" with nothing draining it until the stall watchdog
+restarted it a minute later; it now fails the flow at once.
+
+### Fixed — a flow restarted over and over now says so
+
+The worker restarts a flow when its saved config differs from the running one, and logged one
+INFO line per restart without saying what differed. A flow restarted six times in ten minutes now
+gets an ERROR on its own log naming what the worker saw change, and the restart line names it too.
 ### Fixed — every flow restarted every 10 seconds
 
 Starting a flow wrote a sink's Sequential setting, and prepared transformation settings, into the

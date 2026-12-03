@@ -65,6 +65,9 @@ type Worker struct {
 
 	// relaySource is what the live status relay reads; nil means the registry.
 	relaySource liveStatusSource
+
+	// restarts spots a workflow restarted over and over for a config change.
+	restarts restartStorm
 }
 
 // NewWorker creates a new worker.

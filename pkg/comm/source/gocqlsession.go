@@ -15,6 +15,8 @@ import (
 	"fmt"
 
 	"github.com/gocql/gocql"
+
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 )
 
 // ConnectGocql establishes a gocql session without blocking past the caller's
@@ -40,6 +42,9 @@ func ConnectGocql(ctx context.Context, cluster *gocql.ClusterConfig) (*gocql.Ses
 
 	resultCh := make(chan result, 1)
 	go func() {
+		// A panic in the driver comes back as the connect error rather than
+		// ending the process and every workflow on it.
+		defer guard.Recover("cassandra connect", func(err error) { resultCh <- result{err: err} })
 		s, err := cluster.CreateSession()
 		resultCh <- result{session: s, err: err}
 	}()

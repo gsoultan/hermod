@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -36,6 +37,9 @@ type RabbitMQQueueSource struct {
 	errs     chan error
 	cancel   context.CancelFunc
 	mu       sync.Mutex
+
+	// fault holds a panic recovered on the consumer goroutine, for Read.
+	fault guard.Fault
 }
 
 // lastConsumedCache stores the most recently consumed raw payload per
@@ -151,6 +155,9 @@ func (s *RabbitMQQueueSource) ensureConnected() error {
 }
 
 func (s *RabbitMQQueueSource) run(ctx context.Context, msgs <-chan amqp.Delivery) {
+	// Unrecovered, a panic on this goroutine ended the process and every
+	// workflow on it. Read hands it to the engine, which fails this one.
+	defer guard.Recover("rabbitmq consumer", s.fault.Set)
 	for {
 		select {
 		case <-ctx.Done():
@@ -211,6 +218,8 @@ func (s *RabbitMQQueueSource) Read(ctx context.Context) (hermod.Message, error) 
 		return nil, ctx.Err()
 	case msg := <-s.messages:
 		return msg, nil
+	case <-s.fault.Done():
+		return nil, s.fault.Err()
 	case err := <-s.errs:
 		// Attempt to reconnect on error
 		s.mu.Lock()

@@ -29,6 +29,7 @@ import (
 	mysql_driver "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
@@ -127,6 +128,16 @@ func (m *MySQLSource) SetLogger(logger hermod.Logger) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.logger = logger
+}
+
+// reportPanic logs a panic recovered on the binlog reader and hands it to
+// Read, which fails this workflow alone. Non-blocking: nothing may be reading.
+func (m *MySQLSource) reportPanic(err error) {
+	m.log("ERROR", "Recovered a panic in the MySQL source", "error", err, "stack", guard.StackOf(err))
+	select {
+	case m.errChan <- err:
+	default:
+	}
 }
 
 func (m *MySQLSource) log(level, msg string, keysAndValues ...any) {
@@ -273,6 +284,10 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		m.backfillCancel = cancel
 
 		go func() {
+			// A panic here — in the backfill or in the binlog event handler,
+			// which canal runs on this goroutine — would otherwise end the
+			// process and every workflow on it.
+			defer guard.Recover("mysql binlog reader", m.reportPanic)
 			// The backfill runs before the binlog reader and on the same
 			// goroutine, so the rows already in the tables reach the pipeline
 			// ahead of any change to them. The position was taken before the
