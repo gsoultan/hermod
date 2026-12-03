@@ -6,14 +6,15 @@ export type { LayoutRequest, LayoutResponse };
 
 // eslint-disable-next-line no-restricted-globals
 self.onmessage = (e: MessageEvent<LayoutRequest>) => {
-  const { id, nodes } = e.data;
+  const { id } = e.data;
 
   try {
     // eslint-disable-next-line no-restricted-globals
     (self as unknown as Worker).postMessage(layoutPositions(e.data));
   } catch {
-    // On error, just return zero positions so caller can fallback
+    // No positions leaves every step where it was. Zero positions used to
+    // stack the whole flow on one spot.
     // eslint-disable-next-line no-restricted-globals
-    (self as unknown as Worker).postMessage({ id, nodes: nodes.map((n) => ({ id: n.id, x: 0, y: 0 })) } as LayoutResponse);
+    (self as unknown as Worker).postMessage({ id, nodes: [] } as LayoutResponse);
   }
 };
