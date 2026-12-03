@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react';
 import { 
-  Paper, Group, Text, Badge, ActionIcon, ScrollArea, Stack, UnstyledButton
+  Paper, Group, Text, Badge, ActionIcon, Stack, UnstyledButton
 } from '@mantine/core';
 import { 
   IconChevronDown, IconChevronUp, IconClearAll, IconPlayerPlay, IconPlayerPause 
@@ -9,6 +9,7 @@ import { useWorkflowStore } from '../store/useWorkflowStore';
 import { useShallow } from 'zustand/react/shallow';
 import { formatTime } from '@/utils/dateUtils';
 import type { LogEntry } from '@/types';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 
 interface LiveLogPanelProps {
   workflowId: string;
@@ -94,7 +95,7 @@ export const LiveLogPanel = ({ active, onTraceClick, onErrorClick }: LiveLogPane
           </Group>
        </Group>
        {logsOpened && (
-          <ScrollArea style={{ flex: 1 }} p="xs" viewportRef={logScrollRef}>
+          <FillScrollArea p="xs" viewportRef={logScrollRef}>
              <Stack gap={4}>
                 {logs.map((log: LogEntry, i: number) => {
                    // A row that opens something is a button: focusable, and
@@ -137,7 +138,7 @@ export const LiveLogPanel = ({ active, onTraceClick, onErrorClick }: LiveLogPane
                    <Text size="xs" c="dimmed" ta="center" py="xl">No logs yet.</Text>
                 )}
              </Stack>
-          </ScrollArea>
+          </FillScrollArea>
        )}
     </Paper>
   );

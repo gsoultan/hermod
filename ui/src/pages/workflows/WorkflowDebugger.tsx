@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { 
-  Paper, Stack, Group, Text, Title, Badge, ScrollArea, Box, 
+  Paper, Stack, Group, Text, Title, Badge, Box, 
   Button, Code, Alert, ThemeIcon
 } from '@mantine/core';
 import { 
@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { formatDateTime } from '@/utils/dateUtils';
 import { AgentRunDetails } from '@/components/workflow/AgentTranscript/AgentRunDetails';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 
 interface DebugEvent {
   type: string;
@@ -105,7 +106,7 @@ export function WorkflowDebugger({ workflowId }: { workflowId: string }) {
       </Group>
 
       <Paper withBorder style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <ScrollArea viewportRef={scrollRef} style={{ flex: 1 }} p="md">
+        <FillScrollArea viewportRef={scrollRef} p="md">
           {events.length === 0 ? (
             <Stack h={300} align="center" justify="center" gap="xs">
               <IconTerminal2 size="3rem" color="var(--mantine-color-gray-3)" />
@@ -172,7 +173,7 @@ export function WorkflowDebugger({ workflowId }: { workflowId: string }) {
               ))}
             </Stack>
           )}
-        </ScrollArea>
+        </FillScrollArea>
       </Paper>
     </Stack>
   );
