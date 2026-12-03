@@ -170,7 +170,7 @@ its token once.
 
 **In the app:** on **Connections → Agents**, **Add agent** asks for a name (and
 the vhost, when every vhost is shown) and then shows the token with the
-commands that install the agent as a service. The agent's page shows its host,
+commands that install the agent as a service, on Linux or macOS or, in an Administrator PowerShell, on Windows. The agent's page shows its host,
 platform, version and spool, a **Found devices** list (serial and USB ports, HID
 scanners, and LAN devices from mDNS or the Modbus scan) with **Claim** on each,
 and a **Claimed devices** list with whether each is reading. **Add device**

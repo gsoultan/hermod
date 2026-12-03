@@ -7,6 +7,13 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — Windows install steps for a new agent
+
+Add agent and New token showed only the Linux and macOS commands, though hermod-agent runs as a
+Windows service. The token is now shown with a Linux or macOS / Windows switch; Windows gives the
+Administrator PowerShell steps that put the token in a file only SYSTEM and Administrators can read
+and install and start the service.
+
 ### Added — ZKTeco attendance clocks
 
 Hermod reads the punches of ZKTeco attendance clocks and hands each to a flow as JSON: the user
