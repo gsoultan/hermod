@@ -1800,11 +1800,12 @@ func (p *PostgresSource) openMetadataConn(ctx context.Context) (*caduceus.Conn, 
 	if !pooled && pgxutil.DefaultPooler.Pooled(p.connString) {
 		pooled = true
 	}
-	var options caduceus.Options
-	if pooled {
-		// No statement kept on the server past a Sync, which a transaction
-		// pooler may hand to another server connection.
-		options.StatementCacheCapacity = -1
+	// Behind a pooler no statement is kept on the server past a Sync, which a
+	// transaction pooler may hand to another server connection; the DSN's own
+	// statement_cache_capacity=0 or default_query_exec_mode says the same.
+	options, err := pgxutil.DSNOptions(p.connString, pooled)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse connection string: %w", err)
 	}
 
 	// Update pooled status safely

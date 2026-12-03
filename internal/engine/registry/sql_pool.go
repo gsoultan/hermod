@@ -153,7 +153,11 @@ func openSQLDB(driverName, connStr string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := stdlib.OpenDB(cfg, pgxutil.ConnOptions(pgxutil.IsPooledConnString(connStr)))
+	options, err := pgxutil.DSNOptions(connStr, pgxutil.IsPooledConnString(connStr))
+	if err != nil {
+		return nil, err
+	}
+	db := stdlib.OpenDB(cfg, options)
 	sizeSQLPool(db, maxConns)
 	return db, nil
 }

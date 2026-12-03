@@ -94,3 +94,14 @@ always carried them as float64 (pgx, and the generic path's `DecodeJSONColumn`),
 `DecodePGColumn` decodes json/jsonb itself through `DecodeJSONColumn` (binary jsonb: strip the
 version byte), elements of json[]/jsonb[] included. Pinned by
 `TestDecodePGColumnKeepsJSONNumbersAsFloat64`. The database/sql path was unaffected.
+
+**caduceus v0.2.3.** No API Hermod uses changed, and `codec` is untouched, so message values and
+CDC positions are as on v0.2.2. caduceus now reads pgx's `statement_cache_capacity`,
+`description_cache_capacity` and `default_query_exec_mode` from a DSN (`caduceus.ParseOptions`;
+`0` or any mode but `cache_statement` turns the statement cache off) in `Connect`,
+`ParsePoolConfig` and `stdlib.Driver`; an unknown mode is now `wire.ErrInvalidConnString`
+instead of being ignored. Hermod's paths that pass options in code (`openSQLDB`, txsql,
+`openMetadataConn`) go through `pgxutil.DSNOptions(dsn, pooled)`, so the DSN can turn prepared
+statements off for a PgBouncer the marker and port probe did not find. Checked against
+PgBouncer 1.21 in transaction mode with `max_prepared_statements=0`: no setting fails with
+`42P05 prepared statement "caduceus_1" already exists`; either key in the DSN passes.
