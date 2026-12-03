@@ -7,6 +7,15 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — every flow restarted every 10 seconds
+
+Starting a flow wrote a sink's Sequential setting, and prepared transformation settings, into the
+copy of the flow the worker compares against storage. That copy never matched storage again, so
+each sync logged `Worker: config changed, restarting` for every running flow and restarted it,
+every 10 seconds, though nobody had changed anything. Most flows lost little, but a CDC flow behind
+on its replication slot went back to the slot's restart point on each restart and never caught up
+while its WAL kept growing. The worker now keeps its own copy of the flow as saved.
+
 ### Added — Windows install steps for a new agent
 
 Add agent and New token showed only the Linux and macOS commands, though hermod-agent runs as a
