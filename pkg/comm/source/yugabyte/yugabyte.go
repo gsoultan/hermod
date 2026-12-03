@@ -24,6 +24,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
+	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
@@ -101,7 +102,9 @@ func (y *YugabyteSource) init(ctx context.Context) error {
 	}
 	y.mu.Unlock()
 
-	conn, err := caduceus.Connect(ctx, y.connString, caduceus.Options{})
+	// NormalizeSSLMode: a stored "sslmode=disabled" means disable, which
+	// caduceus would otherwise refuse to parse.
+	conn, err := caduceus.Connect(ctx, pgxutil.NormalizeSSLMode(y.connString), caduceus.Options{})
 	if err != nil {
 		return fmt.Errorf("failed to connect to yugabyte: %w", err)
 	}

@@ -24,6 +24,14 @@ restarted it a minute later; it now fails the flow at once.
 The worker restarts a flow when its saved config differs from the running one, and logged one
 INFO line per restart without saying what differed. A flow restarted six times in ten minutes now
 gets an ERROR on its own log naming what the worker saw change, and the restart line names it too.
+### Fixed — every flow restarted every 10 seconds
+
+Starting a flow wrote a sink's Sequential setting, and prepared transformation settings, into the
+copy of the flow the worker compares against storage. That copy never matched storage again, so
+each sync logged `Worker: config changed, restarting` for every running flow and restarted it,
+every 10 seconds, though nobody had changed anything. Most flows lost little, but a CDC flow behind
+on its replication slot went back to the slot's restart point on each restart and never caught up
+while its WAL kept growing. The worker now keeps its own copy of the flow as saved.
 
 ### Added — Windows install steps for a new agent
 

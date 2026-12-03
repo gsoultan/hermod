@@ -125,6 +125,7 @@ import (
 	zktecosource "github.com/gsoultan/hermod/pkg/comm/source/zkteco"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/infra/compression"
+	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 	srclient "github.com/gsoultan/hermod/pkg/infra/schemaregistry"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 	"github.com/gsoultan/hermod/pkg/ml/worker"
@@ -1639,7 +1640,9 @@ func BuildConnectionString(cfg map[string]string, sourceType string) string {
 		}
 
 		if sourceType == "postgres" || sourceType == "yugabyte" {
-			sslmode := cfg["sslmode"]
+			// CanonicalSSLMode: SSL Mode is free text, often a secret, so a
+			// stored connector can say "disabled", which the driver refuses.
+			sslmode := pgxutil.CanonicalSSLMode(cfg["sslmode"])
 			if sslmode == "" {
 				sslmode = "disable"
 			}
