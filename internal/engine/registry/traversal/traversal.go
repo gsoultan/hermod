@@ -263,6 +263,10 @@ func nodeWritesInline(node *storage.WorkflowNode) bool {
 func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			// The node did not handle the message. Without this the walk could
+			// read as filtered on purpose — a sibling branch's filter dropped
+			// it — and the engine acknowledged a message no sink received.
+			t.Unaccounted.Store(true)
 			if t.Registry != nil && t.Registry.Logger() != nil {
 				t.Registry.Logger().Error("Workflow node panicked during traversal",
 					"workflow_id", t.WorkflowID, "node_id", currID,
