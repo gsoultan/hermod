@@ -139,11 +139,13 @@ func hasExplicitPoolSize(connString string) bool {
 
 // stripPoolerParams removes the custom pooler markers from connString (in both
 // URL and keyword/value DSN forms) and reports whether any of them declared a
-// pooled connection.
+// pooled connection. It also spells sslmode the way the driver accepts (see
+// CanonicalSSLMode): every Hermod parse of a PostgreSQL string passes here.
 func stripPoolerParams(connString string) (string, bool) {
 	if connString == "" {
 		return connString, false
 	}
+	connString = NormalizeSSLMode(connString)
 	if strings.Contains(connString, "://") {
 		return stripURLPoolerParams(connString)
 	}

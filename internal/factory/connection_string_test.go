@@ -11,6 +11,7 @@
 package factory_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gsoultan/hermod/internal/factory"
@@ -159,5 +160,31 @@ func TestBuildConnectionStringCarriesThePostgresPoolSize(t *testing.T) {
 				t.Errorf("BuildConnectionString = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The SSL Mode setting is free text, often a secret, and one holding "disabled" (or
+// "off", "false", any case) built "sslmode=disabled", which the driver refuses:
+// sampling, Test Connection and the workflow itself all failed. The built
+// string now carries the mode the user meant.
+func TestBuildConnectionString_PostgresSSLModeAliases(t *testing.T) {
+	for value, want := range map[string]string{
+		"":         "disable",
+		"disabled": "disable",
+		"Disable":  "disable",
+		"off":      "disable",
+		"required": "require",
+		// A {{secret.NAME}} resolves before the string is built, and a secret
+		// saved from a file or a shell often ends with a newline.
+		"disable\n":   "disable",
+		" disabled ":  "disable",
+		"verify-full": "verify-full",
+	} {
+		got := factory.BuildConnectionString(map[string]string{
+			"host": "db", "port": "5432", "user": "u", "dbname": "app", "sslmode": value,
+		}, "postgres")
+		if !strings.Contains(got, "sslmode="+want) {
+			t.Errorf("sslmode %q built %q, want sslmode=%s", value, got, want)
+		}
 	}
 }

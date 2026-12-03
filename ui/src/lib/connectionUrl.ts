@@ -9,6 +9,7 @@
  * Returns only the keys the URL actually carried, so merging over an existing
  * config never blanks a field the URL said nothing about.
  */
+import { canonicalSslMode } from './sslMode';
 
 export interface ParsedConnection {
   host?: string;
@@ -75,7 +76,7 @@ export function parseConnectionUrl(value: string): ParsedConnection | null {
 
   // sslmode is the one query parameter common enough to lift into a field.
   const sslmode = url.searchParams.get('sslmode');
-  if (sslmode) out.sslmode = sslmode;
+  if (sslmode) out.sslmode = canonicalSslMode(sslmode);
 
   // SQL Server style: ?database=name rather than a path.
   const qsDatabase = url.searchParams.get('database');
