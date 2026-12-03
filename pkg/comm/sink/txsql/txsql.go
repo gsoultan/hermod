@@ -77,7 +77,11 @@ func openDB(cfg Config, connString string) (*sql.DB, bool, error) {
 		if err != nil {
 			return nil, false, fmt.Errorf("txsql: parse postgres connection: %w", err)
 		}
-		return stdlib.OpenDB(pc, pgxutil.ConnOptions(pooled)), pooled, nil
+		options, err := pgxutil.DSNOptions(connString, pooled)
+		if err != nil {
+			return nil, false, fmt.Errorf("txsql: parse postgres connection: %w", err)
+		}
+		return stdlib.OpenDB(pc, options), pooled, nil
 	case "sqlite":
 		dsn := connString
 		if !strings.Contains(dsn, "?") {
