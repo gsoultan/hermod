@@ -7,6 +7,7 @@ import {
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
 import { IconFilter, IconSearch, IconTerminal2, IconTrash } from '@tabler/icons-react';
 import { useDataWorker } from '../../../../hooks/useDataWorker';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 interface LiveMessage {
   workflow_id: string;
   node_id: string;
@@ -121,7 +122,7 @@ export function LiveStreamInspector({ opened, onClose, workflowId }: {
               <Group gap="xs">
                 <IconFilter size="0.8rem" color="var(--mantine-color-gray-6)" />
                 <Text size="xs" fw={700} c="dimmed">FILTER BY NODE</Text>
-                <ScrollArea style={{ flex: 1 }}>
+                <FillScrollArea>
                   <Group gap={5} wrap="nowrap">
                     {nodeOptions.map(opt => (
                       // Buttons, not click-only badges: reachable with Tab,
@@ -141,11 +142,11 @@ export function LiveStreamInspector({ opened, onClose, workflowId }: {
                       </Badge>
                     ))}
                   </Group>
-                </ScrollArea>
+                </FillScrollArea>
               </Group>
            </Box>
 
-           <ScrollArea style={{ flex: 1 }} p="md">
+           <FillScrollArea p="md">
               <Stack gap="sm">
                 {/* While the worker is still filtering, say nothing rather
                     than that nothing matches. */}
@@ -187,7 +188,7 @@ export function LiveStreamInspector({ opened, onClose, workflowId }: {
                   </Box>
                 ))}
               </Stack>
-           </ScrollArea>
+           </FillScrollArea>
         </Box>
       </Stack>
     </Modal>

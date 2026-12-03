@@ -1,8 +1,10 @@
-import { Card, Stack, Group, Text, ActionIcon, Divider, ScrollArea, Badge, Tooltip, Code } from '@mantine/core';
+import { Card, Stack, Group, Text, ActionIcon, Divider, Badge, Tooltip, Code } from '@mantine/core';
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api';
 import { formatDateTime } from '../../../utils/dateUtils';
 import { IconChevronRight, IconHistory, IconInfoCircle, IconPlayerPlay, IconRefresh } from '@tabler/icons-react';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
+
 const API_BASE = '/api';
 
 interface WebhookHistoryProps {
@@ -65,7 +67,7 @@ export function WebhookHistory({
             <Text size="xs" c="dimmed" ta="center">No recent webhook requests found for this path.</Text>
           </Stack>
         ) : (
-          <ScrollArea flex={1}>
+          <FillScrollArea>
             <Stack gap="xs">
               {requests.map((req: any) => (
                 <Card key={req.id} withBorder p="xs" radius="sm">
@@ -108,7 +110,7 @@ export function WebhookHistory({
                 </Card>
               ))}
             </Stack>
-          </ScrollArea>
+          </FillScrollArea>
         )}
       </Stack>
     </Card>

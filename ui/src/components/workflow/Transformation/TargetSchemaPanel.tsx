@@ -1,4 +1,7 @@
-import { Alert, Badge, Card, Divider, Group, ScrollArea, Stack, Text } from '@mantine/core';import { IconAlertCircle, IconDatabase } from '@tabler/icons-react';
+import { Alert, Badge, Card, Divider, Group, Stack, Text } from '@mantine/core';
+import { IconAlertCircle, IconDatabase } from '@tabler/icons-react';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
+
 interface TargetSchemaPanelProps {
   title?: string;
   fields: string[];
@@ -21,7 +24,7 @@ export function TargetSchemaPanel({ title = 'Target Schema', fields, loading, er
             {error}
           </Alert>
         ) : (
-          <ScrollArea flex={1}>
+          <FillScrollArea>
             {fields.length === 0 ? (
               <Text size="sm" c="dimmed">No fields detected.</Text>
             ) : (
@@ -34,7 +37,7 @@ export function TargetSchemaPanel({ title = 'Target Schema', fields, loading, er
                 ))}
               </Stack>
             )}
-          </ScrollArea>
+          </FillScrollArea>
         )}
       </Stack>
     </Card>
