@@ -25,9 +25,7 @@ import (
 type panicsOnEveryMessage struct{}
 
 func (panicsOnEveryMessage) Transform(context.Context, hermod.Message, map[string]any) (hermod.Message, error) {
-	var m map[string]any
-	m["boom"] = true // nil map write: the kind of bug a node can ship with
-	return nil, nil
+	panic("a bug in a transformation")
 }
 
 // droppedRecordSource emits one record that the filter branch drops.
