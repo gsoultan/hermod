@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react'
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import dagre from 'dagre'
+import dagre from '@dagrejs/dagre';
 import { Badge, Group, Stack, Text, ThemeIcon, UnstyledButton, useComputedColorScheme } from '@mantine/core'
 import {
   IconBrain, IconDatabase, IconFile, IconMessages, IconPlug, IconSearch, IconSubtask, IconTable, IconWorld,
