@@ -393,8 +393,9 @@ func (r *Registry) StartWorkflow(id string, wf storage.Workflow) error {
 	}
 	// The engine runs the caller with its sub-flows spliced in. The worker
 	// compares what it reads from storage against the workflow as saved, so
-	// that is what GetWorkflowConfig reports.
-	saved := wf
+	// that is what GetWorkflowConfig reports. It is a snapshot because starting
+	// writes into the nodes; see snapshotWorkflow.
+	saved := snapshotWorkflow(wf)
 	wf, err := r.ExpandSubflows(ctx, wf)
 	if err != nil {
 		return fmt.Errorf("workflow validation failed: %w", err)

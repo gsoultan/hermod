@@ -78,6 +78,18 @@ with the overrides `registry_workflow.go` applies**. Anything listed there and
 missing here is a setting that silently does not take effect. Same bug class as
 [reachability_tests](reachability_tests.md).
 
+The other direction matters as much: a difference that is not there restarts
+every running workflow on every sync (10 s). `GetWorkflowConfig` reports the
+workflow *as stored*, so `StartWorkflow` keeps it as `snapshotWorkflow(wf)` — a
+copy of the node and edge slices and their config maps — because starting writes
+into the nodes (`prepareWorkflowNodes`: a sink's `sequential` flag, prepared
+transformation configs). A plain struct copy shared those maps; every sink saved
+by the sink form carries `sequential`, so all 181 production workflows restarted
+every 10 s and a CDC slot with a backlog never caught up. Anything new that
+writes into `wf` during start is safe only because of that snapshot.
+Regression tests: `TestStartingAWorkflowKeepsItsSavedConfigAsStored`,
+`TestAnUnchangedWorkflowIsNotRestartedOnTheNextSync`.
+
 ## Dead letters are Hermod's own store, not a sink the user picks
 
 There is no dead-letter sink setting any more. With `dead_letters` on,
