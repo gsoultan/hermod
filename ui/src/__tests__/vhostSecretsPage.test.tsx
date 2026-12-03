@@ -163,22 +163,60 @@ describe('Secrets page', () => {
     await waitFor(() => expect(screen.queryByText('{{secret.API_KEY}}')).toBeNull())
   })
 
-  it('asks which vhost when every vhost is selected', async () => {
-    secretsApi({ 'tenant-b': [{ ...apiKey, name: 'B_KEY' }] })
+  // With "All vhosts" selected the page used to show only a picker and a
+  // "Choose a virtual host" panel: no list and no search box, so a secret
+  // could not be found without first guessing which vhost held it.
+  it('lists every vhost’s secrets, with their vhost, when every vhost is selected', async () => {
+    secretsApi({ 'tenant-a': [apiKey], 'tenant-b': [{ ...apiKey, name: 'B_KEY' }] })
+    renderPage('all', ['tenant-a', 'tenant-b'])
+
+    const b = (await screen.findByText('B_KEY')).closest('tr')!
+    expect(within(b).getByText('tenant-b')).toBeInTheDocument()
+    const a = screen.getByText('API_KEY').closest('tr')!
+    expect(within(a).getByText('tenant-a')).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: /search secrets/i })).toBeInTheDocument()
+    // A new secret still needs a home, so adding waits for a vhost to be picked.
+    expect(screen.queryByRole('button', { name: /add secret/i })).toBeNull()
+  })
+
+  it('searches across every vhost when every vhost is selected', async () => {
+    secretsApi({ 'tenant-a': [apiKey], 'tenant-b': [{ ...apiKey, name: 'B_KEY' }] })
     const user = userEvent.setup()
     renderPage('all', ['tenant-a', 'tenant-b'])
 
-    expect(await screen.findByText(/choose a virtual host/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /add secret/i })).toBeNull()
+    await screen.findByText('B_KEY')
+    await user.type(screen.getByRole('searchbox', { name: /search secrets/i }), 'b_k')
 
-    await user.click(screen.getByPlaceholderText('Select one'))
-    await user.click(await screen.findByRole('option', { name: 'tenant-b', hidden: true }))
-
-    expect(await screen.findByText('B_KEY')).toBeInTheDocument()
+    expect(screen.getByText('B_KEY')).toBeInTheDocument()
+    expect(screen.queryByText('API_KEY')).toBeNull()
   })
 
-  // The page had no search: a vhost with dozens of keys meant scrolling the
-  // table by eye to find one.
+  it('deletes a secret from the vhost its row belongs to when every vhost is selected', async () => {
+    const writes = secretsApi({ 'tenant-a': [apiKey], 'tenant-b': [{ ...apiKey, name: 'B_KEY' }] })
+    const user = userEvent.setup()
+    renderPage('all', ['tenant-a', 'tenant-b'])
+
+    await user.click(await screen.findByRole('button', { name: /delete B_KEY/i }))
+    const confirm = await screen.findByRole('dialog', { name: /delete secret/i })
+    await user.click(within(confirm).getByRole('button', { name: /^delete secret$/i }))
+
+    await waitFor(() => expect(writes).toEqual([{ method: 'DELETE', vhost: 'tenant-b', name: 'B_KEY' }]))
+  })
+
+  it('narrows to one vhost, and lets you add, once it is picked', async () => {
+    secretsApi({ 'tenant-a': [apiKey], 'tenant-b': [{ ...apiKey, name: 'B_KEY' }] })
+    const user = userEvent.setup()
+    renderPage('all', ['tenant-a', 'tenant-b'])
+
+    await screen.findByText('API_KEY')
+    await user.click(screen.getByPlaceholderText('All virtual hosts'))
+    await user.click(await screen.findByRole('option', { name: 'tenant-b', hidden: true }))
+
+    expect(await screen.findByRole('button', { name: /add secret/i })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('API_KEY')).toBeNull())
+    expect(screen.getByText('B_KEY')).toBeInTheDocument()
+  })
+
   it('finds a secret by any part of its name, ignoring case', async () => {
     secretsApi({ 'tenant-a': [apiKey, { ...apiKey, name: 'DB_PASSWORD' }, { ...apiKey, name: 'SLACK_TOKEN' }] })
     const user = userEvent.setup()

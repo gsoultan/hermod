@@ -69,7 +69,12 @@ value, not a value in use.
   hashes it: the same `{{secret.DB_HOST}}` text is a different database in a
   different vhost, and a pool keyed on the config alone would be shared.
 - The Secrets page searches by name in the browser: `GET /api/vhosts/{vhost}/secrets`
-  returns every name in one response, so there is no server-side `search`. The
+  returns every name in one response, so there is no server-side `search`. With
+  "All vhosts" selected and nothing picked, it lists every vhost's secrets
+  together (one request per vhost, a Virtual host column) and the search covers
+  them all; rotate and delete act on the row's own vhost. Adding still needs a
+  vhost picked. It used to show only "Choose a virtual host" and no search box,
+  which read as "there is no search". The
   Schema registry tab (`SchemasPage`) does the same over name, type and id, since
   `/api/schemas` is unpaged too. Both use `FilterBar` like the paged lists, and
   a search with no hits says so instead of showing the "nothing here yet" state.
