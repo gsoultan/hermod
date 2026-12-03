@@ -1031,6 +1031,7 @@ func (h *WorkflowHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	wf.Name = strings.TrimSpace(wf.Name)
 	if wf.Name == "" {
 		h.JsonError(w, "Workflow name is mandatory", http.StatusBadRequest)
 		return
@@ -1086,6 +1087,11 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	wf.ID = id
+	wf.Name = strings.TrimSpace(wf.Name)
+	if wf.Name == "" {
+		h.JsonError(w, "Workflow name is mandatory", http.StatusBadRequest)
+		return
+	}
 	// The route has checked the vhost the workflow is in; this is the one it
 	// is being saved into, which the body is free to change.
 	if !h.MayUseVHost(r, wf.VHost) {
