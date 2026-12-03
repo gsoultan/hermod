@@ -154,6 +154,11 @@ func TestARestartStormIsLoggedOnTheWorkflowWithWhatChanged(t *testing.T) {
 		_ = reg.StopEngine(ctx, "wf-storm")
 	})
 
+	// Nothing has changed yet, so nothing may count as a restart.
+	if w.hasConfigChanged(saved("v0"), SyncContext{}) {
+		t.Fatal("the workflow read as changed before anything changed it")
+	}
+
 	for i := range restartStormLimit {
 		w.handleRunningWorkflow(t.Context(), saved(string(rune('a'+i))), SyncContext{})
 	}
