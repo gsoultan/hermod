@@ -22,6 +22,7 @@ import (
 
 	"github.com/gsoultan/caduceus/replication"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
 )
 
@@ -101,6 +102,12 @@ func (r *hubRegistry) join(ctx context.Context, key, publication string, tables 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := r.hubs[key]
+	if h != nil && h.failed() {
+		// Its reader is gone. The workflows still on it close it as they
+		// leave; leave checks the map still names this hub before deleting.
+		delete(r.hubs, key)
+		h = nil
+	}
 	if h == nil {
 		h = newSlotHub(key, publication, tables, newStream)
 		r.hubs[key] = h
@@ -150,6 +157,11 @@ type slotHub struct {
 	logs        *fanLogger
 	cancel      context.CancelFunc
 	done        chan struct{}
+
+	// fault holds a panic recovered on the reader. A hub that has one no
+	// longer reads: every workflow on it is told, and the registry gives the
+	// next workflow to join a new hub.
+	fault guard.Fault
 
 	mu   sync.Mutex
 	subs map[*hubSubscription]struct{}
@@ -451,6 +463,9 @@ func (h *slotHub) close() {
 // run is the hub's one reader: it owns the stream's Read.
 func (h *slotHub) run(ctx context.Context) {
 	defer close(h.done)
+	// Deferred after close(h.done), so it runs first: the fault is recorded
+	// before anything waiting on done can look for it.
+	defer guard.Recover("postgres shared-slot reader", h.fail)
 	for {
 		msg, err := h.stream.Read(ctx)
 		if ctx.Err() != nil {
@@ -493,6 +508,22 @@ func (h *slotHub) route(ctx context.Context, msg hermod.Message) {
 	h.mu.Lock()
 	h.complete = max(h.complete, commit)
 	h.mu.Unlock()
+}
+
+// fail stops the hub over a panic on its reader. Reading on would route past
+// the change that panicked, and the workflows' acknowledgements of later ones
+// would confirm the slot beyond it, so the hub stops instead: each workflow
+// fails, and is started again from what the slot has confirmed.
+func (h *slotHub) fail(err error) {
+	h.logs.Error("The shared replication slot reader panicked; the workflows on it will restart from the slot's confirmed position",
+		"slot", h.key, "error", err, "stack", guard.StackOf(err))
+	h.fault.Set(err)
+	h.broadcast(err)
+}
+
+// failed reports whether the hub's reader has stopped over a panic.
+func (h *slotHub) failed() bool {
+	return h.fault.Err() != nil
 }
 
 // broadcast tells every workflow the stream failed, without waiting on any.
@@ -647,6 +678,8 @@ func (s *hubSubscription) read(ctx context.Context) (hermod.Message, error) {
 	select {
 	case <-s.done:
 		return nil, context.Canceled
+	case <-s.hub.fault.Done():
+		return nil, s.hub.fault.Err()
 	default:
 	}
 	select {
@@ -656,6 +689,8 @@ func (s *hubSubscription) read(ctx context.Context) (hermod.Message, error) {
 		return nil, err
 	case <-s.done:
 		return nil, context.Canceled
+	case <-s.hub.fault.Done():
+		return nil, s.hub.fault.Err()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

@@ -19,6 +19,8 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/gsoultan/hermod/pkg/comm/guard"
+	"github.com/gsoultan/hermod/pkg/comm/reply"
 	"github.com/gsoultan/hermod/pkg/comm/source/grpc/proto"
 )
 
@@ -124,15 +126,32 @@ func (p *publishSession) accept(req *proto.PublishRequest) error {
 		p.send(&proto.PublishResponse{Id: id, Status: "dispatched"})
 		return nil
 	}
-	p.answers.Go(func() {
-		defer pending.Cancel()
-		resp := await(p.ctx, id, pending, timeout)
-		if p.ctx.Err() != nil {
-			return // the stream has gone; there is nobody to tell
-		}
-		p.send(resp)
-	})
+	p.answers.Go(func() { p.answer(id, pending, timeout) })
 	return nil
+}
+
+// answer waits for the workflow to finish with one record and sends the result.
+func (p *publishSession) answer(id string, pending *reply.Pending, timeout time.Duration) {
+	// Unrecovered, a panic here ended the process and every workflow on it.
+	defer guard.Recover("grpc answer", func(err error) { p.answerPanicked(id, err) })
+	defer pending.Cancel()
+	resp := await(p.ctx, id, pending, timeout)
+	if p.ctx.Err() != nil {
+		return // the stream has gone; there is nobody to tell
+	}
+	p.send(resp)
+}
+
+// answerPanicked tells the caller that the answer for id was lost to a panic.
+// The record is still the workflow's, so it is "pending", as when the wait
+// runs out. The send is the last thing this goroutine does; a panic in it too
+// means the stream itself is broken, and there is nobody left to tell.
+func (p *publishSession) answerPanicked(id string, err error) {
+	defer func() { _ = recover() }()
+	if p.ctx.Err() != nil {
+		return
+	}
+	p.send(&proto.PublishResponse{Id: id, Status: "pending", Error: err.Error()})
 }
 
 // configFor checks the stream's caller against the source on path and returns

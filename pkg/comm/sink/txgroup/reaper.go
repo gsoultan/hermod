@@ -14,6 +14,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/engine/telemetry"
 )
 
@@ -56,7 +57,7 @@ func (s *Sink) StartReaper(ctx context.Context, interval time.Duration) (stop fu
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.reapOnce(ctx)
+				s.reapGuarded(ctx)
 			}
 		}
 	}()
@@ -64,6 +65,22 @@ func (s *Sink) StartReaper(ctx context.Context, interval time.Duration) (stop fu
 	return func() {
 		cancel()
 		<-done
+	}
+}
+
+// reapGuarded runs one sweep and survives a panic in it. A sweep is a
+// backstop the next tick repeats, so a panic is logged and the reaper goes on;
+// unrecovered, it ended the process and every workflow on it.
+func (s *Sink) reapGuarded(ctx context.Context) {
+	defer guard.Recover("txgroup reaper", s.reportReapPanic)
+	s.reapOnce(ctx)
+}
+
+// reportReapPanic logs a panic recovered on a reap sweep.
+func (s *Sink) reportReapPanic(err error) {
+	if s.logger != nil {
+		s.logger.Error("txgroup: reap sweep panicked; transactions may still be in doubt",
+			"error", err, "stack", guard.StackOf(err))
 	}
 }
 
