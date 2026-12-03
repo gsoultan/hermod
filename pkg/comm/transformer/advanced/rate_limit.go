@@ -13,6 +13,7 @@ package advanced
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -116,7 +117,18 @@ func (t *RateLimitTransformer) Transform(ctx context.Context, msg hermod.Message
 		}
 	}
 
-	workflowID, _ := ctx.Value(hermod.WorkflowIDKey).(string)
+	// A burst under one refuses every Wait ("exceeds limiter's burst 0"), which
+	// is what a limit below one message a second with no burst used to make.
+	burstN := max(1, int(math.Ceil(burst)))
+
+	// The workflow comes from the message, where the engine stamps it: the
+	// transformation node puts only the node ID in the context, and node IDs
+	// survive duplicating or promoting a workflow, so they alone would leave
+	// the copies sharing one budget.
+	workflowID, _ := hermod.MetadataValue(msg, "_hermod_workflow_id")
+	if workflowID == "" {
+		workflowID, _ = ctx.Value(hermod.WorkflowIDKey).(string)
+	}
 	nodeID, _ := ctx.Value(hermod.NodeIDKey).(string)
 	key := workflowID + ":" + nodeID + ":"
 	// Optional: rate limit per specific field value (e.g. per user_id)
@@ -131,7 +143,7 @@ func (t *RateLimitTransformer) Transform(ctx context.Context, msg hermod.Message
 	t.sweep(now)
 	entry, ok := t.limiters.Load(key)
 	if !ok {
-		entry, _ = t.limiters.LoadOrStore(key, &limiterEntry{limiter: rate.NewLimiter(rate.Limit(mps), int(burst))})
+		entry, _ = t.limiters.LoadOrStore(key, &limiterEntry{limiter: rate.NewLimiter(rate.Limit(mps), burstN)})
 	}
 	e, ok := entry.(*limiterEntry)
 	if !ok {
@@ -144,8 +156,8 @@ func (t *RateLimitTransformer) Transform(ctx context.Context, msg hermod.Message
 	if limiter.Limit() != rate.Limit(mps) {
 		limiter.SetLimit(rate.Limit(mps))
 	}
-	if limiter.Burst() != int(burst) {
-		limiter.SetBurst(int(burst))
+	if limiter.Burst() != burstN {
+		limiter.SetBurst(burstN)
 	}
 
 	strategy, _ := config["strategy"].(string) // "wait" or "drop"

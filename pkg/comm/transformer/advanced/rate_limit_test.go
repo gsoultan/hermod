@@ -19,16 +19,22 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/message"
 )
 
+// rateCtx is the context the transformation node gives a transformer: the
+// node ID only. The workflow travels on the message, as the engine stamps it.
 func rateCtx(t *testing.T, workflow, node string) context.Context {
-	ctx := context.WithValue(t.Context(), hermod.WorkflowIDKey, workflow)
-	return context.WithValue(ctx, hermod.NodeIDKey, node)
+	return context.WithValue(context.WithValue(t.Context(), hermod.NodeIDKey, node), workflowOfTest{}, workflow)
 }
+
+type workflowOfTest struct{}
 
 func allowed(ctx context.Context, t *testing.T, tr *RateLimitTransformer, config map[string]any, key string) bool {
 	t.Helper()
 	msg := message.AcquireMessage()
 	defer message.ReleaseMessage(msg)
 	msg.SetData("user", key)
+	if wf, _ := ctx.Value(workflowOfTest{}).(string); wf != "" {
+		msg.SetMetadata("_hermod_workflow_id", wf)
+	}
 	out, err := tr.Transform(ctx, msg, config)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +46,9 @@ func allowed(ctx context.Context, t *testing.T, tr *RateLimitTransformer, config
 // was keyed by the message's key alone ("default" without a key field). Two
 // workflows with a Rate Limit node therefore shared one budget: a busy one
 // starved the other, and each rewrote the other's limit on every message.
+// The node ID alone does not separate them either: a duplicated or promoted
+// workflow keeps its node IDs. The workflow is read from the message, where
+// the engine stamps it; the node's context does not carry it.
 func TestRateLimit_EachNodeHasItsOwnBudget(t *testing.T) {
 	tr := &RateLimitTransformer{}
 	config, _ := tr.Prepare(map[string]any{"mps": 1.0, "burst": 1.0, "strategy": "drop"})
@@ -70,5 +79,16 @@ func TestRateLimit_IdleKeysAreDropped(t *testing.T) {
 	tr.limiters.Range(func(_, _ any) bool { n++; return true })
 	if n > 700 {
 		t.Fatalf("%d limiters kept for 1000 keys used once each over 1000s, want the idle ones dropped", n)
+	}
+}
+
+// A limit below one message a second with no burst made a burst of int(0.5),
+// zero, and rate.Limiter.Wait refuses every request larger than its burst:
+// every record failed with "exceeds limiter's burst 0" and nothing got through.
+func TestRateLimit_SlowLimitStillLetsMessagesThrough(t *testing.T) {
+	tr := &RateLimitTransformer{}
+	config, _ := tr.Prepare(map[string]any{"mps": 0.5})
+	if !allowed(rateCtx(t, "wf", "n"), t, tr, config, "") {
+		t.Fatal("the first message under a 0.5/s limit was not let through")
 	}
 }

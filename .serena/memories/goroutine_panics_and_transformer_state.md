@@ -16,14 +16,21 @@ per-source path needs the same.
 pass-through. Empty steps still pass through.
 
 **Transformers are process-wide singletons** (`transformer.Register` stores one instance;
-`Get` returns it to every workflow). State a transformer keeps must be keyed by
-`WorkflowIDKey` + `NodeIDKey` from ctx and must be evicted:
+`Get` returns it to every workflow). State a transformer keeps must be keyed by workflow and
+node, and must be evicted. The transformation node puts only `NodeIDKey` in the context
+(`WorkflowIDKey` is set for `ml_predict` alone, transformation.go); the workflow comes from
+the message's `_hermod_workflow_id` metadata, stamped by the engine's router. Node IDs
+(`node_<Date.now()>`) survive duplicating or promoting a workflow, so node ID alone is shared
+by the copies. `aggregate` still keys by ctx `WorkflowIDKey` (empty in production); moving
+it would orphan persisted `agg:` keys, so it needs a migration-aware change.
 
 - `aggregate`: each state has `expires` (tumbling/sliding window end, session last+gap; zero
   for a running total). `sweep` runs at most once per min(max(window,1s),1m), drops expired
   states from memory and, for the calling node's own persisted states, from the state
   store. `dead` (set under the state's mu) makes a Transform that raced the sweep reload.
-- `rate_limit`: limiters keyed `workflow:node:keyvalue` (they used to be shared by every
-  workflow, "default"), dropped after `rateLimiterIdle` (10m) unused, swept once a minute.
+- `rate_limit`: limiters keyed `workflow:node:keyvalue` from the message's workflow (they
+  used to be shared by every workflow, "default"), dropped after `rateLimiterIdle` (10m)
+  unused, swept once a minute. Burst is `max(1, ceil(burst))`: a burst of 0 (mps < 1, no
+  burst) made `Wait` fail every record.
 
 Both take a `now func() time.Time` for tests.
