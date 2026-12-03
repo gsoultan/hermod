@@ -26,6 +26,7 @@ func (s *sqlStorage) trimStoredWorkflowNames(ctx context.Context) (int, error) {
 	}
 	rewritten := 0
 	for id, name := range untrimmed {
+		//nolint:gosec // the statement is a literal; the name and id are bound parameters.
 		if _, err := s.db.ExecContext(ctx, s.prepareQuery("UPDATE workflows SET name = ? WHERE id = ?"), name, id); err != nil {
 			return rewritten, err
 		}
@@ -37,11 +38,11 @@ func (s *sqlStorage) trimStoredWorkflowNames(ctx context.Context) (int, error) {
 // untrimmedWorkflowNames maps the id of each workflow whose name has spaces
 // around it to the name without them.
 func (s *sqlStorage) untrimmedWorkflowNames(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, s.prepareQuery("SELECT id, name FROM workflows WHERE name IS NOT NULL"))
+	rows, err := s.db.QueryContext(ctx, s.prepareQuery("SELECT id, name FROM workflows WHERE name IS NOT NULL")) //nolint:gosec // a literal statement with no input.
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	untrimmed := map[string]string{}
 	for rows.Next() {
 		var id, name string

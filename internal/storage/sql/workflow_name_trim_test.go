@@ -22,10 +22,10 @@ func TestAWorkflowIsStoredUnderItsTrimmedName(t *testing.T) {
 	s, _ := workflowStore(t)
 	ctx := t.Context()
 
-	if err := s.CreateWorkflow(ctx, storage.Workflow{ID: "wf-1", Name: " Class To Catalog Syncronization "}); err != nil {
+	if err := s.CreateWorkflow(ctx, storage.Workflow{ID: "wf-1", Name: " Class To Catalog Synchronisation "}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if got, _ := s.GetWorkflow(ctx, "wf-1"); got.Name != "Class To Catalog Syncronization" {
+	if got, _ := s.GetWorkflow(ctx, "wf-1"); got.Name != "Class To Catalog Synchronisation" {
 		t.Errorf("created as %q, want the name without surrounding spaces", got.Name)
 	}
 
@@ -40,7 +40,7 @@ func TestAWorkflowIsStoredUnderItsTrimmedName(t *testing.T) {
 }
 
 // Names saved before trimming keep their spaces until something rewrites them,
-// so a query by name — `WHERE name = 'Class To Catalog Syncronization'` — found
+// so a query by name — `WHERE name = 'Class To Catalog Synchronisation'` — found
 // nothing for a workflow saved with a space after the last word. Init trims them.
 func TestInitTrimsWorkflowNamesSavedWithSpaces(t *testing.T) {
 	s, db := workflowStore(t)
@@ -49,7 +49,7 @@ func TestInitTrimsWorkflowNamesSavedWithSpaces(t *testing.T) {
 	if err := s.CreateWorkflow(ctx, storage.Workflow{ID: "wf-old", Name: "placeholder"}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE workflows SET name = ' Class To Catalog Syncronization ' WHERE id = 'wf-old'"); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE workflows SET name = ' Class To Catalog Synchronisation ' WHERE id = 'wf-old'"); err != nil {
 		t.Fatalf("store the untrimmed name: %v", err)
 	}
 
@@ -61,7 +61,7 @@ func TestInitTrimsWorkflowNamesSavedWithSpaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if got.Name != "Class To Catalog Syncronization" {
+	if got.Name != "Class To Catalog Synchronisation" {
 		t.Errorf("after Init the name is %q, want it without surrounding spaces", got.Name)
 	}
 }
