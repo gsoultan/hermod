@@ -30,8 +30,6 @@ import (
 	"github.com/gsoultan/hermod/pkg/infra/sharedcall"
 	"golang.org/x/sync/singleflight"
 
-	_ "github.com/ClickHouse/clickhouse-go/v2"
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/advisor"
 	"github.com/gsoultan/hermod/internal/ai"
@@ -55,14 +53,18 @@ import (
 	pkgengine "github.com/gsoultan/hermod/pkg/engine"
 	"github.com/gsoultan/hermod/pkg/engine/config"
 	"github.com/gsoultan/hermod/pkg/engine/telemetry"
+	// Registers the "clickhouse" database/sql driver.
+	_ "github.com/gsoultan/hermod/pkg/infra/chdriver"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
+	// Registers the "mysql" database/sql driver.
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	// Registers caduceus under the "pgx" and "postgres" driver names.
+	_ "github.com/gsoultan/hermod/pkg/infra/mssqldriver"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/gsoultan/hermod/pkg/infra/schema"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 	"github.com/gsoultan/hermod/pkg/ml/worker"
 	"github.com/gsoultan/hermod/pkg/security/secrets"
-	_ "github.com/microsoft/go-mssqldb"
 	_ "github.com/sijms/go-ora/v2"
 	_ "github.com/snowflakedb/gosnowflake/v2"
 	"go.opentelemetry.io/otel"

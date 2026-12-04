@@ -22,7 +22,7 @@ import (
 
 	"github.com/go-mysql-org/go-mysql/mysql"
 	"github.com/go-mysql-org/go-mysql/replication"
-	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 

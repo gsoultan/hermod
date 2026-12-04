@@ -28,8 +28,9 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
+	// Registers the "sqlserver" and "mssql" database/sql driver.
+	_ "github.com/gsoultan/hermod/pkg/infra/mssqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	_ "github.com/microsoft/go-mssqldb"
 )
 
 // MSSQLSource implements the hermod.Source interface for MSSQL CDC.

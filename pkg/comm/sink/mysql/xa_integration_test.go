@@ -35,10 +35,10 @@ import (
 	"testing"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/engine/twopc"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 )
 
 func xaDB(t *testing.T) (string, *sql.DB) {
@@ -152,14 +152,14 @@ func TestXAPreflightRefusesAnAccountThatCannotRunXARecover(t *testing.T) {
 	dsn, db := xaDB(t)
 	ctx := context.Background()
 	user := "hermod_xa_lowpriv"
-	cfg, err := gomysql.ParseDSN(dsn)
+	cfg, err := mysqldriver.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("parse dsn: %v", err)
 	}
 	for _, stmt := range []string{
 		"DROP USER IF EXISTS '" + user + "'@'%'",
 		"CREATE USER '" + user + "'@'%' IDENTIFIED BY 'lowpriv'",
-		"GRANT ALL ON `" + cfg.DBName + "`.* TO '" + user + "'@'%'",
+		"GRANT ALL ON `" + cfg.Database + "`.* TO '" + user + "'@'%'",
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Skipf("cannot create a low-privilege user (%v); skipping", err)
@@ -167,8 +167,7 @@ func TestXAPreflightRefusesAnAccountThatCannotRunXARecover(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = db.ExecContext(context.Background(), "DROP USER IF EXISTS '"+user+"'@'%'") })
 
-	cfg.User, cfg.Passwd = user, "lowpriv"
-	s := sinkFor(cfg.FormatDSN(), "unused")
+	s := sinkFor(dsnAs(dsn, user, "lowpriv"), "unused")
 	defer s.Close()
 	err = s.PreflightTwoPhaseCommit(ctx)
 	if err == nil || !strings.Contains(err.Error(), "XA_RECOVER_ADMIN") {
@@ -505,16 +504,8 @@ func TestXAPreparedTransactionIsResolvableWhenTheServerKeepsItAttached(t *testin
 	if err := db.QueryRowContext(context.Background(), "SELECT @@xa_detach_on_prepare").Scan(&detach); err != nil {
 		t.Skipf("server has no xa_detach_on_prepare (before MySQL 8.0.27, or MariaDB): %v", err)
 	}
-	cfg, err := gomysql.ParseDSN(dsn)
-	if err != nil {
-		t.Fatalf("parse dsn: %v", err)
-	}
-	if cfg.Params == nil {
-		cfg.Params = map[string]string{}
-	}
 	// The driver sets unknown DSN parameters as session system variables.
-	cfg.Params["xa_detach_on_prepare"] = "OFF"
-	attached := cfg.FormatDSN()
+	attached := dsn + map[bool]string{true: "&", false: "?"}[strings.Contains(dsn, "?")] + "xa_detach_on_prepare=OFF"
 
 	table := freshTable(t, db, "xa_attached")
 	rollbackLeftovers(t, db)
@@ -546,4 +537,10 @@ func TestXAPreparedTransactionIsResolvableWhenTheServerKeepsItAttached(t *testin
 	if got := rowsOf(t, db, table); len(got) != 2 {
 		t.Errorf("table has %v after commit, want 2 rows", got)
 	}
+}
+
+// dsnAs is dsn, a go-sql-driver connection string, logging in as user.
+func dsnAs(dsn, user, password string) string {
+	at := strings.LastIndex(dsn[:strings.LastIndex(dsn, "/")], "@")
+	return user + ":" + password + dsn[at:]
 }

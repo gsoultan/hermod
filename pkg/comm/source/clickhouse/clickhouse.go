@@ -19,13 +19,11 @@ import (
 	"sync"
 	"time"
 
-	"reflect"
-
-	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/gsoultan/caduceus/clickhouse"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
+	"github.com/gsoultan/hermod/pkg/infra/chdriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
@@ -36,7 +34,7 @@ type ClickHouseSource struct {
 	tables       []string
 	idField      string
 	pollInterval time.Duration
-	conn         clickhouse.Conn
+	conn         *clickhouse.Pool
 	mu           sync.Mutex
 	logger       hermod.Logger
 	lastIDs      map[string]any
@@ -104,12 +102,7 @@ func (c *ClickHouseSource) init(ctx context.Context) error {
 	}
 	c.mu.Unlock()
 
-	options, err := clickhouse.ParseDSN(c.connString)
-	if err != nil {
-		return fmt.Errorf("failed to parse clickhouse DSN: %w", err)
-	}
-
-	conn, err := clickhouse.Open(options)
+	conn, err := chdriver.NewPool(ctx, c.connString)
 	if err != nil {
 		return fmt.Errorf("failed to connect to clickhouse: %w", err)
 	}
@@ -127,46 +120,6 @@ func (c *ClickHouseSource) init(ctx context.Context) error {
 	}
 	c.conn = conn
 	return nil
-}
-
-// scanRow reads one row into a map, allocating each destination from the type
-// the driver says the column has.
-//
-// Every scan here used to point at an interface{}, which the ClickHouse driver
-// refuses outright — "converting UInt64 to *interface {} is unsupported. try
-// using *uint64". A UInt64 is the most ordinary column type there is, so the
-// source could not read a numeric column at all: the poll failed on the first
-// row of any table with one, and had done since it was written. Nothing caught
-// it because nothing had ever run this against a server.
-//
-// ColumnTypes gives the concrete Go type per column, so the destinations are
-// allocated to match and the driver has something it can fill.
-func scanRow(rows driver.Rows) (map[string]any, error) {
-	columns := rows.Columns()
-	types := rows.ColumnTypes()
-
-	dest := make([]any, len(columns))
-	for i := range dest {
-		if i < len(types) && types[i].ScanType() != nil {
-			dest[i] = reflect.New(types[i].ScanType()).Interface()
-		} else {
-			var v any
-			dest[i] = &v
-		}
-	}
-	if err := rows.Scan(dest...); err != nil {
-		return nil, err
-	}
-
-	record := make(map[string]any, len(columns))
-	for i, col := range columns {
-		val := reflect.ValueOf(dest[i]).Elem().Interface()
-		if b, ok := val.([]byte); ok {
-			val = string(b)
-		}
-		record[col] = val
-	}
-	return record, nil
 }
 
 func (c *ClickHouseSource) Read(ctx context.Context) (hermod.Message, error) {
@@ -218,11 +171,10 @@ func (c *ClickHouseSource) Read(ctx context.Context) (hermod.Message, error) {
 			}
 
 			if rows.Next() {
-				record, err := scanRow(rows)
-				if err != nil {
-					rows.Close()
-					return nil, err
-				}
+				// Read by value, never scanned into an interface{}: clickhouse-go
+				// refused that for a UInt64, so this source once could not
+				// read a numeric column at all.
+				record := chdriver.Record(rows)
 				rows.Close()
 
 				currentID := record[c.idField]
@@ -302,10 +254,7 @@ func (c *ClickHouseSource) snapshotTable(ctx context.Context, table string) erro
 	defer rows.Close()
 
 	for rows.Next() {
-		record, err := scanRow(rows)
-		if err != nil {
-			return err
-		}
+		record := chdriver.Record(rows)
 
 		afterJSON, _ := json.Marshal(message.SanitizeMap(record))
 
@@ -394,9 +343,8 @@ func (c *ClickHouseSource) Close() error {
 	defer c.mu.Unlock()
 
 	if c.conn != nil {
-		err := c.conn.Close()
+		c.conn.Close()
 		c.conn = nil
-		return err
 	}
 	return nil
 }
@@ -493,10 +441,7 @@ func (c *ClickHouseSource) Sample(ctx context.Context, table string) (hermod.Mes
 		return nil, fmt.Errorf("no records found in table %s", table)
 	}
 
-	record, err := scanRow(rows)
-	if err != nil {
-		return nil, err
-	}
+	record := chdriver.Record(rows)
 
 	afterJSON, _ := json.Marshal(message.SanitizeMap(record))
 

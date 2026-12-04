@@ -17,7 +17,7 @@ import (
 	"os"
 	"testing"
 
-	_ "github.com/microsoft/go-mssqldb"
+	_ "github.com/gsoultan/hermod/pkg/infra/mssqldriver"
 )
 
 // Node state on a real SQL Server.

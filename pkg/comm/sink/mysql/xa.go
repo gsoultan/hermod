@@ -54,8 +54,8 @@ import (
 	"strconv"
 	"strings"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 )
 
 // xaFormatID is the XID format identifier Hermod uses: "HMOD" in ASCII.
@@ -184,8 +184,8 @@ func parseVersion(v string) (major, minor, patch int, ok bool) {
 
 // isXAUnknown reports whether err is MySQL saying the XID does not exist.
 func isXAUnknown(err error) bool {
-	var myErr *gomysql.MySQLError
-	return errors.As(err, &myErr) && myErr.Number == erXAUnknownXID
+	code, ok := mysqldriver.ErrorCode(err)
+	return ok && code == erXAUnknownXID
 }
 
 // discardConn closes conn's physical connection instead of returning it to the

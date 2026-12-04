@@ -30,9 +30,9 @@ import (
 	"strconv"
 	"testing"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 

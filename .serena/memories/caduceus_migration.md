@@ -105,3 +105,52 @@ instead of being ignored. Hermod's paths that pass options in code (`openSQLDB`,
 statements off for a PgBouncer the marker and port probe did not find. Checked against
 PgBouncer 1.21 in transaction mode with `max_prepared_statements=0`: no setting fails with
 `42P05 prepared statement "caduceus_1" already exists`; either key in the DSN passes.
+
+**Step 4 — MySQL/MariaDB, SQL Server and ClickHouse (done). go.mod no longer requires
+go-sql-driver/mysql, microsoft/go-mssqldb or clickhouse-go.** The one exception is MySQL/MariaDB
+CDC, which reads the binlog through go-mysql's `canal`; caduceus has no binlog reader. canal
+links none of the three old drivers (go-sql-driver stays in the module graph only through
+tidb's parser tests).
+
+- **Driver names unchanged**, as for PostgreSQL: `pkg/infra/mysqldriver` registers `"mysql"`,
+  `pkg/infra/mssqldriver` `"sqlserver"` and `"mssql"`, `pkg/infra/chdriver` `"clickhouse"`
+  (blank-import them). Each wraps caduceus's stdlib driver in `pkg/infra/sqlcompat`, a
+  `database/sql/driver` wrapper with three hooks: argument conversion (`CheckNamedValue`), a
+  per-result row fixer, and column type names. Every value goes through `Next`, never
+  `RowsColumnScanner`, so the fixer sees all of them.
+- **Connection strings are rewritten to mean what the old drivers read** (`Normalize` in each):
+  - MySQL: `tls=false` when no tls/ssl-mode/sslmode is given (go-sql-driver's default; caduceus
+    prefers TLS), `allowPublicKeyRetrieval=true` (else caching_sha2 logins without TLS fail),
+    `statementCacheCapacity=-1` (caduceus caches 256 statements per connection, and on MySQL 8
+    a cached statement keeps its first parameter types: a JSON column written "7" after a float
+    failed with "Invalid JSON text"; it also counts against `max_prepared_stmt_count`).
+    go-sql-driver-only keys (`parseTime`, `allowAllFiles`, `compress`, `serverPubKey`, ...) are
+    dropped instead of reaching the server as session variables; unknown keys still do.
+  - SQL Server: only settings caduceus knows are kept (it refuses unknown ones, go-mssqldb
+    ignored them); `encrypt=strict` -> `true`; no `encrypt` and no `TrustServerCertificate`
+    -> `TrustServerCertificate=true` (go-mssqldb's default; caduceus verifies and Hermod's own
+    default DSN failed TLS).
+  - ClickHouse: the first of several comma-separated hosts (caduceus connects to one); keys it
+    would forward to the server as unknown settings are dropped.
+- **Value shapes kept** (checked side by side on MySQL 8, MariaDB 11, SQL Server 2022,
+  ClickHouse 24.8): MySQL DATE/DATETIME/TIMESTAMP are text unless the DSN has `parseTime=true`
+  (zero dates included), FLOAT is float32, UNSIGNED BIGINT is uint64 on the text protocol and
+  digits on the binary one, YEAR's type name is `YEAR` (caduceus: `UNSIGNED YEAR`). A
+  `time.Time` argument is bound as go-sql-driver's string in the DSN's `loc`. ClickHouse
+  Decimal text has no trailing zeros (`chdriver.TrimDecimal`, as shopspring wrote it); bool
+  arguments are 1/0 and the zero time is the epoch. SQL Server reads were already identical.
+- **ClickHouse native paths** use `*clickhouse.Pool` (`chdriver.NewPool`, `NewPoolAddr`). The
+  sink coerces each mapped batch value to its column (`chdriver.Coerce`): nil into a non-Nullable
+  column is the type's default, a JSON float into an integer column is truncated, `[]any` into
+  `Array(T)` element by element, an integer into `DateTime64(p)` is ticks — all as clickhouse-go
+  did; caduceus refuses them. A batch that fails is `Abort`ed, which closes its connection (an
+  INSERT cannot be taken back) and returns the permit. The sink's INSERT ends in `VALUES`
+  itself: caduceus adds it only when the statement has no "VALUES" anywhere, so a table named
+  like `order_values` was a syntax error. The source reads rows with `chdriver.Record`.
+- **Errors** by code through `mysqldriver.ErrorCode` (`*mysql.Error.Code`) and
+  `mssqldriver.ErrorNumber` (`*mssql.Error.Number`); both caduceus types have pointer
+  receivers, so a value target in `errors.As` would panic.
+- **SQL Server `time.Time` arguments**: go-mssqldb sent datetimeoffset with the value's own
+  offset; caduceus sends datetime2 in UTC. `mssqldriver` binds the wall clock as UTC, which
+  stores the same text in every column type except datetimeoffset, where a non-UTC time gets
+  `+00:00`. A `mssql.DateTimeOffset` argument type in caduceus would close that gap.

@@ -18,8 +18,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/gsoultan/caduceus/clickhouse"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/infra/chdriver"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/sqlident"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
@@ -28,7 +29,7 @@ import (
 type ClickHouseSink struct {
 	addr             string
 	database         string
-	conn             clickhouse.Conn
+	conn             *clickhouse.Pool
 	mu               sync.Mutex
 	verifiedTables   sync.Map
 	tableName        string
@@ -173,7 +174,7 @@ func (s *ClickHouseSink) WriteBatch(ctx context.Context, msgs []hermod.Message) 
 			} else {
 				// Default hard delete
 				query := fmt.Sprintf("ALTER TABLE %s.%s DELETE WHERE id = ?", s.database, table)
-				if err := s.conn.Exec(ctx, query, msg.ID()); err != nil {
+				if err := s.exec(ctx, query, msg.ID()); err != nil {
 					return fmt.Errorf("clickhouse delete error: %w", err)
 				}
 			}
@@ -197,15 +198,22 @@ func (s *ClickHouseSink) WriteBatch(ctx context.Context, msgs []hermod.Message) 
 			}
 			insertCols = append(insertCols, q)
 		}
-		query = fmt.Sprintf("INSERT INTO %s.%s (%s)", s.database, table, strings.Join(insertCols, ", "))
+		query = fmt.Sprintf("INSERT INTO %s.%s (%s) VALUES", s.database, table, strings.Join(insertCols, ", "))
 	} else {
-		query = fmt.Sprintf("INSERT INTO %s.%s (id, data)", s.database, table)
+		// The statement ends in VALUES itself: caduceus adds it only when the
+		// text has no "VALUES" anywhere, and a table named like order_values
+		// has one, so the INSERT went out without it and was a syntax error.
+		query = fmt.Sprintf("INSERT INTO %s.%s (id, data) VALUES", s.database, table)
 	}
 
 	batch, err := s.conn.PrepareBatch(ctx, query)
 	if err != nil {
 		return err
 	}
+	// An Append that fails leaves the INSERT begun; Abort ends it and gives
+	// the connection back. After Send it does nothing.
+	defer func() { _ = batch.Abort() }()
+	columns := batch.Columns()
 
 	// inserts, not msgs.
 	//
@@ -229,6 +237,7 @@ func (s *ClickHouseSink) WriteBatch(ctx context.Context, msgs []hermod.Message) 
 				}
 				args = append(args, val)
 			}
+			coerce(args, columns)
 			if err := batch.Append(args...); err != nil {
 				return err
 			}
@@ -239,7 +248,8 @@ func (s *ClickHouseSink) WriteBatch(ctx context.Context, msgs []hermod.Message) 
 		}
 	}
 
-	return batch.Send()
+	_, err = batch.Send()
+	return err
 }
 
 func (s *ClickHouseSink) deleteMapped(ctx context.Context, table string, msg hermod.Message) error {
@@ -269,18 +279,18 @@ func (s *ClickHouseSink) deleteMapped(ctx context.Context, table string, msg her
 
 	if len(pks) == 0 {
 		query := fmt.Sprintf("ALTER TABLE %s.%s DELETE WHERE id = ?", s.database, table)
-		return s.conn.Exec(ctx, query, msg.ID())
+		return s.exec(ctx, query, msg.ID())
 	}
 
 	if s.deleteStrategy == "soft_delete" && s.softDeleteColumn != "" {
 		query := fmt.Sprintf("ALTER TABLE %s.%s UPDATE %s = ? WHERE %s",
 			s.database, table, s.softDeleteColumn, strings.Join(pks, " AND "))
 		updateArgs := append([]any{s.softDeleteValue}, args...)
-		return s.conn.Exec(ctx, query, updateArgs...)
+		return s.exec(ctx, query, updateArgs...)
 	}
 
 	query := fmt.Sprintf("ALTER TABLE %s.%s DELETE WHERE %s", s.database, table, strings.Join(pks, " AND "))
-	return s.conn.Exec(ctx, query, args...)
+	return s.exec(ctx, query, args...)
 }
 
 func (s *ClickHouseSink) init(ctx context.Context) error {
@@ -291,12 +301,7 @@ func (s *ClickHouseSink) init(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: []string{s.addr},
-		Auth: clickhouse.Auth{
-			Database: s.database,
-		},
-	})
+	conn, err := chdriver.NewPoolAddr(ctx, s.addr, s.database)
 	if err != nil {
 		return fmt.Errorf("failed to connect to clickhouse: %w", err)
 	}
@@ -335,9 +340,8 @@ func (s *ClickHouseSink) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.conn != nil {
-		err := s.conn.Close()
+		s.conn.Close()
 		s.conn = nil
-		return err
 	}
 	return nil
 }
@@ -435,9 +439,8 @@ func (s *ClickHouseSink) ensureTable(ctx context.Context, table string) error {
 
 	// Ensure database exists
 	dbQuery := "CREATE DATABASE IF NOT EXISTS " + s.database
-	if err := s.conn.Exec(ctx, dbQuery); err != nil {
-		// Ignore errors for database creation as user might not have permissions
-	}
+	// Errors are ignored: the user might not have permission to create it.
+	_ = s.exec(ctx, dbQuery)
 
 	// Check if table exists
 	var count uint64
@@ -447,7 +450,7 @@ func (s *ClickHouseSink) ensureTable(ctx context.Context, table string) error {
 
 	if exists {
 		if s.autoTruncate {
-			if err := s.conn.Exec(ctx, fmt.Sprintf("TRUNCATE TABLE %s.%s", s.database, table)); err != nil {
+			if err := s.exec(ctx, fmt.Sprintf("TRUNCATE TABLE %s.%s", s.database, table)); err != nil {
 				return fmt.Errorf("truncate table %s: %w", table, err)
 			}
 		}
@@ -495,7 +498,7 @@ func (s *ClickHouseSink) ensureTable(ctx context.Context, table string) error {
 			tableQuery = fmt.Sprintf("CREATE TABLE %s.%s (id String, data String) ENGINE = MergeTree() ORDER BY id", s.database, table)
 		}
 
-		if err := s.conn.Exec(ctx, tableQuery); err != nil {
+		if err := s.exec(ctx, tableQuery); err != nil {
 			return fmt.Errorf("create table: %w", err)
 		}
 	}
@@ -530,10 +533,25 @@ func (s *ClickHouseSink) syncColumns(ctx context.Context, table string) error {
 				return err
 			}
 			alterQuery := fmt.Sprintf("ALTER TABLE %s.%s ADD COLUMN %s %s", s.database, table, q, dataType)
-			if err := s.conn.Exec(ctx, alterQuery); err != nil {
+			if err := s.exec(ctx, alterQuery); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// exec runs a statement whose result Hermod does not read.
+func (s *ClickHouseSink) exec(ctx context.Context, query string, args ...any) error {
+	_, err := s.conn.Exec(ctx, query, args...)
+	return err
+}
+
+// coerce converts each mapped value to what clickhouse-go accepted for its
+// column (chdriver.Coerce): a null into a column that is not Nullable is the
+// type's default, a JSON number into an integer column is truncated.
+func coerce(args []any, columns []clickhouse.Column) {
+	for i := range min(len(args), len(columns)) {
+		args[i] = chdriver.Coerce(args[i], columns[i].Type)
+	}
 }

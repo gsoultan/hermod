@@ -19,7 +19,6 @@ import (
 	"strings"
 	"syscall"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/api"
 	"github.com/gsoultan/hermod/internal/config"
@@ -28,6 +27,7 @@ import (
 	"github.com/gsoultan/hermod/internal/service"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/version"
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 	"github.com/joho/godotenv"
 

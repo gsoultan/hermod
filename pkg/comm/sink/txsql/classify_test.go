@@ -19,9 +19,9 @@ import (
 
 	"github.com/gsoultan/caduceus/wire"
 
-	"github.com/go-sql-driver/mysql"
+	"github.com/gsoultan/caduceus/mssql"
+	"github.com/gsoultan/caduceus/mysql"
 	"github.com/gsoultan/hermod"
-	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/sijms/go-ora/v2/network"
 )
 
@@ -41,17 +41,17 @@ func TestIsPermanentDBError(t *testing.T) {
 		{"pg lock timeout", &wire.Error{Code: "55P03"}, false},
 		{"pg admin shutdown", &wire.Error{Code: "57P01"}, false},
 		{"wrapped pg unique", fmt.Errorf("exec: %w", &wire.Error{Code: "23505"}), true},
-		{"mysql duplicate", &mysql.MySQLError{Number: 1062}, true},
-		{"mysql foreign key", &mysql.MySQLError{Number: 1452}, true},
-		{"mysql not null", &mysql.MySQLError{Number: 1048}, true},
-		{"mysql unknown column", &mysql.MySQLError{Number: 1054}, true},
-		{"mysql deadlock", &mysql.MySQLError{Number: 1213}, false},
-		{"mysql lock wait", &mysql.MySQLError{Number: 1205}, false},
-		{"mssql duplicate", mssql.Error{Number: 2627}, true},
-		{"mssql unique index", mssql.Error{Number: 2601}, true},
-		{"mssql foreign key", mssql.Error{Number: 547}, true},
-		{"mssql not null", mssql.Error{Number: 515}, true},
-		{"mssql deadlock", mssql.Error{Number: 1205}, false},
+		{"mysql duplicate", &mysql.Error{Code: 1062}, true},
+		{"mysql foreign key", &mysql.Error{Code: 1452}, true},
+		{"mysql not null", &mysql.Error{Code: 1048}, true},
+		{"mysql unknown column", &mysql.Error{Code: 1054}, true},
+		{"mysql deadlock", &mysql.Error{Code: 1213}, false},
+		{"mysql lock wait", &mysql.Error{Code: 1205}, false},
+		{"mssql duplicate", &mssql.Error{Number: 2627}, true},
+		{"mssql unique index", &mssql.Error{Number: 2601}, true},
+		{"mssql foreign key", &mssql.Error{Number: 547}, true},
+		{"mssql not null", &mssql.Error{Number: 515}, true},
+		{"mssql deadlock", &mssql.Error{Number: 1205}, false},
 		{"oracle unique", &network.OracleError{ErrCode: 1}, true},
 		{"oracle not null", &network.OracleError{ErrCode: 1400}, true},
 		{"oracle parent key missing", &network.OracleError{ErrCode: 2291}, true},

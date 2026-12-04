@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,12 +25,12 @@ import (
 	"github.com/go-mysql-org/go-mysql/canal"
 	"github.com/go-mysql-org/go-mysql/mysql"
 	"github.com/go-mysql-org/go-mysql/replication"
-	mysql_driver "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
@@ -207,19 +206,15 @@ func (m *MySQLSource) init(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.useCDC && m.canal == nil {
-		cfg, err := mysql_driver.ParseDSN(m.connString)
+		cfg, err := mysqldriver.ParseConfig(m.connString)
 		if err != nil {
 			return fmt.Errorf("failed to parse mysql dsn: %w", err)
 		}
 
-		if _, _, err := net.SplitHostPort(cfg.Addr); err != nil {
-			// addr might be just host
-		}
-
 		canalCfg := canal.NewDefaultConfig()
-		canalCfg.Addr = cfg.Addr
+		canalCfg.Addr = cfg.Address
 		canalCfg.User = cfg.User
-		canalCfg.Password = cfg.Passwd
+		canalCfg.Password = cfg.Password
 		canalCfg.Dump.ExecutionPath = "" // Disable mysqldump for now
 
 		// A resumed reader whose binlog was purged fails with error 1236,

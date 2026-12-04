@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 )
 
 // ---------------------------------------------------------------------------

@@ -22,8 +22,8 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	_ "github.com/gsoultan/hermod/pkg/infra/mssqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
-	_ "github.com/microsoft/go-mssqldb"
 )
 
 // The MSSQL sink, against a real server.

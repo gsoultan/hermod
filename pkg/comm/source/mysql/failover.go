@@ -17,8 +17,8 @@ import (
 	"strconv"
 
 	"github.com/go-mysql-org/go-mysql/mysql"
-	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 )
 
 // erUnknownSystemVariable is MySQL's error for a variable the server does
@@ -34,7 +34,7 @@ func serverIdentity(ctx context.Context, db *sql.DB) (string, error) {
 	if err == nil {
 		return uuid, nil
 	}
-	if myErr, ok := errors.AsType[*mysqldriver.MySQLError](err); !ok || myErr.Number != erUnknownSystemVariable {
+	if code, ok := mysqldriver.ErrorCode(err); !ok || code != erUnknownSystemVariable {
 		return "", err
 	}
 	var id uint64
