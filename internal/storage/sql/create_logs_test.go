@@ -45,7 +45,7 @@ func TestCreateLogsWritesThroughOnPostgres(t *testing.T) {
 	}
 	defer db.Close()
 
-	st := NewSQLStorage(db, "pgx")
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := st.Init(ctx); err != nil {
 		t.Fatalf("init: %v", err)
 	}

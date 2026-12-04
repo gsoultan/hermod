@@ -364,7 +364,7 @@ func TestSourceListAndSearchOnPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	s := NewSQLStorage(db, "pgx")
+	s := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := s.Init(ctx); err != nil {
 		t.Fatalf("POSTGRES_DSN names a server that could not be initialised (%s): %v", dsn, err)
 	}

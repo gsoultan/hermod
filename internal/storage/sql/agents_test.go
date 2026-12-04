@@ -21,7 +21,11 @@ import (
 
 func agentStore(t *testing.T) (storage.AgentStore, *sqlStorage) {
 	t.Helper()
-	s := newRotationStorage(t)
+	return asAgentStore(t, newRotationStorage(t))
+}
+
+func asAgentStore(t *testing.T, s *sqlStorage) (storage.AgentStore, *sqlStorage) {
+	t.Helper()
 	var st storage.Storage = s
 	as, ok := st.(storage.AgentStore)
 	if !ok {
@@ -42,7 +46,10 @@ func sampleAgent(id, vhost, name string) storage.Agent {
 }
 
 func TestAgentRoundTrips(t *testing.T) {
-	st, _ := agentStore(t)
+	forEachAgentEngine(t, testAgentRoundTrips)
+}
+
+func testAgentRoundTrips(t *testing.T, st storage.AgentStore, s *sqlStorage) {
 	ctx := t.Context()
 	if _, err := st.GetAgent(ctx, "a1"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing agent: err = %v, want ErrNotFound", err)
@@ -86,7 +93,10 @@ func TestAgentRoundTrips(t *testing.T) {
 }
 
 func TestAgentUpdatesRefuseBadSettingsAndMissingAgents(t *testing.T) {
-	st, _ := agentStore(t)
+	forEachAgentEngine(t, testAgentUpdatesRefuseBadSettingsAndMissingAgents)
+}
+
+func testAgentUpdatesRefuseBadSettingsAndMissingAgents(t *testing.T, st storage.AgentStore, s *sqlStorage) {
 	ctx := t.Context()
 	if err := st.CreateAgent(ctx, storage.Agent{ID: "a1", VHost: "plant"}); err == nil {
 		t.Fatal("an agent with no name was saved")
@@ -111,7 +121,10 @@ func TestAgentUpdatesRefuseBadSettingsAndMissingAgents(t *testing.T) {
 }
 
 func TestAgentsAreListedPerVHostAndGoWithIt(t *testing.T) {
-	st, s := agentStore(t)
+	forEachAgentEngine(t, testAgentsAreListedPerVHostAndGoWithIt)
+}
+
+func testAgentsAreListedPerVHostAndGoWithIt(t *testing.T, st storage.AgentStore, s *sqlStorage) {
 	ctx := t.Context()
 	for _, a := range []storage.Agent{
 		sampleAgent("a2", "plant", "b"), sampleAgent("a1", "plant", "a"), sampleAgent("a3", "office", "c"),
@@ -162,7 +175,10 @@ func TestAgentsAreListedPerVHostAndGoWithIt(t *testing.T) {
 // A ZKTeco clock's Comm key is a credential: it is stored encrypted and read
 // back as the key, on create and on update.
 func TestAgentCommKeyIsEncryptedAtRest(t *testing.T) {
-	st, s := agentStore(t)
+	forEachAgentEngine(t, testAgentCommKeyIsEncryptedAtRest)
+}
+
+func testAgentCommKeyIsEncryptedAtRest(t *testing.T, st storage.AgentStore, s *sqlStorage) {
 	ctx := t.Context()
 	a := sampleAgent("a1", "plant", "line 1")
 	a.Devices = append(a.Devices, storage.AgentDevice{DeviceID: "zkteco:10.0.0.9:4370", Kind: storage.AgentDeviceZKTeco,

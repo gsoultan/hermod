@@ -167,7 +167,7 @@ func newRecoveryHarness(t *testing.T, stallThreshold time.Duration) *recoveryHar
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	ms := sqlstorage.NewSQLStorage(db, "pgx")
+	ms := sqlstorage.NewSQLStorage(db, "pgx", sqlstorage.WithDSN(recoveryMetadataDSN))
 	if err := ms.Init(ctx); err != nil {
 		t.Fatalf("init metadata storage: %v", err)
 	}

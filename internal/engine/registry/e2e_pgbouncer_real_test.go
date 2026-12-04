@@ -33,7 +33,7 @@ func TestE2E_PgBouncer_Real(t *testing.T) {
 	db := requireIntegrationDB(t, metadataDSN)
 	defer db.Close()
 
-	ms := sqlstorage.NewSQLStorage(db, "pgx")
+	ms := sqlstorage.NewSQLStorage(db, "pgx", sqlstorage.WithDSN(metadataDSN))
 	if err := ms.Init(ctx); err != nil {
 		t.Fatalf("Failed to initialize metadata storage: %v", err)
 	}

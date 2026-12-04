@@ -110,6 +110,10 @@ find a claim that outruns the code, fix the claim.
 - [Many workflows on one PostgreSQL source](shared_postgres_source_pool.md) — one
   shared pool per DSN per worker, poll releases its connection before delivering,
   first-poll jitter, PgBouncer/proxy detection by server port, CDC tried through PgBouncer.
+- [Platform storage on storm](storm_platform_storage.md) — the metadata store is moving
+  table by table from hand-written SQL to storm; `agents` is done. One generated tree per
+  engine (`stormgen/pg`, `stormgen/lite`) picked at start-up; PostgreSQL needs
+  `sql.WithDSN` for storm's own pool. MySQL/MariaDB metadata stores fail Init today.
 - [The registry's database/sql pool](registry_sql_pool.md) — DB Lookup / Execute SQL use a
   second, separate pool (20 or `pool_max_conns`); `pool_*` keys must be stripped before pgx
   sends them to the server; own PgBouncer probe; ping at most every 30s.

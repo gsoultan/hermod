@@ -75,6 +75,7 @@ require (
 	github.com/gsoultan/mimir-server v0.3.0
 	github.com/gsoultan/mimir-server-sdk v0.2.0
 	github.com/gsoultan/panmail-sdk v0.1.2
+	github.com/gsoultan/storm/v2 v2.1.3
 	github.com/hamba/avro/v2 v2.31.0
 	github.com/hashicorp/vault/api v1.13.0
 	github.com/jhump/protoreflect v1.16.0
@@ -356,3 +357,5 @@ require (
 	sigs.k8s.io/structured-merge-diff/v4 v4.4.2 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
 )
+
+tool github.com/gsoultan/storm/v2/cmd/storm

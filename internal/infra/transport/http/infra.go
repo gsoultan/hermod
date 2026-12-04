@@ -747,7 +747,7 @@ func (h *InfraHandler) InitSQLStorage(ctx context.Context, cfg config.DBConfig) 
 	if cfg.Type == "sqlite" {
 		db.SetMaxOpenConns(1)
 	}
-	newStore := sqlstorage.NewSQLStorage(db, driver)
+	newStore := sqlstorage.NewSQLStorage(db, driver, sqlstorage.WithDSN(cfg.Conn))
 	if s_init, ok := newStore.(interface{ Init(context.Context) error }); ok {
 		if err := s_init.Init(ctx); err != nil {
 			return nil, err

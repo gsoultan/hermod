@@ -266,7 +266,7 @@ func TestRotationKeepsTheMLWorkerTokenReadableOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	s := NewSQLStorage(db, "pgx").(*sqlStorage)
+	s := NewSQLStorage(db, "pgx", WithDSN(dsn+sep+"search_path="+schema)).(*sqlStorage)
 	if err := s.Init(t.Context()); err != nil {
 		t.Fatalf("POSTGRES_DSN names a server that could not be initialised: %v", err)
 	}

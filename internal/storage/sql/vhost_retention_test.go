@@ -236,7 +236,7 @@ func TestVHostRetentionPurgesOnPostgres(t *testing.T) {
 		t.Fatalf("opening %s: %v", dsn, err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	st := NewSQLStorage(db, "pgx").(*sqlStorage)
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn)).(*sqlStorage)
 	ctx := t.Context()
 	must := func(err error) {
 		t.Helper()
