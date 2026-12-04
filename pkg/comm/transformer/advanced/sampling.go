@@ -12,9 +12,8 @@ package advanced
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"strconv"
-	"time"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
@@ -23,14 +22,14 @@ import (
 )
 
 func init() {
-	transformer.Register("sampling", &SamplingTransformer{
-		rng: rand.New(rand.NewSource(time.Now().UnixNano())),
-	})
+	transformer.Register("sampling", &SamplingTransformer{})
 }
 
-type SamplingTransformer struct {
-	rng *rand.Rand
-}
+// SamplingTransformer is one instance shared by every workflow, so it draws
+// from math/rand/v2's top-level generator, which is safe for concurrent use.
+// It used to hold a *math/rand.Rand, which is not, and workflows sampling at
+// the same time corrupted it.
+type SamplingTransformer struct{}
 
 func (t *SamplingTransformer) Transform(ctx context.Context, msg hermod.Message, config map[string]any) (hermod.Message, error) {
 	if msg == nil {
@@ -49,7 +48,7 @@ func (t *SamplingTransformer) Transform(ctx context.Context, msg hermod.Message,
 			return msg, nil // Keep all
 		}
 
-		if t.rng.Float64()*100 < percentage {
+		if rand.Float64()*100 < percentage { //nolint:gosec // G404: sampling a share of records; nothing relies on it being unpredictable.
 			return msg, nil
 		}
 		return nil, nil

@@ -7,6 +7,27 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — workflows stopped or slowed by connectors and transformations
+
+- **MySQL and MariaDB connections with a password holding `@ ! # $ & + / : ; = ?`, a space or
+  `%` were refused.** The connection string escaped the user and password, which the MySQL driver
+  never unescapes, so the server saw a different password. It is now built by the driver's own
+  formatter, which writes them as typed.
+- **A Lua script or WASM module that never finished held its workflow forever.** It ignored the
+  context, so stopping the workflow did not end it and nothing failed. A run now stops when the
+  workflow stops, or after 30 seconds for one record, and fails that record with an error saying
+  the script did not finish.
+- **A WASM module built with a name section (Rust and TinyGo builds) ran for one record at a
+  time;** every record that overlapped failed with "has already been instantiated". Each record
+  now runs its own anonymous instance.
+- **The Sampling node could panic under load.** One random generator, not safe for concurrent
+  use, was shared by every workflow.
+- **The Stat Validator's baseline was shared by every workflow** checking a field of the same
+  name, so one workflow's values made another's anomalies, and with action "drop" failed them.
+  The baseline is now the node's own.
+- **Discord, Slack, LinkedIn, Instagram, Facebook, X and TikTok sources deepened their stack by a
+  frame on every empty poll**, given back only when something arrived, and Discord, Facebook,
+  Instagram, LinkedIn and Slack panicked on a reply missing an `id`, `ts` or author field.
 ### Fixed — a panic in one connector no longer stops every flow
 
 Several connectors read on goroutines of their own: the PostgreSQL CDC stream, query poller and

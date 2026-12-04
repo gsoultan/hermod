@@ -106,11 +106,15 @@ func (t *StatValidatorTransformer) Transform(ctx context.Context, msg hermod.Mes
 		return msg, nil
 	}
 
+	// One instance serves every workflow, so the baseline is the node's own:
+	// keyed by field alone, two workflows checking "amount" judged each
+	// other's records.
+	scope := baselineScope(ctx, msg, field)
 	t.mu.Lock()
-	stat, exists := t.stats[field]
+	stat, exists := t.stats[scope]
 	if !exists {
 		stat = &rollingStats{}
-		t.stats[field] = stat
+		t.stats[scope] = stat
 	}
 	t.mu.Unlock()
 
@@ -144,4 +148,17 @@ func (t *StatValidatorTransformer) Transform(ctx context.Context, msg hermod.Mes
 	stat.Update(x)
 
 	return msg, nil
+}
+
+// baselineScope names the baseline a record is judged against: its workflow,
+// the node, and the field. The workflow is read from the record, which the
+// engine stamps as it enters a workflow; the transformation node puts the
+// node, but not the workflow, in the context.
+func baselineScope(ctx context.Context, msg hermod.Message, field string) string {
+	workflowID, ok := hermod.MetadataValue(msg, "_hermod_workflow_id")
+	if !ok || workflowID == "" {
+		workflowID, _ = ctx.Value(hermod.WorkflowIDKey).(string)
+	}
+	nodeID, _ := ctx.Value(hermod.NodeIDKey).(string)
+	return workflowID + "\x00" + nodeID + "\x00" + field
 }

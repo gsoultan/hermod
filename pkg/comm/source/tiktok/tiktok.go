@@ -13,6 +13,7 @@ package tiktok
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -61,8 +62,28 @@ func NewTikTokSource(accessToken string, interval time.Duration, mode string) *T
 	}
 }
 
-// Read reads the next item from TikTok.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *TikTokSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+//
+//nolint:gocognit,gocyclo,funlen // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
+func (s *TikTokSource) poll(ctx context.Context) (hermod.Message, error) {
 	s.mu.Lock()
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
@@ -137,7 +158,7 @@ func (s *TikTokSource) Read(ctx context.Context) (hermod.Message, error) {
 	}
 
 	if len(result.Data.Videos) == 0 {
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	s.mu.Lock()
