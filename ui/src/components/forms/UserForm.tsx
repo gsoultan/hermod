@@ -5,7 +5,9 @@ import { apiFetch } from '@/api';
 import { useNavigate } from '@tanstack/react-router';
 import { IconShieldLock, IconShieldOff, IconRefresh, IconCopy } from '@tabler/icons-react';
 import { generateStrongPassword, copyToClipboard } from '@/utils/cryptoUtils';
-export type Role = 'Administrator' | 'Editor' | 'Viewer';
+import type { Role } from '@/types';
+import { ROLES, ROLE_SUMMARY } from '@/auth/roles';
+export type { Role };
 
 interface User {
   id?: string;
@@ -140,8 +142,8 @@ export function UserForm({ initialData, isEditing = false }: UserFormProps) {
       />
       <Select
         label="Role"
-        description="Administrator: full access · Editor: manage workflows · Viewer: dashboards only"
-        data={['Administrator', 'Editor', 'Viewer']}
+        description={ROLES.map((r) => `${r}: ${ROLE_SUMMARY[r]}`).join(' · ')}
+        data={[...ROLES]}
         value={user.role}
         onChange={(value) => setUser({ ...user, role: value as Role })}
       />

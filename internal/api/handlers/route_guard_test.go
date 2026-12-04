@@ -160,6 +160,7 @@ func TestEveryMutatingRouteIsGuarded(t *testing.T) {
 			// wrapper.
 			if strings.Contains(handler, "EditorOnly") ||
 				strings.Contains(handler, "AdminOnly") ||
+				strings.Contains(handler, "OperatorOnly") ||
 				strings.Contains(handler, "AgentOnly") ||
 				strings.Contains(handler, "RbacMiddleware") {
 				continue

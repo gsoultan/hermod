@@ -44,6 +44,7 @@ import { SimulationInputModal } from './WorkflowEditor/simulation/SimulationInpu
 import { useWorkflowStore } from './WorkflowEditor/store/useWorkflowStore';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { useSessionStore } from '@/auth/session';
+import { canEditRole, canToggleFlows } from '@/auth/roles';
 import { ExecutionsPanel } from './executions/ExecutionsPanel';
 import { TransactionRunsPanel } from './executions/TransactionRunsPanel';
 import { RunWithInputModal } from './executions/RunWithInputModal';
@@ -82,7 +83,9 @@ export function WorkflowDetailPage() {
   // Running, replaying and deciding are Editor actions; the server enforces
   // the same rule, this only keeps the buttons off a Viewer's screen.
   const role = useSessionStore((s) => s.user?.role);
-  const canEdit = role === 'Administrator' || role === 'Editor';
+  const canEdit = canEditRole(role);
+  // An Operator may turn the flow on and off, and nothing else.
+  const canToggle = canToggleFlows(role);
   const [runInputOpened, setRunInputOpened] = useState(false);
   const [promoteOpened, setPromoteOpened] = useState(false);
   const { data: environment } = useInstance();
@@ -415,6 +418,17 @@ export function WorkflowDetailPage() {
     workflow.worker_id ? `worker ${workflow.worker_id}` : null,
   ].filter(Boolean).join(' · ');
 
+  const toggleButton = (
+    <Button
+      variant="default"
+      leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
+      onClick={() => toggleMutation.mutate()}
+      loading={toggleMutation.isPending}
+    >
+      {workflow.active ? 'Stop' : 'Turn on'}
+    </Button>
+  );
+
   return (
     <Box
       className="hermod-flow-page hermod-editor-page"
@@ -472,14 +486,7 @@ export function WorkflowDetailPage() {
                     The aria-label keeps the name whole, on a phone too. */}
                 Run<span className="hermod-hide-phone">{'\u00a0'}with input</span>
               </Button>
-              <Button
-                variant="default"
-                leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
-                onClick={() => toggleMutation.mutate()}
-                loading={toggleMutation.isPending}
-              >
-                {workflow.active ? 'Stop' : 'Turn on'}
-              </Button>
+              {toggleButton}
               <Button leftSection={<IconPencil size="1rem" />} component={Link} to="/workflows/$id/edit" params={{ id } as any}>
                 Edit flow
               </Button>
@@ -489,7 +496,7 @@ export function WorkflowDetailPage() {
                 </Button>
               )}
             </>
-          ) : undefined}
+          ) : canToggle ? toggleButton : undefined}
           menu={canEdit ? (
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>

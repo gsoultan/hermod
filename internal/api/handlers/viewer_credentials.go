@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/gsoultan/hermod"
-	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/storage/configsecrets"
 )
 
@@ -26,7 +25,8 @@ const RedactedCredential = redactedValue
 //
 // A Viewer reads connectors and cannot change them, so nothing a Viewer does
 // needs the credential, and the list and detail endpoints handed it over in
-// the clear. For a Viewer every credential is replaced with
+// the clear. An Operator only turns workflows on and off, so the same holds.
+// For anyone who cannot edit, every credential is replaced with
 // RedactedCredential, in a copy: the stored config is left as it is. An empty
 // value and a {{ }} reference to a vhost secret are kept, because neither is
 // a credential and both say something a reader wants to know.
@@ -34,7 +34,7 @@ const RedactedCredential = redactedValue
 // Every other caller edits the connector, and the edit form saves back what
 // it was given, so they get the config as stored.
 func (h *Handler) ConfigForCaller(r *http.Request, config hermod.StringMap) hermod.StringMap {
-	if role, _ := h.GetRoleAndVHosts(r); role != storage.RoleViewer {
+	if role, _ := h.GetRoleAndVHosts(r); role == "" || role.CanEdit() {
 		return config
 	}
 	if config == nil {

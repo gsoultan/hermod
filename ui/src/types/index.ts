@@ -73,7 +73,7 @@ export interface VHost {
   description?: string;
 }
 
-export type Role = 'Administrator' | 'Editor' | 'Viewer';
+export type Role = 'Administrator' | 'Editor' | 'Operator' | 'Viewer';
 
 export interface User {
   id: string;

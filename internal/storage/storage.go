@@ -356,7 +356,10 @@ type Role string
 const (
 	RoleAdministrator Role = "Administrator"
 	RoleEditor        Role = "Editor"
-	RoleViewer        Role = "Viewer"
+	// RoleOperator reads what a Viewer reads and may also turn workflows on
+	// and off. It changes nothing else.
+	RoleOperator Role = "Operator"
+	RoleViewer   Role = "Viewer"
 )
 
 type User struct {

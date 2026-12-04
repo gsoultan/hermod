@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole } from '@/auth/roles'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { EmptyState, PageHeader, Row, RowList, StatePill } from '@/components/rows'
 import {
@@ -73,7 +74,7 @@ export function AgentDetailPage() {
   const navigate = useNavigate()
   const confirm = useConfirm()
   const queryClient = useQueryClient()
-  const canEdit = getSessionRole() !== 'Viewer'
+  const canEdit = canEditRole(getSessionRole())
   const [editing, setEditing] = useState<Editing | null>(null)
   const [commandFor, setCommandFor] = useState<AgentDevice | null>(null)
   const [token, setToken] = useState<string | null>(null)
