@@ -265,6 +265,8 @@ interface DetailFlowCanvasProps {
   schedule?: FlowSchedule;
   /** Opens a run in the Runs tab. */
   onOpenRun?: (runId: string) => void;
+  /** Opens a step's settings, read only. A click on a control in the card is the control's. */
+  onOpenNode?: (node: Node) => void;
 }
 
 /** Each step's name as its card shows it. */
@@ -278,7 +280,7 @@ function stepNames(nodes: readonly Node[]): Record<string, string> {
   return out;
 }
 
-export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames, schedule, onOpenRun }: DetailFlowCanvasProps) {
+export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames, schedule, onOpenRun, onOpenNode }: DetailFlowCanvasProps) {
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === 'dark';
   const { zoomIn, zoomOut, fitView, setViewport, getNodesBounds, setCenter } = useReactFlow();
@@ -402,6 +404,10 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
         nodeTypes={detailNodeTypes}
         edgeTypes={detailEdgeTypes}
         nodesConnectable={false}
+        onNodeClick={onOpenNode ? (event, node) => {
+          if ((event.target as HTMLElement).closest('button, a, input, [role="button"]')) return;
+          onOpenNode(node);
+        } : undefined}
         fitView
         fitViewOptions={{ padding: 0.2 }}
       >

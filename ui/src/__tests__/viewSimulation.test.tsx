@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
 import { ReactFlowProvider } from '@xyflow/react'
@@ -16,6 +16,10 @@ import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWork
 // through a saved flow, an operator had to open it for editing. The read-only
 // view runs the same simulation, on the flow as saved, and draws the result on
 // its own canvas the way the editor does. It changes nothing in the flow.
+//
+// It asks the server to simulate the saved workflow by id, rather than sending
+// the graph: that is the one a Viewer may call too, and the server runs the
+// flow it stored, not one the page could have changed.
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to: _to, params: _params, ...rest }: any) => <a {...rest}>{children}</a>,
@@ -60,10 +64,12 @@ function serve(sources: any[] = []) {
       reads.sources++
       return HttpResponse.json({ data: sources, total: sources.length })
     }),
-    http.post('/api/workflows/test', async ({ request }) => {
+    http.post('/api/workflows/wf-1/test', async ({ request }) => {
       sent.push(await request.json())
       return HttpResponse.json(answer)
     }),
+    // A graph of the page's own is an Editor's door; the view never uses it.
+    http.post('/api/workflows/test', () => HttpResponse.json({ error: 'not this route' }, { status: 418 })),
   )
   return Object.assign(sent, { reads })
 }
@@ -100,13 +106,8 @@ describe('test simulation on the read-only flow view', () => {
     await waitFor(() => expect(sent).toHaveLength(1))
     const body = sent[0]
     expect(body.message).toEqual({ tier: 'gold' })
-    // The flow as saved, with what the engine needs to route it: the branch
-    // an edge leaves from and the flow's own settings.
-    expect(body.workflow.name).toBe('Orders')
-    expect(body.workflow.max_retries).toBe(5)
-    expect(body.workflow.nodes.map((n: any) => n.id)).toEqual(['src', 'is-gold', 'gold'])
-    expect(body.workflow.nodes[0].ref_id).toBe('conn-1')
-    expect(body.workflow.edges.find((e: any) => e.id === 'e-true').source_handle).toBe('true')
+    // The server simulates the flow it stored; the page sends no graph.
+    expect(body.workflow).toBeUndefined()
 
     expect(await screen.findByRole('region', { name: /simulation result/i })).toBeInTheDocument()
     expect(useWorkflowStore.getState().testResults).toEqual(answer)
@@ -140,12 +141,33 @@ describe('test simulation on the read-only flow view', () => {
     expect(useWorkflowStore.getState().testResults).toBeNull()
   })
 
-  it('is not offered to a Viewer, as the server refuses one', async () => {
+  // A Viewer was shown the flow but not Test, because the server refused them.
+  // The server now lets any role simulate a saved workflow, which changes
+  // nothing, so a Viewer runs it as an Editor does.
+  it('is offered to a Viewer, and runs the saved flow', async () => {
+    signInAs('Viewer')
+    const sent = serve([{ id: 'conn-1', name: 'Orders db', type: 'postgres', sample: JSON.stringify({ tier: 'gold' }) }])
+    const user = userEvent.setup()
+    renderDetailPage()
+
+    const test = await screen.findByRole('button', { name: /^test$/i })
+    await waitFor(() => expect(sent.reads.sources).toBeGreaterThan(0))
+    await user.click(test)
+
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].messages).toEqual({ src: { tier: 'gold' } })
+    expect(await screen.findByRole('region', { name: /simulation result/i })).toBeInTheDocument()
+  })
+
+  it('offers a Viewer nothing that changes the flow', async () => {
     signInAs('Viewer')
     serve()
     renderDetailPage()
-    await screen.findByText('Orders')
-    expect(screen.queryByRole('button', { name: /^test$/i })).toBeNull()
+    await screen.findByRole('button', { name: /^test$/i })
+    for (const name of [/run with input/i, /^turn on$/i, /^stop$/i, /edit flow/i]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByRole('link', { name: /edit flow/i })).toBeNull()
   })
 })
 
@@ -172,5 +194,32 @@ describe('the read-only canvas after a simulation', () => {
     expect(screen.getByRole('region', { name: /simulation result/i })).toBeInTheDocument()
     // The summary takes the live note's place rather than drawing over it.
     expect(screen.queryByTestId('flow-live-note')).toBeNull()
+  })
+})
+
+// A Viewer could see a flow's steps but not what any of them was set to: a
+// step's settings opened only in the editor, which is an Editor's. The
+// read-only view opens them too, with every field disabled and nothing that
+// saves or removes the step.
+describe("a step's settings on the read-only flow view", () => {
+  it('open read only for a Viewer', async () => {
+    signInAs('Viewer')
+    serve()
+    const user = userEvent.setup()
+    renderDetailPage()
+
+    // A click alone: a pointer press starts d3's pan, which jsdom cannot host.
+    fireEvent.click(await screen.findByText('Gold lane'))
+
+    // The settings load when a step is first opened.
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 10_000 })
+    expect(within(dialog).getByText(/read only/i)).toBeInTheDocument()
+    const settings = within(dialog).getByRole('group', { name: /node settings, read only/i })
+    expect(settings).toBeDisabled()
+    expect(within(dialog).queryByRole('button', { name: /remove node/i })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /^done$/i })).toBeNull()
+
+    await user.click(within(dialog).getByRole('button', { name: /^close$/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

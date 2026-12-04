@@ -19,6 +19,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
 func init() {
@@ -30,6 +31,13 @@ type ApprovalNode struct{}
 
 // Execute halts the workflow and creates an approval request.
 func (n *ApprovalNode) Execute(ctx context.Context, nctx interfaces.NodeContext, workflowID string, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {
+	// A preview shows that the message stops here and records nothing: a real
+	// approval for a sample message could be approved, and the workflow would
+	// resume with it into the sinks.
+	if sqlutil.Sandboxed(ctx) {
+		return nil, "pending", nil
+	}
+
 	app := n.createApprovalModel(workflowID, node, msg)
 
 	// Support custom forms

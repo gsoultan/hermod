@@ -22,6 +22,7 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/rediskv"
+	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
 func init() {
@@ -90,6 +91,12 @@ func (t *RedisSetTransformer) Transform(ctx context.Context, msg hermod.Message,
 	op, err := settings.Build(msg, func(m hermod.Message) ([]byte, error) { return json.Marshal(m.Data()) })
 	if err != nil {
 		return msg, err
+	}
+
+	// A preview passes the record on and writes nothing: the key would land
+	// in the Redis that live workflows and their readers use.
+	if sqlutil.Sandboxed(ctx) {
+		return msg, nil
 	}
 
 	writeCtx, cancel := context.WithTimeout(ctx, timeout)

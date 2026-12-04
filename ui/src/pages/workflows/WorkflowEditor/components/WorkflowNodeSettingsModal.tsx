@@ -30,14 +30,21 @@ interface WorkflowNodeSettingsModalProps {
   updateNodeConfig: (id: string, config: any) => void;
   deleteNode: (id: string) => void;
   sinkSchema: any;
+  /**
+   * Shows the node's settings without letting them change: every field and
+   * button of the forms is disabled, and nothing saves or removes the node.
+   * The read-only flow view opens nodes this way, for every role.
+   */
+  readOnly?: boolean;
 }
 
 export function WorkflowNodeSettingsModal({
   opened, onClose, selectedNode, selectedNodeData,
   handleInlineSave, handleTest, handleRefreshFields, isRefreshing,
   vhost, workerID, availableFields, incomingPayload, inputSkipped, sources = [], sinks, upstreamSource,
-  setSettingsOpened, updateNodeConfig, deleteNode, sinkSchema
+  setSettingsOpened, updateNodeConfig, deleteNode, sinkSchema, readOnly = false
 }: WorkflowNodeSettingsModalProps) {
+  const noun = selectedNode?.type?.toUpperCase();
   return (
     <Modal
       opened={opened}
@@ -48,9 +55,11 @@ export function WorkflowNodeSettingsModal({
             <IconSettings size="1.2rem" />
           </ThemeIcon>
           <Text fw={700}>
-            {selectedNode?.data?.ref_id === 'new' 
-              ? `Create New ${selectedNode?.type?.toUpperCase()}` 
-              : `Configure ${selectedNode?.type?.toUpperCase()} Node`}
+            {readOnly
+              ? `${noun} Node`
+              : selectedNode?.data?.ref_id === 'new'
+                ? `Create New ${noun}`
+                : `Configure ${noun} Node`}
           </Text>
         </Group>
       }
@@ -62,12 +71,16 @@ export function WorkflowNodeSettingsModal({
       <Box mb="md">
         <Title order={4} mb={4}>Workflow Node Settings</Title>
         <Text id="workflow-settings-modal-desc" size="sm" c="dimmed">
-          Configure node settings, run simulations, and review output data.
+          {readOnly
+            ? 'Read only. These are the settings the flow runs with; open the flow in the editor to change them.'
+            : 'Configure node settings, run simulations, and review output data.'}
         </Text>
       </Box>
       <ScrollArea h="calc(100vh - 120px)" offsetScrollbars>
         <Stack gap="lg" style={{ width: '100%' }}>
-          <Box>
+          {/* A disabled fieldset disables every field and button inside it, so
+              a read-only view cannot change a setting in any of the forms. */}
+          <Box component="fieldset" disabled={readOnly} aria-label={readOnly ? 'Node settings, read only' : undefined} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             {selectedNode?.type === 'source' && (
               <SourceForm
                 key={selectedNode.id}
@@ -115,11 +128,13 @@ export function WorkflowNodeSettingsModal({
                   isRefreshing={isRefreshing}
                   inputSkipped={inputSkipped}
                 />
+                {!readOnly && (
                 <Group justify="flex-end" mt="md">
                    <Button variant="light" onClick={() => {
                      setSettingsOpened(false);
                    }}>Done</Button>
                 </Group>
+                )}
               </Stack>
             )}
           </Box>
@@ -136,9 +151,15 @@ export function WorkflowNodeSettingsModal({
           ) : null}
 
           <Divider />
-          <Button color="red" variant="light" leftSection={<IconTrash size="1rem" />} onClick={() => deleteNode(selectedNode!.id)}>
-            Remove Node from Canvas
-          </Button>
+          {readOnly ? (
+            <Group justify="flex-end">
+              <Button variant="light" onClick={onClose}>Close</Button>
+            </Group>
+          ) : (
+            <Button color="red" variant="light" leftSection={<IconTrash size="1rem" />} onClick={() => deleteNode(selectedNode!.id)}>
+              Remove Node from Canvas
+            </Button>
+          )}
         </Stack>
       </ScrollArea>
     </Modal>

@@ -116,6 +116,7 @@ var unguardedMutatingRoutes = map[string]string{
 	"POST /api/utils/token":                         "infra handlers check RoleAdministrator themselves",
 	"POST /api/graphql/{path...}":                   "proxies to the GraphQL handler, which applies its own auth",
 	"POST /api/workflows/{id}/nodes/{node_id}/test": "read-only node simulation; runs nothing persistent",
+	"POST /api/workflows/{id}/test":                 "simulates the saved workflow, never a caller's graph; SQL is rolled back and no sink, approval or Redis write is made",
 }
 
 // routeRegistration matches mux.HandleFunc("POST /api/x", ...) and
