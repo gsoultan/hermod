@@ -26,6 +26,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { IconArrowBackUp, IconArrowForwardUp, IconCheck, IconCode, IconCopy, IconDeviceDesktop, IconDeviceFloppy, IconDeviceMobile, IconEye, IconGripVertical, IconLetterT, IconPalette, IconPhoto, IconPlus, IconRectangle, IconSeparator, IconSpace, IconTrash } from '@tabler/icons-react';
 import { useConfirm } from '@/components/common/ConfirmProvider';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 // --- Types ---
 
 type BlockType = 'text' | 'image' | 'button' | 'spacer' | 'divider' | 'header' | 'footer';
@@ -769,7 +770,7 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
         </AppShell.Navbar>
 
         <AppShell.Main bg="var(--mantine-color-body)" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <ScrollArea style={{ flex: 1 }}>
+            <FillScrollArea>
                 <Center py="xl">
                     {viewMode === 'code' ? (
                         <Paper withBorder p="md" shadow="sm" style={{ width: '100%', maxWidth: 1000 }}>
@@ -828,7 +829,7 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
                         </Box>
                     )}
                 </Center>
-            </ScrollArea>
+            </FillScrollArea>
         </AppShell.Main>
 
         <AppShell.Aside p={0}>

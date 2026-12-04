@@ -18,7 +18,8 @@ import {
   IconCircles, IconCloud, IconDatabase, IconFileSpreadsheet, IconGitBranch, IconList, IconServer,
   IconPlayerStop, IconPlugConnectedX, IconSettingsAutomation, IconVariable, IconWorld
 } from '@tabler/icons-react';
-import dagre from 'dagre';
+import dagre from '@dagrejs/dagre';
+import { layoutPositions } from '@/workers/layoutPositions';
 import { CanvasControls } from '@/components/flows/CanvasControls';
 import { stepTitle } from '@/components/flows/stepTitle';
 import { transformationLabel } from '../nodes/transformationLabel';
@@ -375,33 +376,19 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, placePhone, fitView]);
 
+  // The editor's Tidy up, so a flow looks the same tidied on either page.
   const onLayout = useCallback(() => {
-    const dagreGraph = new dagre.graphlib.Graph();
-    dagreGraph.setDefaultEdgeLabel(() => ({}));
-    dagreGraph.setGraph({ rankdir: 'LR', nodesep: 50, ranksep: 100 });
-
-    nodes.forEach((node) => {
-      dagreGraph.setNode(node.id, { width: 240, height: node.measured?.height ?? 84 });
+    const { nodes: at } = layoutPositions({
+      id: 0,
+      direction: 'LR',
+      nodes: nodes.map((n) => ({ id: n.id, width: n.measured?.width, height: n.measured?.height })),
+      edges: edges.map((e) => ({ source: e.source, target: e.target })),
     });
-
-    edges.forEach((edge) => {
-      dagreGraph.setEdge(edge.source, edge.target);
-    });
-
-    dagre.layout(dagreGraph);
-
-    setNodes((nds: Node[]) =>
-      nds.map((node: Node) => {
-        const nodeWithPosition = dagreGraph.node(node.id);
-        return {
-          ...node,
-          position: {
-            x: nodeWithPosition.x - 120,
-            y: nodeWithPosition.y - (node.measured?.height ?? 84) / 2,
-          },
-        };
-      })
-    );
+    const pos = new Map(at.map((p) => [p.id, { x: p.x, y: p.y }]));
+    setNodes((nds: Node[]) => nds.map((node: Node) => {
+      const p = pos.get(node.id);
+      return p ? { ...node, position: p } : node;
+    }));
   }, [nodes, edges, setNodes]);
 
   return (

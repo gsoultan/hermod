@@ -78,6 +78,40 @@ with the overrides `registry_workflow.go` applies**. Anything listed there and
 missing here is a setting that silently does not take effect. Same bug class as
 [reachability_tests](reachability_tests.md).
 
+The other direction matters as much: a difference that is not there restarts
+every running workflow on every sync (10 s). `GetWorkflowConfig` reports the
+workflow *as stored*, so `StartWorkflow` keeps it as `snapshotWorkflow(wf)` — a
+copy of the node and edge slices and their config maps — because starting writes
+into the nodes (`prepareWorkflowNodes`: a sink's `sequential` flag, prepared
+transformation configs). A plain struct copy shared those maps; every sink saved
+by the sink form carries `sequential`, so all 181 production workflows restarted
+every 10 s and a CDC slot with a backlog never caught up. Anything new that
+writes into `wf` during start is safe only because of that snapshot.
+Regression tests: `TestStartingAWorkflowKeepsItsSavedConfigAsStored`,
+`TestAnUnchangedWorkflowIsNotRestartedOnTheNextSync`.
+
+`configChange` names what differed ("nodes", "edges", "workflow settings",
+"source <id>", "sink <id>", "not running in this worker") and the restart log
+carries it. `restartStorm` (`restart_storm.go`) counts these restarts per
+workflow: 6 in 10 minutes writes one ERROR to the workflow's own log (via
+`storage.CreateLog`) and the process log, at most once per window. A sync that
+restarts a flow nobody edited is a comparison bug; that line is how it shows.
+
+## A panic on a connector's own goroutine fails that workflow, not the process
+
+The engine recovers on its own goroutines. A connector goroutine (CDC reader,
+poller, consumer, backfill, reply sender) is outside them, so it defers
+`guard.Recover(where, report)` from `pkg/comm/guard`, and `report` hands the
+`*guard.PanicError` to the error path its Read or Write already has: the
+source's error channel, or a `guard.Fault` that Read selects on. The engine's
+source loop fails the workflow on `guard.IsPanic(err)` rather than reconnecting
+(`failOnConnectorPanic`), and the registry logs "Workflow failed" and restarts
+it. A maintenance sweep (txgroup reaper) logs and goes on instead. The
+shared-slot hub stops on a reader panic, since reading on would let later acks
+confirm the slot past the lost change; `hubRegistry.join` replaces a failed hub.
+A new connector goroutine needs the same guard. The buffer-to-sink loop fails
+the workflow on a panic too (`failOnPanic`), as the source loop always did.
+
 ## Dead letters are Hermod's own store, not a sink the user picks
 
 There is no dead-letter sink setting any more. With `dead_letters` on,

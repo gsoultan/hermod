@@ -21,9 +21,12 @@ package pgdriver
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"slices"
 
 	"github.com/gsoultan/caduceus/stdlib"
+
+	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 )
 
 // Names are the database/sql driver names this package registers.
@@ -33,7 +36,27 @@ func init() {
 	registered := sql.Drivers()
 	for _, name := range Names {
 		if !slices.Contains(registered, name) {
-			sql.Register(name, stdlib.Driver{})
+			sql.Register(name, Driver{})
 		}
 	}
+}
+
+// Driver is caduceus's database/sql driver, reading the connection string's
+// sslmode the way the pooled paths do (pgxutil.NormalizeSSLMode): a stored
+// connector whose SSL Mode says "disabled" connects without TLS instead of
+// failing to parse.
+type Driver struct {
+	stdlib.Driver
+}
+
+var _ driver.DriverContext = Driver{}
+
+// Open opens one connection to dsn.
+func (d Driver) Open(dsn string) (driver.Conn, error) {
+	return d.Driver.Open(pgxutil.NormalizeSSLMode(dsn))
+}
+
+// OpenConnector parses dsn once for every connection database/sql opens.
+func (d Driver) OpenConnector(dsn string) (driver.Connector, error) {
+	return d.Driver.OpenConnector(pgxutil.NormalizeSSLMode(dsn))
 }

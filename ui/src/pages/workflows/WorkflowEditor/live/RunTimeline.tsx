@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ScrollArea, Stack, Switch, Text, UnstyledButton } from '@mantine/core';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 import { useNow } from '../nodes/stepRun';
@@ -89,9 +90,9 @@ export function RunPanel({ nodeIds, names, onShowStep }: RunTimelineProps) {
         <Text fw={600} size="sm">{isRunOver(run) ? 'Last run' : 'This run'}</Text>
         <Header run={run} nodeIds={nodeIds} />
       </Stack>
-      <ScrollArea style={{ flex: 1 }} px="xs" pb="xs">
+      <FillScrollArea px="xs" pb="xs">
         <Timeline run={run} nodeIds={nodeIds} names={names} onShowStep={onShowStep} />
-      </ScrollArea>
+      </FillScrollArea>
     </aside>
   );
 }
@@ -105,22 +106,25 @@ export function RunSheet({ nodeIds, names, onShowStep }: RunTimelineProps) {
   const [open, setOpen] = useState(false);
   if (!run) return null;
   return (
-    <section className="hermod-run-sheet" aria-label={isRunOver(run) ? 'Last run' : 'This run'} data-testid="run-sheet">
-      <UnstyledButton onClick={() => setOpen((o) => !o)} aria-expanded={open} px="md" pb={open ? 4 : 10}>
-        <div className="grab" />
-        <Text fw={600} size="sm">{isRunOver(run) ? 'Last run' : 'This run'}</Text>
-        <Header run={run} nodeIds={nodeIds} />
-      </UnstyledButton>
+    <section className="hermod-run-sheet" data-open={open || undefined} aria-label={isRunOver(run) ? 'Last run' : 'This run'} data-testid="run-sheet">
+      <div>
+        <UnstyledButton onClick={() => setOpen((o) => !o)} aria-expanded={open} px="md" pb={open ? 4 : 10} w="100%">
+          <div className="grab" />
+          <Text fw={600} size="sm">{isRunOver(run) ? 'Last run' : 'This run'}</Text>
+          <Header run={run} nodeIds={nodeIds} />
+        </UnstyledButton>
+        {open && !isRunOver(run) && (
+          <Switch size="xs" mx="md" mb={4} label="Follow the working step" checked={follow}
+            onChange={(e) => useWorkflowStore.setState({ runFollow: e.currentTarget.checked })} />
+        )}
+      </div>
       {open && (
-        <>
-          {!isRunOver(run) && (
-            <Switch size="xs" mx="md" mb={4} label="Follow the working step" checked={follow}
-              onChange={(e) => useWorkflowStore.setState({ runFollow: e.currentTarget.checked })} />
-          )}
-          <ScrollArea style={{ flex: 1 }} px="xs" pb="md">
-            <Timeline run={run} nodeIds={nodeIds} names={names} onShowStep={onShowStep} />
-          </ScrollArea>
-        </>
+        // A grid row, not a flex item: the sheet has only a max-height, and a
+        // scroll area's viewport needs a definite height to scroll in, which a
+        // grid track sized against that max-height gives it and flex does not.
+        <ScrollArea px="xs" pb="md">
+          <Timeline run={run} nodeIds={nodeIds} names={names} onShowStep={onShowStep} />
+        </ScrollArea>
       )}
     </section>
   );

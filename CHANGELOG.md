@@ -28,6 +28,45 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - **Discord, Slack, LinkedIn, Instagram, Facebook, X and TikTok sources deepened their stack by a
   frame on every empty poll**, given back only when something arrived, and Discord, Facebook,
   Instagram, LinkedIn and Slack panicked on a reply missing an `id`, `ts` or author field.
+### Fixed — a panic in one connector no longer stops every flow
+
+Several connectors read on goroutines of their own: the PostgreSQL CDC stream, query poller and
+shared-slot reader, the MySQL binlog reader, the MongoDB initial load, the RabbitMQ consumer, the
+WebSocket reader and its replies, gRPC replies, MQTT publishes, the transaction-group reaper and
+the Cassandra connect. A panic on any of them ended the Hermod process, and every flow on it with
+the one that met the bad record. Each now turns the panic into an error for its own flow, which
+fails with "panic in …" on its log and the stack in the process log, and is started again from
+where its source last confirmed. A panic in the loop that hands the buffer to the sinks used to be
+logged and dropped, leaving the flow "running" with nothing draining it until the stall watchdog
+restarted it a minute later; it now fails the flow at once.
+
+### Fixed — a flow restarted over and over now says so
+
+The worker restarts a flow when its saved config differs from the running one, and logged one
+INFO line per restart without saying what differed. A flow restarted six times in ten minutes now
+gets an ERROR on its own log naming what the worker saw change, and the restart line names it too.
+### Fixed — every flow restarted every 10 seconds
+
+Starting a flow wrote a sink's Sequential setting, and prepared transformation settings, into the
+copy of the flow the worker compares against storage. That copy never matched storage again, so
+each sync logged `Worker: config changed, restarting` for every running flow and restarted it,
+every 10 seconds, though nobody had changed anything. Most flows lost little, but a CDC flow behind
+on its replication slot went back to the slot's restart point on each restart and never caught up
+while its WAL kept growing. The worker now keeps its own copy of the flow as saved.
+
+### Added — Windows install steps for a new agent
+
+Add agent and New token showed only the Linux and macOS commands, though hermod-agent runs as a
+Windows service. The token is now shown with a Linux or macOS / Windows switch; Windows gives the
+Administrator PowerShell steps that put the token in a file only SYSTEM and Administrators can read
+and install and start the service.
+
+### Fixed — workflow names are saved without surrounding spaces
+
+A name typed or pasted with a space at either end, such as `Class To Catalog Syncronization `,
+looked the same everywhere but a search or a query by its exact name did not find it. Names are now
+trimmed whenever a workflow is saved, by the editor, an import or any other path. A name of only
+spaces is refused. Names already stored with spaces are trimmed once when Hermod starts.
 
 ### Added — ZKTeco attendance clocks
 

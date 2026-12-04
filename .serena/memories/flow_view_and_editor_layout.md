@@ -17,7 +17,17 @@ the tabs (`flowTabs.ts`) and a canvas card.
   TRUE/FALSE, Approval, Switch, Router, AI Classify, Foreach, Deduplicate) are
   rows at the card's foot with the handle level with its name (`BranchOutputs`).
 - Tidy up passes each step's *measured* size to dagre
-  (`ui/src/workers/layoutPositions.ts`), so tall cards do not overlap.
+  (`ui/src/workers/layoutPositions.ts`), so tall cards do not overlap. Both
+  pages' Tidy up call that one function; columns are 110px apart so a line's
+  rate label and add buttons fit, and a flow wider than 4000px and 3× its
+  height is wrapped into rows (cut between dagre's columns, preferring a
+  column with one step so no branch is split).
+- Import **`@dagrejs/dagre`**, never `dagre` 0.8: under Vite 8's ESM bundle it
+  looks for `window.graphlib`, which killed the layout worker ("window is not
+  defined") and made Tidy up fall back to one line 280px apart. If the worker
+  fails now, the hook runs the same layout on the main thread.
+  `layoutPositions.test.ts` guards the import; `tidy_up_layout_e2e.spec.ts`
+  checks a 56-step branching flow against a built bundle.
 - Phone: actions move to a bottom bar in place of the app's tabs, tabs scroll,
   the view draws the flow top to bottom.
 
@@ -61,3 +71,19 @@ A step is `traces/JourneyStep.tsx`; on a phone input/output sit behind a switch.
 A flow with a cron source draws its runs instead of rates: which step is
 working, what each did, the lines a record crossed, and between runs a
 countdown to the next one. See [live_run_progress](live_run_progress.md).
+
+## Scroll areas that fill a flex container
+- Use `FillScrollArea` (`ui/src/components/common/FillScrollArea.tsx`), never
+  `<ScrollArea style={{ flex: 1 }}>` or `flex={1}`: without min-height: 0 the
+  scroll area grows to its content, nothing scrolls, and an ancestor's
+  overflow: hidden slices the last rows. `src/__tests__/fillScrollArea.test.ts`
+  fails on the hand-written form.
+- Every flex item between the bounded height and the scroll area needs
+  min-height: 0 (or overflow: hidden) too: the Build tab's `Tabs.Panel` lacked
+  it and the Last run panel grew past the canvas frame.
+- A container with only a max-height (the phone run sheet) gives a scroll area
+  no definite height under flex; lay it out as a grid with a
+  `minmax(0, 1fr)` row instead.
+- Measure it in a browser: `ui/__tests__/support/scroll.ts`
+  (`expectScrollsToEnd`) asserts a list overflows, scrolls, and shows its last
+  item uncut by any clipping ancestor; `run_panel_scroll_e2e.spec.ts` uses it.

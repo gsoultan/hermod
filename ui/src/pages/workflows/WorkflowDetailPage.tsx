@@ -59,6 +59,7 @@ import { PromoteStrip, usePromoteTarget } from '../environments/PromoteStrip';
 import { useProposals } from '@/lib/proposals';
 import { connectWithReconnect } from '@/lib/reconnectingSocket';
 import { useFlowSchedule } from '@/lib/flowSchedule';
+import { FillScrollArea } from '@/components/common/FillScrollArea';
 const API_BASE = '/api';
 
 export function WorkflowDetailPage() {
@@ -569,7 +570,10 @@ export function WorkflowDetailPage() {
             </Tabs.List>
 
             <Box className="hermod-flow-canvas" style={{ display: 'flex', flexDirection: 'column' }}>
-            <Tabs.Panel value="build" style={{ flex: 1, position: 'relative' }}>
+            {/* min-height: 0 holds the panel to the canvas frame. Without it a
+                flex item grows to its content, and a long Last run list grew
+                the whole tab past the frame, which cut it off unscrollable. */}
+            <Tabs.Panel value="build" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
               <ReactFlowProvider>
                 <DetailFlowCanvas 
                   connectionNames={connectionNames}
@@ -613,7 +617,7 @@ export function WorkflowDetailPage() {
                     <Box p="md" style={{ borderBottom: `1px solid ${isDark ? 'var(--mantine-color-dark-4)' : 'var(--mantine-color-gray-3)'}` }}>
                       <Text fw={700} size="sm">Recent Traces</Text>
                     </Box>
-                    <ScrollArea style={{ flex: 1 }}>
+                    <FillScrollArea>
                       {isTracesLoading ? (
                         <Group justify="center" p="xl"><Loader size="sm" /></Group>
                       ) : (traces as any)?.length === 0 ? (
@@ -639,7 +643,7 @@ export function WorkflowDetailPage() {
                           </Group>
                         </UnstyledButton>
                       )) : null)}
-                    </ScrollArea>
+                    </FillScrollArea>
                     <Group
                       justify="space-between"
                       p="xs"
@@ -684,7 +688,7 @@ export function WorkflowDetailPage() {
                       </Button>
                     </Box>
                   )}
-                  <ScrollArea style={{ flex: 1, minHeight: 0 }} p={phone ? 'sm' : 'md'}>
+                  <FillScrollArea p={phone ? 'sm' : 'md'}>
                     {!selectedTraceID ? (
                       <Stack h="100%" align="center" justify="center" py={100} gap="xs">
                         <IconTimeline size="3rem" color="var(--mantine-color-gray-3)" />
@@ -714,7 +718,7 @@ export function WorkflowDetailPage() {
                     ) : (
                       <Alert color="red">Failed to load trace details.</Alert>
                     )}
-                  </ScrollArea>
+                  </FillScrollArea>
                 </Box>
               </Box>
             </Tabs.Panel>
@@ -847,7 +851,7 @@ export function WorkflowDetailPage() {
                     </Group>
                   </Group>
 
-                  <ScrollArea style={{ flex: 1 }}>
+                  <FillScrollArea>
                     <Table.ScrollContainer minWidth={700}>
                       <Table verticalSpacing="xs" layout="fixed">
                       <Table.Thead>
@@ -893,7 +897,7 @@ export function WorkflowDetailPage() {
                       </Table.Tbody>
                     </Table>
                     </Table.ScrollContainer>
-                  </ScrollArea>
+                  </FillScrollArea>
 
                   {totalPages > 1 && (
                     <Group justify="center" pt="md">

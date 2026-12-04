@@ -24,6 +24,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/comm/reply"
 	sourcebuf "github.com/gsoultan/hermod/pkg/comm/source"
@@ -62,6 +63,10 @@ type Source struct {
 	// written by one goroutine per frame, and a connection takes one writer at
 	// a time.
 	writeMu sync.Mutex
+
+	// fault holds a panic recovered on the read loop or an answer goroutine,
+	// for Read. Unrecovered, either ended the process and every workflow on it.
+	fault guard.Fault
 
 	// startOnce keeps the read loop to exactly one goroutine. Read is called
 	// once per message by the engine, so starting the loop on the way past
@@ -180,6 +185,7 @@ func (s *Source) emit(ctx context.Context, c *websocket.Conn, frameID string, m 
 // back on the connection the frame arrived on. If that connection has gone, the
 // answer goes nowhere: a reconnect is a new conversation.
 func (s *Source) answer(ctx context.Context, c *websocket.Conn, frameID string, pending *reply.Pending, timeout time.Duration) {
+	defer guard.Recover("websocket answer", s.fault.Set)
 	defer pending.Cancel()
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -252,6 +258,7 @@ func (s *Source) connect(ctx context.Context) error {
 }
 
 func (s *Source) loop(ctx context.Context) {
+	defer guard.Recover("websocket reader", s.fault.Set)
 	// Read once, here. The field is not reassigned for the life of the source,
 	// but reading it on every pass was an unsynchronised read of a field Close
 	// wrote — and when Close set it to nil, a loop that read it afterwards
@@ -400,6 +407,8 @@ func (s *Source) Read(ctx context.Context) (hermod.Message, error) {
 	select {
 	case m := <-s.out:
 		return m, nil
+	case <-s.fault.Done():
+		return nil, s.fault.Err()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

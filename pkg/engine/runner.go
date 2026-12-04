@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/guard"
 	"github.com/gsoultan/hermod/pkg/comm/reply"
 	"github.com/gsoultan/hermod/pkg/engine/config"
 	"github.com/gsoultan/hermod/pkg/engine/idempotency"
@@ -259,19 +260,7 @@ func (r *Runner) Start(ctx context.Context) (err error) {
 		// whole worker process and every sibling workflow running on it.
 		defer func() {
 			if rec := recover(); rec != nil {
-				r.engine.logger.Error("Panic in source ingestion loop",
-					"workflow_id", r.engine.workflowID,
-					"panic", rec,
-					"stack", string(debug.Stack()))
-				r.engine.setStatus(fmt.Sprintf("Error: panic: %v", rec))
-				// Non-blocking: errCh is buffered and Start drains it after
-				// shutdown. Sending before cancel keeps this ordered ahead of
-				// the close(r.errCh) that follows ctx.Done().
-				select {
-				case r.errCh <- fmt.Errorf("source ingestion panic: %v", rec):
-				default:
-				}
-				r.cancel()
+				r.failOnPanic("source ingestion", rec)
 			}
 		}()
 		r.runSourceToBuffer(r.ctx)
@@ -659,6 +648,10 @@ func (r *Runner) runSourceToBuffer(ctx context.Context) {
 				if errors.Is(err, context.DeadlineExceeded) {
 					continue
 				}
+				if guard.IsPanic(err) {
+					r.failOnConnectorPanic(err)
+					return
+				}
 				if r.reportGap(err) {
 					select {
 					case <-ctx.Done():
@@ -743,10 +736,51 @@ func (r *Runner) runSourceToBuffer(ctx context.Context) {
 	}
 }
 
+// failOnPanic ends the workflow over a panic recovered in one of its loops:
+// it logs the panic with its stack, sets the status, hands Start the error and
+// cancels the engine. It must be called from the deferred recover itself, so
+// the stack it logs is the panicking one.
+func (r *Runner) failOnPanic(loop string, rec any) {
+	r.engine.logger.Error("Panic in "+loop+" loop",
+		"workflow_id", r.engine.workflowID,
+		"panic", rec,
+		"stack", string(debug.Stack()))
+	r.engine.setStatus(fmt.Sprintf("Error: panic: %v", rec))
+	// Non-blocking: errCh is buffered and Start drains it after shutdown.
+	// Sending before cancel keeps this ordered ahead of the close(r.errCh)
+	// that follows ctx.Done().
+	select {
+	case r.errCh <- fmt.Errorf("%s panic: %v", loop, rec):
+	default:
+	}
+	r.cancel()
+}
+
+// failOnConnectorPanic ends the workflow over a panic a connector recovered
+// on its own goroutine and handed back as an error. Reconnecting would only
+// meet the same record again, behind a "reconnecting" status that says
+// nothing; failing hands the workflow to the registry, which logs why on the
+// workflow and starts it again.
+func (r *Runner) failOnConnectorPanic(err error) {
+	r.engine.logger.Error("Panic in connector",
+		"workflow_id", r.engine.workflowID,
+		"error", err,
+		"stack", guard.StackOf(err))
+	r.engine.setStatus("Error: " + err.Error())
+	select {
+	case r.errCh <- err:
+	default:
+	}
+	r.cancel()
+}
+
 func (r *Runner) runBufferToSink(ctx context.Context, sinkWg *sync.WaitGroup) {
+	// A panic here used to be logged and dropped: the loop returned, nothing
+	// drained the buffer again, and the workflow stayed "running" until the
+	// stall watchdog noticed a minute later without knowing why.
 	defer func() {
 		if rec := recover(); rec != nil {
-			r.engine.logger.Error("Panic in runBufferToSink", "workflow_id", r.engine.workflowID, "panic", rec, "stack", string(debug.Stack()))
+			r.failOnPanic("buffer-to-sink", rec)
 		}
 	}()
 	if consumer, ok := r.engine.buffer.(hermod.Consumer); ok {
