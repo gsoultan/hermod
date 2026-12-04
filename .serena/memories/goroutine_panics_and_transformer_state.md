@@ -21,8 +21,13 @@ node, and must be evicted. The transformation node puts only `NodeIDKey` in the 
 (`WorkflowIDKey` is set for `ml_predict` alone, transformation.go); the workflow comes from
 the message's `_hermod_workflow_id` metadata, stamped by the engine's router. Node IDs
 (`node_<Date.now()>`) survive duplicating or promoting a workflow, so node ID alone is shared
-by the copies. `aggregate` still keys by ctx `WorkflowIDKey` (empty in production); moving
-it would orphan persisted `agg:` keys, so it needs a migration-aware change.
+by the copies. `aggregate` and `rate_limit` both read the metadata first, ctx `WorkflowIDKey`
+as fallback.
+
+- `aggregate` persisted keys: `agg:<workflow>:<node>:<field>:<group>[:t:<unix>|:s:<i>]`.
+  Before per-workflow keys the workflow part was empty. `loadSaved` falls back to that
+  legacy key when the workflow's key is missing, and does not delete it: copies of a
+  workflow shared it, so each carries it over. Legacy running totals stay in the store.
 
 - `aggregate`: each state has `expires` (tumbling/sliding window end, session last+gap; zero
   for a running total). `sweep` runs at most once per min(max(window,1s),1m), drops expired

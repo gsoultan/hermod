@@ -129,6 +129,25 @@ func (t *AggregateTransformer) sweep(ctx context.Context, now time.Time, every t
 	}
 }
 
+// loadSaved reads the persisted state for key. A state saved before totals
+// were kept per workflow is under the same key with an empty workflow
+// (":node:field:group"); when key has none yet, that one is read instead, so
+// the workflow goes on from it. The old entry is left in place: copies of a
+// workflow all shared it, and each copy carries it over in turn.
+func loadSaved(ctx context.Context, store hermod.StateStore, key, workflowID string) []byte {
+	if data, err := store.Get(ctx, "agg:"+key); err == nil && data != nil {
+		return data
+	}
+	if workflowID == "" {
+		return nil
+	}
+	data, err := store.Get(ctx, "agg:"+key[len(workflowID):])
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
 func (t *AggregateTransformer) Prepare(config map[string]any) (map[string]any, error) {
 	windowStr, _ := config["window"].(string)
 	if windowStr != "" {
@@ -186,7 +205,14 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 		groupVal = fmt.Sprintf("%v", evaluator.EvaluateField(msg, groupBy))
 	}
 
-	workflowID, _ := ctx.Value(hermod.WorkflowIDKey).(string)
+	// The workflow comes from the message, where the engine's router stamps
+	// it; the transformation node puts only the node ID in the context. Node
+	// IDs survive duplicating or promoting a workflow, so without the
+	// workflow every copy would add into one total.
+	workflowID, _ := hermod.MetadataValue(msg, "_hermod_workflow_id")
+	if workflowID == "" {
+		workflowID, _ = ctx.Value(hermod.WorkflowIDKey).(string)
+	}
 	nodeID, _ := ctx.Value(hermod.NodeIDKey).(string)
 
 	now := t.clock()
@@ -248,8 +274,7 @@ func (t *AggregateTransformer) Transform(ctx context.Context, msg hermod.Message
 
 		// If persistent and newly created (Count == 0), try to load from store
 		if state.Count == 0 && persistent && store != nil {
-			data, err := store.Get(ctx, "agg:"+sKey)
-			if err == nil && data != nil {
+			if data := loadSaved(ctx, store, sKey, workflowID); data != nil {
 				_ = json.Unmarshal(data, state)
 			}
 		}
