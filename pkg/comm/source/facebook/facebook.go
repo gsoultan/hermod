@@ -82,6 +82,8 @@ func (s *FacebookSource) Read(ctx context.Context) (hermod.Message, error) {
 var errNothingNew = errors.New("nothing new")
 
 // poll returns the next held item, or polls once for more.
+//
+//nolint:gocognit // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
 func (s *FacebookSource) poll(ctx context.Context) (hermod.Message, error) {
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]

@@ -48,7 +48,7 @@ func (t *SamplingTransformer) Transform(ctx context.Context, msg hermod.Message,
 			return msg, nil // Keep all
 		}
 
-		if rand.Float64()*100 < percentage {
+		if rand.Float64()*100 < percentage { //nolint:gosec // G404: sampling a share of records; nothing relies on it being unpredictable.
 			return msg, nil
 		}
 		return nil, nil
