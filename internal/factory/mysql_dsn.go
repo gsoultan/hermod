@@ -12,23 +12,25 @@ package factory
 
 import (
 	"net"
-
-	"github.com/go-sql-driver/mysql"
+	"net/url"
 )
 
-// mysqlDSN builds a MySQL or MariaDB DSN from a connector's fields.
+// mysqlDSN builds a MySQL or MariaDB DSN from a connector's fields, in the
+// form go-sql-driver's FormatDSN wrote and the "mysql" driver still reads:
+// user:password@tcp(host:port)/dbname.
 //
-// The driver's own formatter is used because it writes the user and password
-// exactly as typed: the DSN form takes them raw, up to the last '@', and the
-// driver never unescapes them. They used to go through url.QueryEscape, which
-// turned a password such as "p@ss!w0rd" into "p%40ss%21w0rd", and the server
-// refused every connection.
+// The user and password are written exactly as typed: the DSN form takes them
+// raw, up to the last '@', and the driver never unescapes them. They used to go
+// through url.QueryEscape, which turned a password such as "p@ss!w0rd" into
+// "p%40ss%21w0rd", and the server refused every connection.
 func mysqlDSN(host, port, user, password, dbname string) string {
-	cfg := mysql.NewConfig()
-	cfg.User = user
-	cfg.Passwd = password
-	cfg.Net = "tcp"
-	cfg.Addr = net.JoinHostPort(host, port)
-	cfg.DBName = dbname
-	return cfg.FormatDSN()
+	var credentials string
+	if user != "" {
+		credentials = user
+		if password != "" {
+			credentials += ":" + password
+		}
+		credentials += "@"
+	}
+	return credentials + "tcp(" + net.JoinHostPort(host, port) + ")/" + url.PathEscape(dbname)
 }
