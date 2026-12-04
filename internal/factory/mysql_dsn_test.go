@@ -13,7 +13,7 @@ package factory
 import (
 	"testing"
 
-	"github.com/go-sql-driver/mysql"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 )
 
 // The MySQL and MariaDB connection string used to pass the user and password
@@ -34,16 +34,33 @@ func TestBuildConnectionStringMySQLKeepsTheCredentialsAsTyped(t *testing.T) {
 				"host": "db.internal", "port": "3306", "user": c.user,
 				"password": c.password, "dbname": "sales",
 			}, kind)
-			cfg, err := mysql.ParseDSN(dsn)
+			cfg, err := mysqldriver.ParseConfig(dsn)
 			if err != nil {
 				t.Fatalf("%s %q: the DSN %q does not parse: %v", kind, c.password, dsn, err)
 			}
-			if cfg.User != c.user || cfg.Passwd != c.password {
-				t.Errorf("%s: user/password = %q/%q, want %q/%q", kind, cfg.User, cfg.Passwd, c.user, c.password)
+			if cfg.User != c.user || cfg.Password != c.password {
+				t.Errorf("%s: user/password = %q/%q, want %q/%q", kind, cfg.User, cfg.Password, c.user, c.password)
 			}
-			if cfg.Addr != "db.internal:3306" || cfg.DBName != "sales" || cfg.Net != "tcp" {
-				t.Errorf("%s: addr/db/net = %q/%q/%q", kind, cfg.Addr, cfg.DBName, cfg.Net)
+			if cfg.Address != "db.internal:3306" || cfg.Database != "sales" || cfg.Network != "tcp" {
+				t.Errorf("%s: addr/db/net = %q/%q/%q", kind, cfg.Address, cfg.Database, cfg.Network)
 			}
+		}
+	}
+}
+
+// The DSN is the one go-sql-driver's FormatDSN wrote for these fields, which
+// stored connections were built with before the driver was replaced.
+func TestMySQLDSNIsTheFormGoSQLDriverWrote(t *testing.T) {
+	cases := map[string]string{
+		mysqlDSN("db.internal", "3306", "app", "p@ss!w0rd", "sales"): "app:p@ss!w0rd@tcp(db.internal:3306)/sales",
+		mysqlDSN("db.internal", "3306", "app", "", "sales"):          "app@tcp(db.internal:3306)/sales",
+		mysqlDSN("::1", "3306", "app", "x", "my db"):                 "app:x@tcp([::1]:3306)/my%20db",
+		mysqlDSN("db", "3306", "", "", ""):                           "tcp(db:3306)/",
+		mysqlDSN("db", "3306", "", "x", ""):                          "tcp(db:3306)/",
+	}
+	for got, want := range cases {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }
