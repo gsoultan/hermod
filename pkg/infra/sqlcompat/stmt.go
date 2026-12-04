@@ -47,6 +47,7 @@ func (s *Stmt) ExecContext(ctx context.Context, args []driver.NamedValue) (drive
 	if e, ok := s.inner.(driver.StmtExecContext); ok {
 		return e.ExecContext(ctx, args)
 	}
+	//lint:ignore SA1019 the inner driver offers nothing newer
 	return s.inner.Exec(values(args)) //nolint:staticcheck // the inner driver offers nothing newer
 }
 
@@ -59,6 +60,7 @@ func (s *Stmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driv
 	if q, ok := s.inner.(driver.StmtQueryContext); ok {
 		rows, err = q.QueryContext(ctx, args)
 	} else {
+		//lint:ignore SA1019 the inner driver offers nothing newer
 		rows, err = s.inner.Query(values(args)) //nolint:staticcheck // the inner driver offers nothing newer
 	}
 	if err != nil {
