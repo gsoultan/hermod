@@ -82,7 +82,7 @@ var errNothingNew = errors.New("nothing new")
 
 // poll returns the next held item, or polls once for more.
 //
-//nolint:funlen // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
+//nolint:gocognit,gocyclo,funlen // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
 func (s *TikTokSource) poll(ctx context.Context) (hermod.Message, error) {
 	s.mu.Lock()
 	if s.currentIndex < len(s.items) {

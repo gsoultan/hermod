@@ -206,7 +206,7 @@ func (t *WasmTransformer) Transform(ctx context.Context, msg hermod.Message, con
 		}
 		return msg, fmt.Errorf("failed to instantiate wasm module: %w", err)
 	}
-	defer mod.Close(context.WithoutCancel(ctx))
+	defer func() { _ = mod.Close(context.WithoutCancel(ctx)) }()
 
 	f := mod.ExportedFunction(functionName)
 	if f == nil {

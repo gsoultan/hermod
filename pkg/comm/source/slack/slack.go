@@ -77,6 +77,8 @@ func (s *SlackSource) Read(ctx context.Context) (hermod.Message, error) {
 var errNothingNew = errors.New("nothing new")
 
 // poll returns the next held item, or polls once for more.
+//
+//nolint:gocognit,gocyclo,funlen // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
 func (s *SlackSource) poll(ctx context.Context) (hermod.Message, error) {
 	s.mu.Lock()
 	if s.currentIndex < len(s.items) {
