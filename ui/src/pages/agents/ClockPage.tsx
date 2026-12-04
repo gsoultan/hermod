@@ -6,6 +6,7 @@ import { IconAlertCircle, IconEdit, IconInfoCircle } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole } from '@/auth/roles'
 import { EmptyState, PageHeader, StatePill } from '@/components/rows'
 import {
   agentKey, clockFacts, getAgent, recentPunches, saveAgent, zktecoStatus, type AgentDevice, type AgentView, type Punch,
@@ -31,7 +32,7 @@ function message(agentId: string, d: AgentDevice, p: Punch): Record<string, unkn
 export function ClockPage() {
   const { agentId, deviceId } = useParams({ strict: false }) as { agentId: string; deviceId: string }
   const queryClient = useQueryClient()
-  const canEdit = getSessionRole() !== 'Viewer'
+  const canEdit = canEditRole(getSessionRole())
   const [selected, setSelected] = useState(0)
   const [editing, setEditing] = useState(false)
 

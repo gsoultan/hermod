@@ -40,6 +40,12 @@ func TestConfigForCallerHidesCredentialsFromAViewerOnly(t *testing.T) {
 		return h.ConfigForCaller(req, stored)
 	}
 
+	// An Operator only turns workflows on and off, so like a Viewer it never
+	// edits a connector and must not be handed its credential.
+	if got := as(storage.RoleOperator); got["password"] != RedactedCredential || got["api_key"] != RedactedCredential {
+		t.Errorf("an Operator was given password = %q, api_key = %q", got["password"], got["api_key"])
+	}
+
 	got := as(storage.RoleViewer)
 	for key, want := range map[string]string{
 		"host":          "db.internal",               // not a credential

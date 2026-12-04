@@ -5,6 +5,7 @@ import { IconPlus } from '@tabler/icons-react';
 import { HubPage } from '@/components/layout/HubPage';
 import { connectionsTabs } from '@/components/layout/nav';
 import { getSessionRole } from '@/auth/session';
+import { canEditRole } from '@/auth/roles';
 import { useHubTab } from './useHubTab';
 
 const SourcesPage = lazy(async () => ({ default: (await import('../sources/SourcesPage')).SourcesPage }));
@@ -26,7 +27,7 @@ export function ConnectionsPage() {
   const [tab, setTab] = useHubTab(tabs);
   const navigate = useNavigate();
   const Panel = PANELS[tab] ?? SourcesPage;
-  const canEdit = getSessionRole() !== 'Viewer';
+  const canEdit = canEditRole(getSessionRole());
   const [addingAgent, setAddingAgent] = useState(false);
   // An agent is added in a dialog that then shows its token; the others have pages.
   const add = tab === 'sources' ? { label: 'Add source', onClick: () => navigate({ to: '/sources/new' }) }

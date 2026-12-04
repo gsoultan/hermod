@@ -8,10 +8,11 @@ to every signed-in user with access to the vhost, Viewers included.
 
 `ConfigForCaller` is called on the way out of those four handlers:
 
-- role `Viewer`: every key `configsecrets.IsSensitive` names is replaced with `[REDACTED]`, in a
+- a role that cannot edit (`!role.CanEdit()`: `Viewer`, `Operator`, or a role nobody defined):
+  every key `configsecrets.IsSensitive` names is replaced with `[REDACTED]`, in a
   copy. Empty values and `{{ }}` secret references are kept (same rule as the audit log,
   `audit_redact.go`).
-- any other role, and server-made requests with no user: the config as stored. The edit form saves
+- `Editor`, `Administrator`, and server-made requests with no user: the config as stored. The edit form saves
   back what it loaded, so redacting for an Editor would overwrite the credential with the marker.
 
 A new endpoint that returns a connector's config must call it too. Workflow node configs

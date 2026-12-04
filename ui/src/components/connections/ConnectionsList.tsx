@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router';
 import { IconAlertCircle, IconDatabaseImport, IconDots, IconEdit, IconExternalLink, IconFolder, IconTrash } from '@tabler/icons-react';
 import { apiFetch } from '@/api';
 import { getSessionRole } from '@/auth/session';
+import { canEditRole } from '@/auth/roles';
 import { useVHost } from '@/context/VHostContext';
 import { useLiveStatuses } from '@/hooks/useLiveStatuses';
 import { LiveStatusIndicator } from '@/components/common/LiveStatusIndicator';
@@ -46,7 +47,7 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
   const words = WORDS[kind];
   const queryClient = useQueryClient();
   const { selectedVHost } = useVHost();
-  const canEdit = getSessionRole() !== 'Viewer';
+  const canEdit = canEditRole(getSessionRole());
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const [page, setPage] = useState(1);
