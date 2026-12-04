@@ -41,6 +41,7 @@ import { useWorkflowWebSockets } from './WorkflowEditor/hooks/useWorkflowWebSock
 import { noLiveState, toStoreValues } from './WorkflowEditor/hooks/useWorkflowInitialization';
 import { useSimulation } from './WorkflowEditor/hooks/useSimulation';
 import { SimulationInputModal } from './WorkflowEditor/simulation/SimulationInputModal';
+import { NodeDetailsModal } from './WorkflowEditor/components/NodeDetailsModal';
 import { useWorkflowStore } from './WorkflowEditor/store/useWorkflowStore';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { useSessionStore } from '@/auth/session';
@@ -84,6 +85,8 @@ export function WorkflowDetailPage() {
   const role = useSessionStore((s) => s.user?.role);
   const canEdit = role === 'Administrator' || role === 'Editor';
   const [runInputOpened, setRunInputOpened] = useState(false);
+  // The step whose settings are open, read only. Any role may look.
+  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
   const [promoteOpened, setPromoteOpened] = useState(false);
   const { data: environment } = useInstance();
   // Production is where workflows arrive, not where they leave from.
@@ -219,7 +222,7 @@ export function WorkflowDetailPage() {
 
   // Test runs the editor's simulation on the flow as saved. The connections
   // are read for their saved samples, which feed a source that has none of its
-  // own; the server lets only an Editor simulate, so a Viewer reads nothing.
+  // own. Every role may simulate a saved flow: it changes nothing.
   const flowVHost = (workflow as any)?.vhost;
   const { data: sources } = useQuery({
     queryKey: ['sources', flowVHost],
@@ -227,9 +230,9 @@ export function WorkflowDetailPage() {
       const vhostParam = (flowVHost && flowVHost !== 'all') ? `?vhost=${flowVHost}` : '';
       return (await apiFetch(`${API_BASE}/sources${vhostParam}`)).json();
     },
-    enabled: canEdit && Boolean(workflow),
+    enabled: Boolean(workflow),
   });
-  const { testMutation, handleTest } = useSimulation(sources?.data);
+  const { testMutation, handleTest } = useSimulation(sources?.data, id);
   const hasSimulation = useWorkflowStore((s) => s.testResults != null);
   const promoteTarget = usePromoteTarget(id, workflow?.vhost, canPromote);
 
@@ -436,9 +439,9 @@ export function WorkflowDetailPage() {
               )}
             </>
           )}
-          actions={canEdit ? (
+          actions={workflow ? (
             <>
-              {/* The editor's Test: a simulation that sends nothing to a sink and changes nothing in the flow. */}
+              {/* The editor's Test: a simulation that sends nothing to a sink and changes nothing in the flow. Any role may run it. */}
               <Button.Group aria-label="Test">
                 <Button
                   variant="default"
@@ -466,27 +469,31 @@ export function WorkflowDetailPage() {
                   </Menu.Dropdown>
                 </Menu>
               </Button.Group>
-              <Button variant="default" leftSection={<IconPlayerPlay size="1rem" />} onClick={() => setRunInputOpened(true)} aria-label="Run with input">
-                {/* The label is a flex box, which drops a space at the edge of
-                    a text run, so it lives inside the span as a no-break space.
-                    The aria-label keeps the name whole, on a phone too. */}
-                Run<span className="hermod-hide-phone">{'\u00a0'}with input</span>
-              </Button>
-              <Button
-                variant="default"
-                leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
-                onClick={() => toggleMutation.mutate()}
-                loading={toggleMutation.isPending}
-              >
-                {workflow.active ? 'Stop' : 'Turn on'}
-              </Button>
-              <Button leftSection={<IconPencil size="1rem" />} component={Link} to="/workflows/$id/edit" params={{ id } as any}>
-                Edit flow
-              </Button>
-              {canPromote && (
-                <Button variant="light" leftSection={<IconRocket size="1rem" />} onClick={() => setPromoteOpened(true)}>
-                  {promoteTarget.link ? `Promote to ${promoteTarget.link.name}` : 'Promote'}
+              {canEdit && (
+                <>
+                <Button variant="default" leftSection={<IconPlayerPlay size="1rem" />} onClick={() => setRunInputOpened(true)} aria-label="Run with input">
+                  {/* The label is a flex box, which drops a space at the edge of
+                      a text run, so it lives inside the span as a no-break space.
+                      The aria-label keeps the name whole, on a phone too. */}
+                  Run<span className="hermod-hide-phone">{'\u00a0'}with input</span>
                 </Button>
+                <Button
+                  variant="default"
+                  leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
+                  onClick={() => toggleMutation.mutate()}
+                  loading={toggleMutation.isPending}
+                >
+                  {workflow.active ? 'Stop' : 'Turn on'}
+                </Button>
+                <Button leftSection={<IconPencil size="1rem" />} component={Link} to="/workflows/$id/edit" params={{ id } as any}>
+                  Edit flow
+                </Button>
+                {canPromote && (
+                  <Button variant="light" leftSection={<IconRocket size="1rem" />} onClick={() => setPromoteOpened(true)}>
+                    {promoteTarget.link ? `Promote to ${promoteTarget.link.name}` : 'Promote'}
+                  </Button>
+                )}
+                </>
               )}
             </>
           ) : undefined}
@@ -543,7 +550,7 @@ export function WorkflowDetailPage() {
           />
         )}
 
-        {canEdit && <SimulationInputModal onRun={() => testMutation.mutate(undefined)} isTesting={testMutation.isPending} />}
+        <SimulationInputModal onRun={() => testMutation.mutate(undefined)} isTesting={testMutation.isPending} />
 
         {canEdit && runInputOpened && (
           <RunWithInputModal
@@ -580,6 +587,7 @@ export function WorkflowDetailPage() {
                   schedule={schedule}
                   // A run can be opened only when its trace was kept.
                   onOpenRun={(workflow as any)?.trace_sample_rate > 0 ? openRun : undefined}
+                  onOpenNode={(node) => setOpenNodeId(node.id)}
                   nodes={nodes}
                   edges={edges}
                   onNodesChange={onNodesChange}
@@ -588,6 +596,7 @@ export function WorkflowDetailPage() {
                 />
               </ReactFlowProvider>
               <SampleInspector />
+              <NodeDetailsModal nodeId={openNodeId} onClose={() => setOpenNodeId(null)} sources={sources?.data} vhost={flowVHost} />
             </Tabs.Panel>
 
             <Tabs.Panel value="runs" style={{ flex: 1, overflow: 'hidden' }}>

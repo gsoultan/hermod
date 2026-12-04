@@ -30,8 +30,12 @@ type SimulationVars = {
  * draw the same result. It simulates the flow in the workflow store.
  * `sourcesData` is the connection list, whose saved samples feed the sources
  * that have none of their own.
+ *
+ * `savedWorkflowId` simulates that workflow as stored instead of the graph in
+ * the store. The read-only view passes it: the server lets any role simulate
+ * a saved workflow, and only an Editor simulate a graph of their own.
  */
-export function useSimulation(sourcesData: any[] | undefined) {
+export function useSimulation(sourcesData: any[] | undefined, savedWorkflowId?: string) {
   const testInput = useWorkflowStore((s) => s.testInput);
   const setTestResults = useWorkflowStore((s) => s.setTestResults);
   const setTestModalOpened = useWorkflowStore((s) => s.setTestModalOpened);
@@ -67,7 +71,14 @@ export function useSimulation(sourcesData: any[] | undefined) {
         }
       }
       
-      const res = await apiFetch(`${API_BASE}/workflows/test`, {
+      const res = savedWorkflowId
+        ? await apiFetch(`${API_BASE}/workflows/${encodeURIComponent(savedWorkflowId)}/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            silent: quiet,
+            body: JSON.stringify({ message: msg, messages: inputs }),
+          })
+        : await apiFetch(`${API_BASE}/workflows/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         silent: quiet,

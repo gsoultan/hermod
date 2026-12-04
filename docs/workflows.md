@@ -401,6 +401,13 @@ default: empty means no limit.
 
 ### Previews run in a rolled-back sandbox
 
+Any role may simulate a saved workflow: **Test** on the workflow's details page calls
+`POST /api/workflows/{id}/test`, which runs the flow as stored, for any signed-in user
+with access to its vhost. Simulating a graph the request supplies
+(`POST /api/workflows/test`, the editor's **Test**) stays an Editor's, because that graph
+could run any SQL or call any API the vhost's connections reach. On the details page any
+role may also click a step to see its settings, read only.
+
 **Simulate**, **Run Preview** and the SQL builder's preview never commit. A preview run
 carries a sandbox (`pkg/infra/sqlutil/sandbox.go`): Execute SQL, DB Lookup and SCD get
 their database through `sqlutil.Use`, which outside a preview is the connection pool as
@@ -415,6 +422,12 @@ wrote, because they share the transaction, and nothing reaches the real table.
   `ROLLBACK`, more than one statement, opening a transaction, and DDL or procedure calls
   on MySQL, Oracle and Snowflake, which commit on their own.
 - ClickHouse cannot roll back a write, so a preview there runs reads only.
+- Steps whose write is not to a database are skipped in a preview, with the record passed
+  on as though the write had landed: a sequential sink writes nothing (it found the
+  running engine's sink, so simulating a live flow delivered the sample to the real
+  destination) and follows its `success` branch; an Approval step records no approval
+  (one could have been approved, sending the sample on to the sinks) and stops the
+  message as it would; Redis Set writes no key. Their settings are still checked.
 - Lock waits are capped at 5 seconds for the preview's connection (`SET LOCAL
   lock_timeout` on PostgreSQL; MySQL and SQL Server are reset before the connection goes
   back to the pool).

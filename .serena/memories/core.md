@@ -98,6 +98,9 @@ find a claim that outruns the code, fix the claim.
   (vendor hostnames, unroutable addresses) that make it slow.
 - [Connector credentials and roles](connector_credentials_by_role.md) — a Viewer gets
   `[REDACTED]` from the source and sink read endpoints; Editors get the stored value.
+- [Viewers simulate saved workflows](viewer_simulation.md) — any role may simulate a saved
+  workflow by id and open a step's settings read only; which nodes skip their writes in a
+  preview (`sqlutil.Sandboxed`), and which still make outbound calls.
 - [Session auth is cookie-only](session_auth_cookie_only.md) — the JWT is not
   reachable from JavaScript; streams authenticate by cookie; logout is real.
 - [Missing secrets in a step](step_missing_secrets.md) — `checkStepSecrets` refuses to start a

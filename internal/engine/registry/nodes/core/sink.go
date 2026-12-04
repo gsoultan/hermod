@@ -17,6 +17,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
 type SinkExecutor struct{}
@@ -29,6 +30,13 @@ func (e *SinkExecutor) Execute(ctx context.Context, nctx interfaces.NodeContext,
 	isSeq, _ := node.Config["sequential"].(bool)
 	if !isSeq {
 		return []hermod.Message{msg}, "", nil
+	}
+
+	// A preview never writes. GetSink answers with the running engine's sink,
+	// so a simulation of a live workflow delivered its sample to the real
+	// destination. The preview follows the branch a landed write takes.
+	if sqlutil.Sandboxed(ctx) {
+		return []hermod.Message{msg}, "success", nil
 	}
 
 	sink, ok := nctx.GetSink(workflowID, node.ID)

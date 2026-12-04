@@ -108,7 +108,8 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/changes-missing", h.inVHost(h.GetChangesMissing))
 	mux.Handle("POST /api/workflows/{id}/changes-missing/resolve", h.EditorOnly(h.inVHost(h.ResolveChangesMissing)))
 	mux.Handle("POST /api/workflows/{id}/rebuild", h.EditorOnly(h.inVHost(h.RebuildWorkflow)))
-	mux.Handle("POST /api/workflows/{id}/test", h.EditorOnly(h.inVHost(h.TestWorkflowByID)))
+	// Any role may simulate a saved workflow; see TestWorkflowByID.
+	mux.HandleFunc("POST /api/workflows/{id}/test", h.inVHost(h.TestWorkflowByID))
 	mux.Handle("POST /api/workflows/test", h.EditorOnly(http.HandlerFunc(h.TestWorkflow)))
 	mux.Handle("POST /api/transformations/test", h.EditorOnly(http.HandlerFunc(h.TestTransformation)))
 	mux.Handle("POST /api/transformations/detect-decryption", h.EditorOnly(http.HandlerFunc(h.DetectDecryptionSettings)))
@@ -1320,14 +1321,57 @@ func (h *WorkflowHandler) RebuildWorkflow(w http.ResponseWriter, r *http.Request
 	json.NewEncoder(w).Encode(map[string]string{"status": "rebuild started"})
 }
 
+// simulationRequest is what a simulation is fed, by either test route.
+type simulationRequest struct {
+	// Message seeds every source node that Messages does not name.
+	Message map[string]any `json:"message"`
+	// Messages seeds source nodes, by node ID, with their own sample, so each
+	// branch of a multi-source workflow is previewed from its own data.
+	Messages map[string]map[string]any `json:"messages"`
+}
+
+// input builds the simulation's seeds for a workflow of nodes. release returns
+// every message it acquired, and is called once the simulation has ended.
+func (req simulationRequest) input(nodes []storage.WorkflowNode) (registry.SimulationInput, func()) {
+	var acquired []*message.DefaultMessage
+	release := func() {
+		for _, m := range acquired {
+			message.ReleaseMessage(m)
+		}
+	}
+	populate := func(body map[string]any) *message.DefaultMessage {
+		m := message.AcquireMessage()
+		acquired = append(acquired, m)
+		message.PopulateFromMap(m, body)
+		return m
+	}
+
+	var in registry.SimulationInput
+	// A request naming per-source samples and no shared message leaves a source
+	// without a sample unseeded, rather than seeding it with an empty message.
+	if req.Message != nil || len(req.Messages) == 0 {
+		in.Message = populate(req.Message)
+	}
+	if len(req.Messages) > 0 {
+		in.PerSource = make(map[string]hermod.Message)
+		// Only source nodes of this workflow are seeded, so the work done here is
+		// bounded by the graph, not by however many keys the request carried.
+		for _, node := range nodes {
+			if body, ok := req.Messages[node.ID]; ok && node.Type == "source" {
+				in.PerSource[node.ID] = populate(body)
+			}
+		}
+	}
+	return in, release
+}
+
+// TestWorkflow simulates the workflow the request carries. It is an Editor's:
+// the graph is the caller's own, so it could run any SQL or call any API that
+// the vhost's connections reach.
 func (h *WorkflowHandler) TestWorkflow(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		simulationRequest
 		Workflow storage.Workflow `json:"workflow"`
-		// Message seeds every source node that Messages does not name.
-		Message map[string]any `json:"message"`
-		// Messages seeds source nodes, by node ID, with their own sample, so each
-		// branch of a multi-source workflow is previewed from its own data.
-		Messages map[string]map[string]any `json:"messages"`
 		// Partial previews a workflow that is still being built: it is checked as
 		// a graph, not for whether it could run (see Registry.SimulateWorkflow).
 		Partial bool `json:"partial"`
@@ -1343,46 +1387,16 @@ func (h *WorkflowHandler) TestWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var acquired []*message.DefaultMessage
-	defer func() {
-		for _, m := range acquired {
-			message.ReleaseMessage(m)
-		}
-	}()
-	populate := func(body map[string]any) *message.DefaultMessage {
-		m := message.AcquireMessage()
-		acquired = append(acquired, m)
-		message.PopulateFromMap(m, body)
-		return m
-	}
-
-	in := registry.SimulationInput{Partial: req.Partial}
-	// A request naming per-source samples and no shared message leaves a source
-	// without a sample unseeded, rather than seeding it with an empty message.
-	if req.Message != nil || len(req.Messages) == 0 {
-		in.Message = populate(req.Message)
-	}
-	if len(req.Messages) > 0 {
-		in.PerSource = make(map[string]hermod.Message)
-		// Only source nodes of this workflow are seeded, so the work done here is
-		// bounded by the graph, not by however many keys the request carried.
-		for _, node := range req.Workflow.Nodes {
-			if body, ok := req.Messages[node.ID]; ok && node.Type == "source" {
-				in.PerSource[node.ID] = populate(body)
-			}
-		}
-	}
-
-	steps, err := h.Registry.SimulateWorkflow(r.Context(), req.Workflow, in)
-	if err != nil {
-		h.JsonError(w, "Failed to test workflow: "+err.Error(), previewFailureStatus(err))
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(steps)
+	in, release := req.input(req.Workflow.Nodes)
+	defer release()
+	in.Partial = req.Partial
+	h.simulate(w, r, req.Workflow, in)
 }
 
+// TestWorkflowByID simulates a saved workflow, as stored. A Viewer may call it:
+// the graph is the one an Editor saved, and a simulation changes nothing --
+// SQL runs in a sandbox that is rolled back, state goes to an overlay, and no
+// sink, approval or Redis write is made (see Registry.SimulateWorkflow).
 func (h *WorkflowHandler) TestWorkflowByID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	wf, err := h.Storage.GetWorkflow(r.Context(), id)
@@ -1394,19 +1408,20 @@ func (h *WorkflowHandler) TestWorkflowByID(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var req struct {
-		Message map[string]any `json:"message"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.JsonError(w, "Failed to decode request body: "+err.Error(), http.StatusBadRequest)
+	var req simulationRequest
+	r, cancel := handlers.WithPreviewDeadline(r)
+	defer cancel()
+	if !h.DecodeJSONBody(w, r, handlers.PreviewMaxBodyBytes, &req, "Failed to decode request body: ") {
 		return
 	}
 
-	msg := message.AcquireMessage()
-	defer message.ReleaseMessage(msg)
-	message.PopulateFromMap(msg, req.Message)
+	in, release := req.input(wf.Nodes)
+	defer release()
+	h.simulate(w, r, wf, in)
+}
 
-	steps, err := h.Registry.TestWorkflow(r.Context(), wf, msg)
+func (h *WorkflowHandler) simulate(w http.ResponseWriter, r *http.Request, wf storage.Workflow, in registry.SimulationInput) {
+	steps, err := h.Registry.SimulateWorkflow(r.Context(), wf, in)
 	if err != nil {
 		h.JsonError(w, "Failed to test workflow: "+err.Error(), previewFailureStatus(err))
 		return
