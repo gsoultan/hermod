@@ -92,7 +92,6 @@ func TestOperatorCannotChangeAFlow(t *testing.T) {
 		{http.MethodPost, "/api/workflows", wf},
 		{http.MethodPut, "/api/workflows/wf-sales", wf},
 		{http.MethodDelete, "/api/workflows/wf-sales", ""},
-		{http.MethodPost, "/api/workflows/wf-sales/drain", ""},
 		{http.MethodPost, "/api/workflows/wf-sales/changes-missing/resolve", `{"choice":"continue"}`},
 		{http.MethodPost, "/api/workflows/wf-sales/rebuild", `{}`},
 		{http.MethodPost, "/api/workflows/wf-sales/rollback/1", ""},

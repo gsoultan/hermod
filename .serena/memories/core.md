@@ -97,7 +97,7 @@ find a claim that outruns the code, fix the claim.
   every source and sink must pass, the defects it found, and the two traps
   (vendor hostnames, unroutable addresses) that make it slow.
 - [User roles](user_roles.md) — the ladder Viewer < Operator < Editor < Administrator;
-  an Operator may also turn workflows on and off; check capability, never `== Viewer`.
+  an Operator may also turn workflows on and off and replay; check capability, never `== Viewer`.
 - [Connector credentials and roles](connector_credentials_by_role.md) — a Viewer or Operator gets
   `[REDACTED]` from the source and sink read endpoints; Editors get the stored value.
 - [Session auth is cookie-only](session_auth_cookie_only.md) — the JWT is not

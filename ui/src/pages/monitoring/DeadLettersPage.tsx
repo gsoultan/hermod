@@ -9,6 +9,7 @@ import { notifications } from '@mantine/notifications'
 import { IconCopy, IconDownload, IconMail, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { apiFetch } from '@/api'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole, canOperateFlows } from '@/auth/roles'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard'
 import { diagnosisHint } from '@/lib/diagnosis'
@@ -65,7 +66,10 @@ export function DeadLettersPage() {
   const confirm = useConfirm()
   const { selectedVHost } = useVHost()
   const role = getSessionRole()
-  const canChange = role === 'Administrator' || role === 'Editor'
+  // An Operator replays (edited or not), which runs the flow again without
+  // changing it; only an Editor discards.
+  const canReplay = canOperateFlows(role)
+  const canDiscard = canEditRole(role)
 
   const [search, setSearch] = useState('')
   const [debouncedSearch] = useDebouncedValue(search, 300)
@@ -231,7 +235,7 @@ export function DeadLettersPage() {
         </Tooltip>
       </Group>
 
-      {canChange && selected.length > 0 && (
+      {canReplay && selected.length > 0 && (
         <Paper withBorder p="xs" radius="md">
           <Group justify="space-between">
             <Text size="sm" fw={600}>{selected.length} selected</Text>
@@ -242,7 +246,7 @@ export function DeadLettersPage() {
                 </Button>
               </Tooltip>
               <Button size="xs" variant="default" onClick={() => exportCSV(selected)}>Export</Button>
-              <Button size="xs" variant="default" color="red" onClick={() => askDiscard(selected)}>Discard</Button>
+              {canDiscard && <Button size="xs" variant="default" color="red" onClick={() => askDiscard(selected)}>Discard</Button>}
             </Group>
           </Group>
         </Paper>
@@ -253,7 +257,7 @@ export function DeadLettersPage() {
           <Table highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                {canChange && (
+                {canReplay && (
                   <Table.Th w={40}><Checkbox aria-label="Select every message on this page" checked={allOnPage} onChange={togglePage} /></Table.Th>
                 )}
                 <Table.Th>Record</Table.Th>
@@ -268,7 +272,7 @@ export function DeadLettersPage() {
             <Table.Tbody>
               {rows.map((r) => (
                 <Table.Tr key={r.id} bg={openID === r.id ? 'var(--mantine-color-blue-light)' : undefined}>
-                  {canChange && (
+                  {canReplay && (
                     <Table.Td><Checkbox aria-label={`Select ${r.message_id}`} checked={selected.includes(r.id)} onChange={() => toggle(r.id)} /></Table.Td>
                   )}
                   <Table.Td>
@@ -302,7 +306,7 @@ export function DeadLettersPage() {
               ))}
               {rows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={canChange ? 8 : 7}>
+                  <Table.Td colSpan={canReplay ? 8 : 7}>
                     <Text c="dimmed" ta="center" py="lg">{isFetching ? 'Loading…' : 'No dead letters match these filters.'}</Text>
                   </Table.Td>
                 </Table.Tr>
@@ -387,7 +391,7 @@ export function DeadLettersPage() {
             </Tabs>
 
             <Group justify="space-between">
-              {canChange && open.status === 'queued' ? (
+              {canDiscard && open.status === 'queued' ? (
                 <Button variant="default" color="red" onClick={() => askDiscard([open.id])}>Discard</Button>
               ) : <span />}
               <Group gap="xs">
@@ -395,7 +399,7 @@ export function DeadLettersPage() {
                   onClick={() => { void navigator.clipboard?.writeText(prettyJSON(payload)); notifications.show({ message: 'Copied the payload' }) }}>
                   Copy JSON
                 </Button>
-                {canChange && open.status === 'queued' && (
+                {canReplay && open.status === 'queued' && (
                   <>
                     <Button variant="default" onClick={() => setReplaying(true)}>Edit and replay</Button>
                     <Button onClick={() => setConfirming([open.id])} loading={replayMany.isPending} disabled={open.truncated}>Replay</Button>

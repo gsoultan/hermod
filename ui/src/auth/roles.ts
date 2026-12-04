@@ -5,7 +5,8 @@
  *
  * The roles form a ladder, each one doing everything the one below it does:
  * Viewer < Operator < Editor < Administrator. An Operator reads what a Viewer
- * reads and may also turn flows on and off, and nothing else.
+ * reads and may also turn flows on and off and replay runs and dead letters
+ * (edited or not), and cannot edit a flow.
  *
  * Ask "can this role edit?" rather than "is this a Viewer?": a check against
  * Viewer alone hands an Operator every Editor button.
@@ -18,7 +19,7 @@ export const ROLES: readonly Role[] = ['Administrator', 'Editor', 'Operator', 'V
 export const ROLE_SUMMARY: Record<Role, string> = {
   Administrator: 'full access',
   Editor: 'build and change flows',
-  Operator: 'turn flows on and off',
+  Operator: 'turn flows on and off, replay',
   Viewer: 'read only',
 }
 
@@ -27,7 +28,7 @@ export function canEditRole(role: string | null | undefined): boolean {
   return role === 'Administrator' || role === 'Editor'
 }
 
-/** True for a role that may turn a flow on or off. */
-export function canToggleFlows(role: string | null | undefined): boolean {
+/** True for a role that may run flows without changing them: turn one on or off, replay a run or a dead letter. */
+export function canOperateFlows(role: string | null | undefined): boolean {
   return canEditRole(role) || role === 'Operator'
 }

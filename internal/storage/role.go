@@ -40,5 +40,6 @@ func (r Role) Allows(required Role) bool {
 // things an Editor changes.
 func (r Role) CanEdit() bool { return r.Allows(RoleEditor) }
 
-// CanToggleWorkflows reports whether r may turn a workflow on or off.
-func (r Role) CanToggleWorkflows() bool { return r.Allows(RoleOperator) }
+// CanOperate reports whether r may run workflows without changing them: turn
+// one on or off, and replay a run or a dead letter, edited or not.
+func (r Role) CanOperate() bool { return r.Allows(RoleOperator) }

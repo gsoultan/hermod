@@ -62,8 +62,8 @@ func TestRoleCapabilities(t *testing.T) {
 		if got := tc.role.CanEdit(); got != tc.canEdit {
 			t.Errorf("%s.CanEdit() = %v, want %v", tc.role, got, tc.canEdit)
 		}
-		if got := tc.role.CanToggleWorkflows(); got != tc.canToggle {
-			t.Errorf("%s.CanToggleWorkflows() = %v, want %v", tc.role, got, tc.canToggle)
+		if got := tc.role.CanOperate(); got != tc.canToggle {
+			t.Errorf("%s.CanOperate() = %v, want %v", tc.role, got, tc.canToggle)
 		}
 	}
 }

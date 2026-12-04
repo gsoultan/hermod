@@ -59,15 +59,15 @@ func NewHandler(h *handlers.Handler) *Handler {
 }
 
 // RegisterRoutes mounts the routes. Reads need any role on the dead letter's
-// vhost; replaying and discarding need Editor.
+// vhost; replaying, edited or not, needs Operator; discarding needs Editor.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dead-letters", h.List)
 	mux.HandleFunc("GET /api/dead-letters/stats", h.Stats)
 	mux.HandleFunc("GET /api/dead-letters/export", h.Export)
 	mux.HandleFunc("GET /api/dead-letters/{id}", h.Get)
-	mux.Handle("POST /api/dead-letters/{id}/replay", h.EditorOnly(h.Replay))
-	mux.Handle("POST /api/dead-letters/{id}/check", h.EditorOnly(h.Check))
-	mux.Handle("POST /api/dead-letters/replay", h.EditorOnly(h.ReplayMany))
+	mux.Handle("POST /api/dead-letters/{id}/replay", h.OperatorOnly(h.Replay))
+	mux.Handle("POST /api/dead-letters/{id}/check", h.OperatorOnly(h.Check))
+	mux.Handle("POST /api/dead-letters/replay", h.OperatorOnly(h.ReplayMany))
 	mux.Handle("POST /api/dead-letters/discard", h.EditorOnly(h.Discard))
 }
 

@@ -5,7 +5,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useSessionStore } from '@/auth/session';
-import { canEditRole, canToggleFlows } from '@/auth/roles';
+import { canEditRole, canOperateFlows } from '@/auth/roles';
 import { stashDraftWorkflow } from '@/lib/draftWorkflow';
 import type { Workflow, Worker, Workspace } from '@/types';
 import { apiFetch } from '@/api';
@@ -70,7 +70,7 @@ export default function WorkflowsPage() {
   const canEdit = canEditRole(role);
   // An Operator may turn flows on and off, alone or a selection at a time,
   // and do nothing else to them.
-  const canToggle = canToggleFlows(role);
+  const canToggle = canOperateFlows(role);
 
   const { data: workspacesResponse } = useQuery<Workspace[]>({
     queryKey: ['workspaces'],

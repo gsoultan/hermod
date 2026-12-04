@@ -44,7 +44,7 @@ import { SimulationInputModal } from './WorkflowEditor/simulation/SimulationInpu
 import { useWorkflowStore } from './WorkflowEditor/store/useWorkflowStore';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { useSessionStore } from '@/auth/session';
-import { canEditRole, canToggleFlows } from '@/auth/roles';
+import { canEditRole, canOperateFlows } from '@/auth/roles';
 import { ExecutionsPanel } from './executions/ExecutionsPanel';
 import { TransactionRunsPanel } from './executions/TransactionRunsPanel';
 import { RunWithInputModal } from './executions/RunWithInputModal';
@@ -84,8 +84,9 @@ export function WorkflowDetailPage() {
   // the same rule, this only keeps the buttons off a Viewer's screen.
   const role = useSessionStore((s) => s.user?.role);
   const canEdit = canEditRole(role);
-  // An Operator may turn the flow on and off, and nothing else.
-  const canToggle = canToggleFlows(role);
+  // An Operator may turn the flow on and off and replay its runs, and change
+  // nothing in it.
+  const canOperate = canOperateFlows(role);
   const [runInputOpened, setRunInputOpened] = useState(false);
   const [promoteOpened, setPromoteOpened] = useState(false);
   const { data: environment } = useInstance();
@@ -496,7 +497,7 @@ export function WorkflowDetailPage() {
                 </Button>
               )}
             </>
-          ) : canToggle ? toggleButton : undefined}
+          ) : canOperate ? toggleButton : undefined}
           menu={canEdit ? (
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>
@@ -603,7 +604,7 @@ export function WorkflowDetailPage() {
                   <TransactionRunsPanel workflowId={id} />
                   <ExecutionsPanel
                     workflowId={id}
-                    canReplay={canEdit}
+                    canReplay={canOperate}
                     selectedRunId={selectedRunID}
                     onSelectRun={setSelectedRunID}
                   />

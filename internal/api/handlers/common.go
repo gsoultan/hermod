@@ -564,8 +564,9 @@ func (h *Handler) EditorOnly(next http.HandlerFunc) http.Handler {
 	return h.RbacMiddleware(storage.RoleEditor)(next)
 }
 
-// OperatorOnly guards a route an Operator may use: turning a workflow on or
-// off. Editors and Administrators pass it too; a Viewer does not.
+// OperatorOnly guards a route an Operator may use: running a workflow without
+// changing it (turning it on or off, replaying a run or a dead letter).
+// Editors and Administrators pass it too; a Viewer does not.
 func (h *Handler) OperatorOnly(next http.HandlerFunc) http.Handler {
 	return h.RbacMiddleware(storage.RoleOperator)(next)
 }

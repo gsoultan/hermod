@@ -7,7 +7,7 @@ import { VHostProvider } from '@/context/VHostContext'
 import { ConfirmProvider } from '@/components/common/ConfirmProvider'
 import { server, signInAs } from '../test/setupTests'
 import WorkflowsPage from '../pages/workflows/WorkflowsPage'
-import { canEditRole, canToggleFlows, ROLES } from '@/auth/roles'
+import { canEditRole, canOperateFlows, ROLES } from '@/auth/roles'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: (props: any) => <button {...props} />,
@@ -22,12 +22,12 @@ describe('roles', () => {
     expect(ROLES.filter(canEditRole)).toEqual(['Administrator', 'Editor'])
   })
   it('lets an Operator, an Editor and an Administrator turn flows on and off', () => {
-    expect(ROLES.filter(canToggleFlows)).toEqual(['Administrator', 'Editor', 'Operator'])
+    expect(ROLES.filter(canOperateFlows)).toEqual(['Administrator', 'Editor', 'Operator'])
   })
   it('gives a role it does not know nothing', () => {
     for (const role of [null, undefined, '', 'operator']) {
       expect(canEditRole(role)).toBe(false)
-      expect(canToggleFlows(role)).toBe(false)
+      expect(canOperateFlows(role)).toBe(false)
     }
   })
 })

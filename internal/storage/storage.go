@@ -356,8 +356,9 @@ type Role string
 const (
 	RoleAdministrator Role = "Administrator"
 	RoleEditor        Role = "Editor"
-	// RoleOperator reads what a Viewer reads and may also turn workflows on
-	// and off. It changes nothing else.
+	// RoleOperator reads what a Viewer reads and may also run workflows
+	// without changing them: turn them on and off, and replay runs and dead
+	// letters. It cannot edit a workflow or anything else.
 	RoleOperator Role = "Operator"
 	RoleViewer   Role = "Viewer"
 )
