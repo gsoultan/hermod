@@ -543,18 +543,10 @@ func (h *Handler) RbacMiddleware(requiredRole storage.Role) func(http.Handler) h
 				return
 			}
 
-			// Admin can do anything
-			if user.Role == storage.RoleAdministrator {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			if requiredRole == storage.RoleAdministrator && user.Role != storage.RoleAdministrator {
-				h.JsonError(w, "Forbidden", http.StatusForbidden)
-				return
-			}
-
-			if requiredRole == storage.RoleEditor && user.Role == storage.RoleViewer {
+			// Each role can do what the roles below it can. A role that is not
+			// one of the defined ones is allowed nothing, rather than slipping
+			// past a check that only singled out Viewer.
+			if !user.Role.Allows(requiredRole) {
 				h.JsonError(w, "Forbidden", http.StatusForbidden)
 				return
 			}
@@ -570,6 +562,13 @@ func (h *Handler) AdminOnly(next http.HandlerFunc) http.Handler {
 
 func (h *Handler) EditorOnly(next http.HandlerFunc) http.Handler {
 	return h.RbacMiddleware(storage.RoleEditor)(next)
+}
+
+// OperatorOnly guards a route an Operator may use: running a workflow without
+// changing it (turning it on or off, replaying a run or a dead letter).
+// Editors and Administrators pass it too; a Viewer does not.
+func (h *Handler) OperatorOnly(next http.HandlerFunc) http.Handler {
+	return h.RbacMiddleware(storage.RoleOperator)(next)
 }
 
 func (h *Handler) RecoverMiddleware(next http.Handler) http.Handler {

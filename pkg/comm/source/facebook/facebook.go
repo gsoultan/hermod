@@ -13,6 +13,7 @@ package facebook
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -62,8 +63,28 @@ func NewFacebookSource(accessToken, pageID string, interval time.Duration, mode 
 	}
 }
 
-// Read reads the next post from Facebook.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *FacebookSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+//
+//nolint:gocognit,gocyclo,funlen // pre-existing; this change only moved Read's body here unchanged, replacing its recursion with errNothingNew
+func (s *FacebookSource) poll(ctx context.Context) (hermod.Message, error) {
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
 		s.currentIndex++
@@ -107,7 +128,10 @@ func (s *FacebookSource) Read(ctx context.Context) (hermod.Message, error) {
 		}
 		var allComments []map[string]any
 		for _, post := range feedResult.Data {
-			postID := post["id"].(string)
+			postID, _ := post["id"].(string)
+			if postID == "" {
+				continue
+			}
 			commentURL := fmt.Sprintf("%s/%s/comments?access_token=%s&fields=id,message,created_time,from&limit=10", s.baseURL, postID, s.accessToken)
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, commentURL, nil)
 			resp, err := s.client.Do(req)
@@ -182,7 +206,7 @@ func (s *FacebookSource) Read(ctx context.Context) (hermod.Message, error) {
 
 func (s *FacebookSource) processItems(ctx context.Context, data []map[string]any) (hermod.Message, error) {
 	if len(data) == 0 {
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	s.items = data

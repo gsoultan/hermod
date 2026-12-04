@@ -4,6 +4,7 @@ import { IconAlertCircle, IconCpu, IconDots, IconExternalLink, IconTrash } from 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole } from '@/auth/roles'
 import { useVHost } from '@/context/VHostContext'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows'
@@ -19,7 +20,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 export function AgentsPage() {
   const confirm = useConfirm()
   const queryClient = useQueryClient()
-  const canEdit = getSessionRole() !== 'Viewer'
+  const canEdit = canEditRole(getSessionRole())
   const { selectedVHost, availableVHosts } = useVHost()
   const [chosen, setChosen] = useState<string | null>(null)
   const vhost = isAgentVHost(selectedVHost) ? selectedVHost : chosen

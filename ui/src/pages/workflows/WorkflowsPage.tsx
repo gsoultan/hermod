@@ -5,6 +5,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useSessionStore } from '@/auth/session';
+import { canEditRole, canOperateFlows } from '@/auth/roles';
 import { stashDraftWorkflow } from '@/lib/draftWorkflow';
 import type { Workflow, Worker, Workspace } from '@/types';
 import { apiFetch } from '@/api';
@@ -66,7 +67,10 @@ export default function WorkflowsPage() {
   // Drafting spends model credit and is meant to be saved, so the server
   // admits Editors and Administrators only.
   const role = useSessionStore((s) => s.user?.role);
-  const canEdit = role === 'Administrator' || role === 'Editor';
+  const canEdit = canEditRole(role);
+  // An Operator may turn flows on and off, alone or a selection at a time,
+  // and do nothing else to them.
+  const canToggle = canOperateFlows(role);
 
   const { data: workspacesResponse } = useQuery<Workspace[]>({
     queryKey: ['workspaces'],
@@ -359,6 +363,7 @@ export default function WorkflowsPage() {
           style={{ border: '1px solid var(--mantine-color-blue-4)', background: 'var(--mantine-color-blue-light)', borderRadius: 'var(--mantine-radius-md)' }}
         >
           <Text size="sm" fw={600} mr="xs">{selected.length} selected</Text>
+          {canEdit && (
           <Menu shadow="md" width={240}>
             <Menu.Target>
               <Button size="xs" variant="default" rightSection={<IconChevronDown size="0.9rem" />}>Move to workspace</Button>
@@ -372,8 +377,11 @@ export default function WorkflowsPage() {
               {workspaces.length === 0 && <Menu.Label>No workspaces yet. Make one in Settings › Workspace.</Menu.Label>}
             </Menu.Dropdown>
           </Menu>
+          )}
           <Button size="xs" variant="default" onClick={() => batchToggleMutation.mutate({ ids: selectedIDs, active: true })}>Turn on</Button>
           <Button size="xs" variant="default" onClick={() => batchToggleMutation.mutate({ ids: selectedIDs, active: false })}>Turn off</Button>
+          {canEdit && (
+          <>
           <Button size="xs" variant="default" onClick={() => selected.forEach((wf) => handleExport(wf))}>Export JSON</Button>
           <Button
             size="xs"
@@ -388,6 +396,8 @@ export default function WorkflowsPage() {
             Delete
           </Button>
           <Text size="xs" c="dimmed" visibleFrom="md">Moving checks the workspace's quota first and admits what fits.</Text>
+          </>
+          )}
         </Group>
       )}
 
@@ -463,14 +473,14 @@ export default function WorkflowsPage() {
               key={wf.id}
               flow={wf}
               detail={detailOf(wf)}
-              lead={canEdit && (
+              lead={canToggle && (
                 <Checkbox
                   aria-label={`Select ${wf.name}`}
                   checked={selectedIDs.includes(wf.id)}
                   onChange={(e) => setSelectedIDs(e.currentTarget.checked ? [...selectedIDs, wf.id] : selectedIDs.filter((id) => id !== wf.id))}
                 />
               )}
-              onToggle={canEdit ? (f) => toggleMutation.mutate({ id: f.id, active: f.active }) : undefined}
+              onToggle={canToggle ? (f) => toggleMutation.mutate({ id: f.id, active: f.active }) : undefined}
               toggling={toggleMutation.isPending && toggleMutation.variables?.id === wf.id}
               menu={canEdit && (
                 <Menu shadow="md" width={200} position="bottom-end">

@@ -1677,18 +1677,7 @@ func BuildConnectionString(cfg map[string]string, sourceType string) string {
 		return u.String()
 
 	case "mysql", "mariadb":
-		// MySQL DSN: [username[:password]@][protocol[(address)]]/dbname[?param1=value1&...&paramN=valueN]
-		// Special characters in username and password should be avoided or escaped if they contain @ or /
-		// The mysql driver doesn't use standard URL escaping for DSN.
-		// However, it's safer to use url.QueryEscape for user/pass if they have special chars
-		escapedUser := url.QueryEscape(user)
-		escapedPass := url.QueryEscape(password)
-		if user != "" && password != "" {
-			return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", escapedUser, escapedPass, host, port, dbname)
-		} else if user != "" {
-			return fmt.Sprintf("%s@tcp(%s:%s)/%s", escapedUser, host, port, dbname)
-		}
-		return fmt.Sprintf("tcp(%s:%s)/%s", host, port, dbname)
+		return mysqlDSN(host, port, user, password, dbname)
 
 	case "sqlite":
 		if cfg["path"] != "" {

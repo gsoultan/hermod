@@ -44,6 +44,7 @@ import { SimulationInputModal } from './WorkflowEditor/simulation/SimulationInpu
 import { useWorkflowStore } from './WorkflowEditor/store/useWorkflowStore';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { useSessionStore } from '@/auth/session';
+import { canEditRole, canOperateFlows } from '@/auth/roles';
 import { ExecutionsPanel } from './executions/ExecutionsPanel';
 import { TransactionRunsPanel } from './executions/TransactionRunsPanel';
 import { RunWithInputModal } from './executions/RunWithInputModal';
@@ -88,7 +89,10 @@ export function WorkflowDetailPage() {
   // Running, replaying and deciding are Editor actions; the server enforces
   // the same rule, this only keeps the buttons off a Viewer's screen.
   const role = useSessionStore((s) => s.user?.role);
-  const canEdit = role === 'Administrator' || role === 'Editor';
+  const canEdit = canEditRole(role);
+  // An Operator may turn the flow on and off and replay its runs, and change
+  // nothing in it.
+  const canOperate = canOperateFlows(role);
   const [runInputOpened, setRunInputOpened] = useState(false);
   // The step whose settings are open, read only. Any role may look.
   const [openNodeId, setOpenNodeId] = useState<string | null>(null);
@@ -423,6 +427,17 @@ export function WorkflowDetailPage() {
     workflow.worker_id ? `worker ${workflow.worker_id}` : null,
   ].filter(Boolean).join(' · ');
 
+  const toggleButton = (
+    <Button
+      variant="default"
+      leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
+      onClick={() => toggleMutation.mutate()}
+      loading={toggleMutation.isPending}
+    >
+      {workflow.active ? 'Stop' : 'Turn on'}
+    </Button>
+  );
+
   return (
     <Box
       className="hermod-flow-page hermod-editor-page"
@@ -475,29 +490,24 @@ export function WorkflowDetailPage() {
                 </Menu>
               </Button.Group>
               {canEdit && (
-                <>
                 <Button variant="default" leftSection={<IconPlayerPlay size="1rem" />} onClick={() => setRunInputOpened(true)} aria-label="Run with input">
                   {/* The label is a flex box, which drops a space at the edge of
                       a text run, so it lives inside the span as a no-break space.
                       The aria-label keeps the name whole, on a phone too. */}
                   Run<span className="hermod-hide-phone">{'\u00a0'}with input</span>
                 </Button>
-                <Button
-                  variant="default"
-                  leftSection={<Box component="i" aria-hidden className="hermod-dot" data-tone={workflow.active ? 'warn' : 'ok'} />}
-                  onClick={() => toggleMutation.mutate()}
-                  loading={toggleMutation.isPending}
-                >
-                  {workflow.active ? 'Stop' : 'Turn on'}
-                </Button>
-                <Button leftSection={<IconPencil size="1rem" />} component={Link} to="/workflows/$id/edit" params={{ id } as any}>
-                  Edit flow
-                </Button>
-                {canPromote && (
-                  <Button variant="light" leftSection={<IconRocket size="1rem" />} onClick={() => setPromoteOpened(true)}>
-                    {promoteTarget.link ? `Promote to ${promoteTarget.link.name}` : 'Promote'}
+              )}
+              {canOperate && toggleButton}
+              {canEdit && (
+                <>
+                  <Button leftSection={<IconPencil size="1rem" />} component={Link} to="/workflows/$id/edit" params={{ id } as any}>
+                    Edit flow
                   </Button>
-                )}
+                  {canPromote && (
+                    <Button variant="light" leftSection={<IconRocket size="1rem" />} onClick={() => setPromoteOpened(true)}>
+                      {promoteTarget.link ? `Promote to ${promoteTarget.link.name}` : 'Promote'}
+                    </Button>
+                  )}
                 </>
               )}
             </>
@@ -614,7 +624,7 @@ export function WorkflowDetailPage() {
                   <TransactionRunsPanel workflowId={id} />
                   <ExecutionsPanel
                     workflowId={id}
-                    canReplay={canEdit}
+                    canReplay={canOperate}
                     selectedRunId={selectedRunID}
                     onSelectRun={setSelectedRunID}
                   />

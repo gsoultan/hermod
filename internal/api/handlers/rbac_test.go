@@ -106,6 +106,20 @@ func TestRbacMiddlewareDecisions(t *testing.T) {
 		{"viewer vs editor-only", storage.RoleEditor, storage.RoleViewer, http.StatusForbidden},
 		{"viewer vs admin-only", storage.RoleAdministrator, storage.RoleViewer, http.StatusForbidden},
 
+		// An Operator reads what a Viewer reads and may turn workflows on and
+		// off, which is the one route guarded at Operator level. It must not
+		// pass an Editor route: under the old guard, which only singled out
+		// Viewer, any other role went through as though it were an Editor.
+		{"viewer vs operator-only", storage.RoleOperator, storage.RoleViewer, http.StatusForbidden},
+		{"operator vs viewer-level", storage.RoleViewer, storage.RoleOperator, http.StatusOK},
+		{"operator vs operator-only", storage.RoleOperator, storage.RoleOperator, http.StatusOK},
+		{"operator vs editor-only", storage.RoleEditor, storage.RoleOperator, http.StatusForbidden},
+		{"operator vs admin-only", storage.RoleAdministrator, storage.RoleOperator, http.StatusForbidden},
+		{"editor vs operator-only", storage.RoleOperator, storage.RoleEditor, http.StatusOK},
+
+		// A role nobody defined gets nothing, rather than an Editor's rights.
+		{"unknown role vs editor-only", storage.RoleEditor, storage.Role("operator"), http.StatusForbidden},
+
 		// Editors may write, but must not reach administration.
 		{"editor vs editor-only", storage.RoleEditor, storage.RoleEditor, http.StatusOK},
 		{"editor vs admin-only", storage.RoleAdministrator, storage.RoleEditor, http.StatusForbidden},

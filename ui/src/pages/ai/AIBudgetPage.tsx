@@ -9,6 +9,7 @@ import { useConfirm } from '@/components/common/ConfirmProvider'
 import { EmptyState } from '@/components/common/EmptyState'
 import { SectionHeader } from '@/components/rows'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole } from '@/auth/roles'
 import { isModelVHost } from '@/lib/mlModels'
 import {
   aiBudgetKey, getAIBudget, saveAIBudget, setAIKillSwitch, type AIBudget, type AIBudgetReport,
@@ -25,7 +26,7 @@ import { UsagePanel } from './UsagePanel'
 export function AIBudgetPage() {
   const confirm = useConfirm()
   const queryClient = useQueryClient()
-  const readOnly = getSessionRole() === 'Viewer'
+  const readOnly = !canEditRole(getSessionRole())
   const { selectedVHost, availableVHosts } = useVHost()
   const [chosen, setChosen] = useState<string | null>(null)
   const vhost = isModelVHost(selectedVHost) ? selectedVHost : chosen

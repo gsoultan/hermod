@@ -282,6 +282,29 @@ describe('Dead letters page', () => {
     expect(within(panel).queryByRole('button', { name: /discard/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /select ord-88412/i })).not.toBeInTheDocument()
   })
+
+  // An Operator runs flows without changing them: replaying a record, edited
+  // or not, is running it again. Discarding one throws it away, which is not.
+  it('lets an operator replay, edit and replay, but not discard', async () => {
+    const calls = deadLetterApi()
+    renderPage('Operator')
+    const user = userEvent.setup()
+
+    await user_open()
+    const panel = await screen.findByRole('dialog', { name: /message ord-88412/i })
+    expect(within(panel).getByRole('button', { name: /^edit and replay$/i })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: /^replay$/i })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: /discard/i })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(await screen.findByRole('checkbox', { name: /select ord-88412/i }))
+    expect(screen.getByRole('button', { name: /replay 1/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^discard$/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /replay 1/i }))
+    const confirm = await screen.findByRole('dialog', { name: /replay 1 record/i })
+    await user.click(await within(confirm).findByRole('button', { name: /send 1 message/i }))
+    await waitFor(() => expect(calls).toContainEqual({ path: 'replay', body: { ids: ['dl-1'] } }))
+  })
 })
 
 // A timed-out lookup's error was one 2,600-character sentence; the list

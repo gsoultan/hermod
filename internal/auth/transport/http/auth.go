@@ -535,6 +535,14 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	if initialSetup && user.Role == "" {
 		user.Role = storage.RoleAdministrator
 	}
+	// Anyone after the first starts with the least a role can do.
+	if user.Role == "" {
+		user.Role = storage.RoleViewer
+	}
+	if !user.Role.Valid() {
+		h.JsonError(w, unknownRoleMessage(user.Role), http.StatusBadRequest)
+		return
+	}
 
 	if err := h.Storage.CreateUser(r.Context(), user); err != nil {
 		h.JsonError(w, "Failed to create user: "+err.Error(), http.StatusInternalServerError)
@@ -587,6 +595,13 @@ func sameVHosts(a, b []string) bool {
 	return slices.Equal(x, y)
 }
 
+// unknownRoleMessage says which roles there are. A role the guard does not
+// know is allowed nothing, so saving one would lock the user out of
+// everything while looking like it worked.
+func unknownRoleMessage(role storage.Role) string {
+	return "Unknown role " + strconv.Quote(string(role)) + ": choose Administrator, Editor, Operator or Viewer"
+}
+
 func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	role, _ := h.GetRoleAndVHosts(r)
 	if role != storage.RoleAdministrator {
@@ -626,6 +641,10 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		user.Email = req.Email
 	}
 	if req.Role != "" {
+		if !req.Role.Valid() {
+			h.JsonError(w, unknownRoleMessage(req.Role), http.StatusBadRequest)
+			return
+		}
 		user.Role = req.Role
 	}
 	if req.VHosts != nil {

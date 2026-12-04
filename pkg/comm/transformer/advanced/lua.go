@@ -95,6 +95,14 @@ func (t *LuaTransformer) Transform(ctx context.Context, msg hermod.Message, conf
 	L := t.pool.Get().(*lua.LState)
 	defer t.pool.Put(L)
 
+	// Bound the run, and end it when the workflow stops: a script that never
+	// finished used to hold the workflow forever. The context comes off
+	// before the state goes back to the pool.
+	runCtx, cancel := scriptContext(ctx)
+	defer cancel()
+	L.SetContext(runCtx)
+	defer L.RemoveContext()
+
 	// Set message data as a global table
 	msgTable := L.NewTable()
 	for k, v := range msg.Data() {
@@ -123,6 +131,9 @@ func (t *LuaTransformer) Transform(ctx context.Context, msg hermod.Message, conf
 	lfunc := L.NewFunctionFromProto(proto)
 	L.Push(lfunc)
 	if err := L.PCall(0, lua.MultRet, nil); err != nil {
+		if stopped := scriptStopped(runCtx, "lua script"); stopped != nil {
+			return nil, stopped
+		}
 		return nil, fmt.Errorf("lua script error: %w", err)
 	}
 

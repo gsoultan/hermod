@@ -94,5 +94,19 @@ describe('a flow, opened read only', () => {
     expect(screen.queryByRole('button', { name: 'Run with input' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Edit flow' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+  })
+
+  it('gives an Operator Stop and nothing else an Editor has', async () => {
+    signInAs('Operator')
+    let toggled = 0
+    server.use(http.post('/api/workflows/wf-1/toggle', () => { toggled += 1; return HttpResponse.json({ ok: true }) }))
+    renderPage()
+    await screen.findByText('Orders')
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await vi.waitFor(() => expect(toggled).toBe(1))
+    expect(screen.queryByRole('button', { name: 'Run with input' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Edit flow' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
   })
 })

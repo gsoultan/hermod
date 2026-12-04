@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Code, Group, Loader, Modal, Select, Stack, Table,
 import { IconAlertCircle, IconCheck } from '@tabler/icons-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSessionRole } from '@/auth/session'
+import { canEditRole } from '@/auth/roles'
 import {
   driftKey, getDrift, isRecommender, isTrainedModel, listPredictionLogs, MASK_TYPE_OPTIONS, mlModelsKey, predictionLogsKey, saveMonitoring,
   type DriftLevel, type MLModel, type MLMonitoring, type PredictionLog,
@@ -19,7 +20,7 @@ const CALLER_LABEL: Record<string, string> = { workflow: 'Workflow', rest: 'REST
  * on, and, for an Editor, the setting that controls both.
  */
 export function MonitoringModal({ vhost, model, onClose }: { vhost: string; model: MLModel; onClose: () => void }) {
-  const canEdit = getSessionRole() !== 'Viewer'
+  const canEdit = canEditRole(getSessionRole())
   // A recommender has no features to drift: it is watched by coverage and
   // how often it fell back to the popular items.
   const recommender = isRecommender(model)
