@@ -211,7 +211,8 @@ describe("a step's settings on the read-only flow view", () => {
     // A click alone: a pointer press starts d3's pan, which jsdom cannot host.
     fireEvent.click(await screen.findByText('Gold lane'))
 
-    const dialog = await screen.findByRole('dialog')
+    // The settings load when a step is first opened.
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 10_000 })
     expect(within(dialog).getByText(/read only/i)).toBeInTheDocument()
     const settings = within(dialog).getByRole('group', { name: /node settings, read only/i })
     expect(settings).toBeDisabled()

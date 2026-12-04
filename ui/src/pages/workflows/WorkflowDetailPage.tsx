@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
 import { 
   ReactFlowProvider,
@@ -41,7 +41,6 @@ import { useWorkflowWebSockets } from './WorkflowEditor/hooks/useWorkflowWebSock
 import { noLiveState, toStoreValues } from './WorkflowEditor/hooks/useWorkflowInitialization';
 import { useSimulation } from './WorkflowEditor/hooks/useSimulation';
 import { SimulationInputModal } from './WorkflowEditor/simulation/SimulationInputModal';
-import { NodeDetailsModal } from './WorkflowEditor/components/NodeDetailsModal';
 import { useWorkflowStore } from './WorkflowEditor/store/useWorkflowStore';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { useSessionStore } from '@/auth/session';
@@ -61,6 +60,12 @@ import { useProposals } from '@/lib/proposals';
 import { connectWithReconnect } from '@/lib/reconnectingSocket';
 import { useFlowSchedule } from '@/lib/flowSchedule';
 import { FillScrollArea } from '@/components/common/FillScrollArea';
+// A step's settings pull in every node form, which the page does not need until a
+// step is opened, so they load then.
+const NodeDetailsModal = lazy(() =>
+  import('./WorkflowEditor/components/NodeDetailsModal').then((m) => ({ default: m.NodeDetailsModal })),
+);
+
 const API_BASE = '/api';
 
 export function WorkflowDetailPage() {
@@ -596,7 +601,11 @@ export function WorkflowDetailPage() {
                 />
               </ReactFlowProvider>
               <SampleInspector />
-              <NodeDetailsModal nodeId={openNodeId} onClose={() => setOpenNodeId(null)} sources={sources?.data} vhost={flowVHost} />
+              {openNodeId && (
+                <Suspense fallback={null}>
+                  <NodeDetailsModal nodeId={openNodeId} onClose={() => setOpenNodeId(null)} sources={sources?.data} vhost={flowVHost} />
+                </Suspense>
+              )}
             </Tabs.Panel>
 
             <Tabs.Panel value="runs" style={{ flex: 1, overflow: 'hidden' }}>
