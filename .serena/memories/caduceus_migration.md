@@ -150,7 +150,9 @@ tidb's parser tests).
 - **Errors** by code through `mysqldriver.ErrorCode` (`*mysql.Error.Code`) and
   `mssqldriver.ErrorNumber` (`*mssql.Error.Number`); both caduceus types have pointer
   receivers, so a value target in `errors.As` would panic.
-- **SQL Server `time.Time` arguments**: go-mssqldb sent datetimeoffset with the value's own
-  offset; caduceus sends datetime2 in UTC. `mssqldriver` binds the wall clock as UTC, which
-  stores the same text in every column type except datetimeoffset, where a non-UTC time gets
-  `+00:00`. A `mssql.DateTimeOffset` argument type in caduceus would close that gap.
+- **SQL Server `time.Time` arguments** are bound as `mssql.DateTimeOffset` (caduceus v0.2.4),
+  as go-mssqldb sent every time: datetimeoffset with the value's own offset. A plain
+  `time.Time` would go as datetime2 in UTC, storing 03:04:05+07:00 as 20:04:05 in a datetime
+  column and with +00:00 in a datetimeoffset one (`time_integration_test.go`).
+- `internal/factory/mysql_dsn.go` writes the connector DSN itself, in go-sql-driver's
+  `FormatDSN` form (`user[:password]@tcp(host:port)/db`, credentials raw, db path-escaped).
