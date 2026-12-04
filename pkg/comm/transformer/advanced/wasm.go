@@ -54,7 +54,10 @@ func (t *WasmTransformer) getRuntime(ctx context.Context) wazero.Runtime {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runtime == nil {
-		t.runtime = wazero.NewRuntime(ctx)
+		// Close a module when its call's context ends, so a module that
+		// never returns is stopped at the run limit or when the workflow
+		// stops, instead of holding the workflow forever.
+		t.runtime = wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCloseOnContextDone(true))
 		wasi_snapshot_preview1.MustInstantiate(ctx, t.runtime)
 	}
 	return t.runtime
@@ -182,25 +185,39 @@ func (t *WasmTransformer) Transform(ctx context.Context, msg hermod.Message, con
 	}
 
 	stdout := &wasmBuffer{}
+	// WithName(""): every record gets its own anonymous instance. A module
+	// built with a name section (Rust and TinyGo builds have one) otherwise
+	// takes that name, and wazero refuses a second instance of a name while
+	// the first runs, so concurrent records failed with "has already been
+	// instantiated".
 	modCfg := wazero.NewModuleConfig().
+		WithName("").
 		WithStdin(io.NopCloser(wasmReader(inputData))).
 		WithStdout(stdout).
 		WithStderr(io.Discard)
 
+	runCtx, cancel := scriptContext(ctx)
+	defer cancel()
 	r := t.getRuntime(ctx)
-	mod, err := r.InstantiateModule(ctx, compiled, modCfg)
+	mod, err := r.InstantiateModule(runCtx, compiled, modCfg)
 	if err != nil {
+		if stopped := scriptStopped(runCtx, "wasm module"); stopped != nil {
+			return msg, stopped
+		}
 		return msg, fmt.Errorf("failed to instantiate wasm module: %w", err)
 	}
-	defer mod.Close(ctx)
+	defer mod.Close(context.WithoutCancel(ctx))
 
 	f := mod.ExportedFunction(functionName)
 	if f == nil {
 		return msg, fmt.Errorf("wasm function %s not found", functionName)
 	}
 
-	_, err = f.Call(ctx)
+	_, err = f.Call(runCtx)
 	if err != nil {
+		if stopped := scriptStopped(runCtx, "wasm module"); stopped != nil {
+			return msg, stopped
+		}
 		return msg, fmt.Errorf("wasm execution failed: %w", err)
 	}
 

@@ -13,6 +13,7 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -58,8 +59,26 @@ func NewDiscordSource(token, channelID string, interval time.Duration) *DiscordS
 	}
 }
 
-// Read reads the next message from Discord.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *DiscordSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+func (s *DiscordSource) poll(ctx context.Context) (hermod.Message, error) {
 	s.mu.Lock()
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
@@ -117,14 +136,18 @@ func (s *DiscordSource) Read(ctx context.Context) (hermod.Message, error) {
 
 	if len(newMessages) == 0 {
 		// No new messages, wait and try again
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	s.mu.Lock()
 	// Discord returns messages in reverse chronological order normally,
 	// but when using 'after', it returns them in chronological order (oldest first).
 	s.items = newMessages
-	s.lastMessageID = s.items[len(s.items)-1]["id"].(string)
+	// Keep the cursor when the API leaves the field out, rather than
+	// panicking, or starting the feed over and redelivering it.
+	if cursor, ok := s.items[len(s.items)-1]["id"].(string); ok && cursor != "" {
+		s.lastMessageID = cursor
+	}
 
 	item := s.items[0]
 	s.currentIndex = 1
@@ -146,8 +169,12 @@ func (s *DiscordSource) messageFromData(data map[string]any) hermod.Message {
 	msg.SetMetadata("channel_id", s.channelID)
 
 	if author, ok := data["author"].(map[string]any); ok {
-		msg.SetMetadata("author_id", author["id"].(string))
-		msg.SetMetadata("author_username", author["username"].(string))
+		// Read leniently: a field Discord leaves out (a webhook or a
+		// deleted user's message) used to panic the source.
+		authorID, _ := author["id"].(string)
+		username, _ := author["username"].(string)
+		msg.SetMetadata("author_id", authorID)
+		msg.SetMetadata("author_username", username)
 	}
 
 	for k, v := range data {

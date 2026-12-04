@@ -64,8 +64,26 @@ func NewTwitterSource(token, query string, interval time.Duration, mode string) 
 	}
 }
 
-// Read reads the next tweet from Twitter.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *TwitterSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+func (s *TwitterSource) poll(ctx context.Context) (hermod.Message, error) {
 	s.mu.Lock()
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
@@ -156,7 +174,7 @@ func (s *TwitterSource) Read(ctx context.Context) (hermod.Message, error) {
 	}
 
 	if len(result.Data) == 0 {
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	s.mu.Lock()

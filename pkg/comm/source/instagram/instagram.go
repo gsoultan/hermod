@@ -13,6 +13,7 @@ package instagram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -61,8 +62,26 @@ func NewInstagramSource(accessToken, igUserID string, interval time.Duration, mo
 	}
 }
 
-// Read reads the next media item from Instagram.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *InstagramSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+func (s *InstagramSource) poll(ctx context.Context) (hermod.Message, error) {
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
 		s.currentIndex++
@@ -106,7 +125,10 @@ func (s *InstagramSource) Read(ctx context.Context) (hermod.Message, error) {
 		}
 		var allComments []map[string]any
 		for _, m := range mediaResult.Data {
-			mediaID := m["id"].(string)
+			mediaID, _ := m["id"].(string)
+			if mediaID == "" {
+				continue
+			}
 			commentURL := fmt.Sprintf("%s/%s/comments?access_token=%s&fields=id,text,timestamp,username&limit=10", s.baseURL, mediaID, s.accessToken)
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, commentURL, nil)
 			resp, err := s.client.Do(req)
@@ -188,7 +210,7 @@ func (s *InstagramSource) processItems(ctx context.Context, data []map[string]an
 	}
 
 	if len(filtered) == 0 && (s.sinceID == "" || foundSince) {
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	// Reverse to process oldest first among the new items.
@@ -198,7 +220,11 @@ func (s *InstagramSource) processItems(ctx context.Context, data []map[string]an
 
 	s.items = filtered
 	if len(data) > 0 {
-		s.sinceID = data[0]["id"].(string)
+		// Keep the cursor when the API leaves the field out, rather than
+		// panicking, or starting the feed over and redelivering it.
+		if cursor, ok := data[0]["id"].(string); ok && cursor != "" {
+			s.sinceID = cursor
+		}
 	}
 
 	item := s.items[0]

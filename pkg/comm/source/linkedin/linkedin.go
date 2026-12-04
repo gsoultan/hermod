@@ -13,6 +13,7 @@ package linkedin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -55,8 +56,26 @@ func NewLinkedInSource(accessToken, personURN string, interval time.Duration) *L
 	}
 }
 
-// Read reads the next post from LinkedIn.
+// Read returns the next item, polling until there is one.
+//
+// It loops rather than calling itself after an empty poll: the recursion
+// deepened the stack by a frame per empty poll, and kept each poll's deferred
+// response close pending, until something finally arrived; a quiet feed
+// polled every second held tens of thousands of frames a day.
 func (s *LinkedInSource) Read(ctx context.Context) (hermod.Message, error) {
+	for {
+		msg, err := s.poll(ctx)
+		if !errors.Is(err, errNothingNew) {
+			return msg, err
+		}
+	}
+}
+
+// errNothingNew is poll's answer when a poll found nothing new.
+var errNothingNew = errors.New("nothing new")
+
+// poll returns the next held item, or polls once for more.
+func (s *LinkedInSource) poll(ctx context.Context) (hermod.Message, error) {
 	if s.currentIndex < len(s.items) {
 		item := s.items[s.currentIndex]
 		s.currentIndex++
@@ -117,13 +136,17 @@ func (s *LinkedInSource) Read(ctx context.Context) (hermod.Message, error) {
 	}
 
 	if len(filtered) == 0 && (s.sinceID == "" || foundSince) {
-		return s.Read(ctx)
+		return nil, errNothingNew
 	}
 
 	// LinkedIn returns newest first usually.
 	s.items = filtered
 	if len(result.Elements) > 0 {
-		s.sinceID = result.Elements[0]["id"].(string)
+		// Keep the cursor when the API leaves the field out, rather than
+		// panicking, or starting the feed over and redelivering it.
+		if cursor, ok := result.Elements[0]["id"].(string); ok && cursor != "" {
+			s.sinceID = cursor
+		}
 	}
 
 	item := s.items[0]
