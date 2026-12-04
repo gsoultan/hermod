@@ -113,7 +113,7 @@ func ValidateIdent(name string) error {
 //
 // IMPORTANT: this mapping MUST stay in sync with how connections are opened
 // (see registry.getOrOpenDB). For example "mssql" is opened with the
-// microsoft/go-mssqldb "sqlserver" driver, which only accepts @pN placeholders.
+// "sqlserver" driver (caduceus mssql, go-mssqldb before it), which only accepts @pN placeholders.
 func CanonicalDriver(sourceType string) (string, bool) {
 	switch sourceType {
 	case "postgres", "yugabyte", "pgx":
@@ -152,7 +152,7 @@ func Placeholder(driver string, index int) string {
 	case "oracle":
 		return fmt.Sprintf(":%d", index)
 	case "sqlserver":
-		// microsoft/go-mssqldb rejects '?' and requires ordinal @p1..@pN
+		// The SQL Server driver (caduceus mssql, as go-mssqldb did) rejects '?' and requires ordinal @p1..@pN
 		// ("Incorrect syntax near '?'."). Args are bound positionally.
 		return fmt.Sprintf("@p%d", index)
 	default: // mysql, mariadb, sqlite, snowflake, clickhouse, cassandra use '?'

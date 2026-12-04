@@ -20,10 +20,11 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
+	// Registers the "mysql" database/sql driver this sink opens.
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 

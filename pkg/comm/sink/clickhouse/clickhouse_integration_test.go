@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/gsoultan/caduceus/clickhouse"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	"github.com/gsoultan/hermod/pkg/infra/chdriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
@@ -40,7 +40,7 @@ import (
 //	HERMOD_INTEGRATION=1 CLICKHOUSE_ADDR=127.0.0.1:9000 \
 //	go test -tags=integration ./pkg/comm/sink/clickhouse/
 
-func requireClickHouse(t *testing.T) (string, string, driver.Conn) {
+func requireClickHouse(t *testing.T) (string, string, *testConn) {
 	t.Helper()
 	addr := os.Getenv("CLICKHOUSE_ADDR")
 	if os.Getenv("HERMOD_INTEGRATION") != "1" || addr == "" {
@@ -51,10 +51,8 @@ func requireClickHouse(t *testing.T) (string, string, driver.Conn) {
 		t.Skip("integration: set HERMOD_INTEGRATION=1 and CLICKHOUSE_ADDR to run")
 	}
 
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: []string{addr},
-		Auth: clickhouse.Auth{Database: "default"},
-	})
+	pool, err := chdriver.NewPoolAddr(t.Context(), addr, "default")
+	conn := &testConn{pool}
 	if err != nil {
 		t.Fatalf("connecting to %s: %v", addr, err)
 	}
@@ -71,7 +69,7 @@ func requireClickHouse(t *testing.T) (string, string, driver.Conn) {
 	return addr, table, conn
 }
 
-func rowCount(t *testing.T, conn driver.Conn, table, id string) uint64 {
+func rowCount(t *testing.T, conn *testConn, table, id string) uint64 {
 	t.Helper()
 	var n uint64
 	q := fmt.Sprintf("SELECT count() FROM default.%s WHERE id = ?", table)
@@ -84,7 +82,7 @@ func rowCount(t *testing.T, conn driver.Conn, table, id string) uint64 {
 // waitForMutations blocks until ClickHouse has applied outstanding mutations
 // for the table. Deletes are asynchronous, so asserting immediately after
 // WriteBatch returns would test the queue rather than the outcome.
-func waitForMutations(t *testing.T, conn driver.Conn, table string) {
+func waitForMutations(t *testing.T, conn *testConn, table string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
@@ -326,5 +324,62 @@ func TestAMappedColumnNameCannotBreakOutOfItsQuoting(t *testing.T) {
 		t.Errorf("the write failed, but not because the sink refused the name: %v\n"+
 			"that is the server rejecting one payload rather than the name being kept out "+
 			"of the statement, and a name chosen to parse would have run", err)
+	}
+}
+
+// testConn is the caduceus pool behind the clickhouse-go calls these tests
+// were written against: Exec and Close return only an error.
+type testConn struct{ *clickhouse.Pool }
+
+func (c *testConn) Exec(ctx context.Context, query string, args ...any) error {
+	_, err := c.Pool.Exec(ctx, query, args...)
+	return err
+}
+
+func (c *testConn) Close() error {
+	c.Pool.Close()
+	return nil
+}
+
+// Mapped values arrive as JSON decodes them: every number a float64, and an
+// absent field nil. clickhouse-go, which this sink was written against,
+// truncated the float into an integer column and wrote a null into a column
+// that is not Nullable as the type's default. caduceus refuses both, so on the
+// move to it every CDC row with a numeric or missing mapped field failed its
+// batch until the sink converted them as clickhouse-go had.
+//
+// The table this test writes to has "values" in its name, which once made
+// every INSERT into it a syntax error: caduceus ends a batch INSERT with
+// VALUES only when the statement has no "VALUES" in it anywhere.
+func TestMappedValuesAreConvertedAsClickHouseGoDid(t *testing.T) {
+	addr, table, conn := requireClickHouse(t)
+
+	mappings := []sqlutil.ColumnMapping{
+		{SourceField: "$.id", TargetColumn: "id", DataType: "String", IsPrimaryKey: true},
+		{SourceField: "$.qty", TargetColumn: "qty", DataType: "Int64"},
+		{SourceField: "$.note", TargetColumn: "note", DataType: "String"},
+	}
+	sink := NewClickHouseSink(addr, "default", table, mappings, false, "", "", "", "", false, false)
+	t.Cleanup(func() { _ = sink.Close() })
+
+	msg := message.AcquireMessage()
+	t.Cleanup(msg.Release)
+	msg.SetID("a")
+	msg.SetOperation(hermod.OpCreate)
+	msg.SetData("id", "a")
+	msg.SetData("qty", float64(3))
+
+	if err := sink.WriteBatch(t.Context(), []hermod.Message{msg}); err != nil {
+		t.Fatalf("mapped insert with a float64 and a missing field: %v", err)
+	}
+
+	var qty int64
+	var note string
+	if err := conn.QueryRow(context.Background(),
+		fmt.Sprintf("SELECT qty, note FROM default.%s WHERE id = ?", table), "a").Scan(&qty, &note); err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	if qty != 3 || note != "" {
+		t.Errorf("landed as qty=%d note=%q, want 3 and empty", qty, note)
 	}
 }

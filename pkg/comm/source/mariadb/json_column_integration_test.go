@@ -18,7 +18,7 @@ import (
 	"os"
 	"testing"
 
-	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 

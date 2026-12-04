@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	gomysql "github.com/go-sql-driver/mysql"
+	"github.com/gsoultan/caduceus/mysql"
 	"github.com/gsoultan/hermod"
 )
 
@@ -146,13 +146,13 @@ func TestCheckXAServerVersion(t *testing.T) {
 }
 
 func TestIsXAUnknown(t *testing.T) {
-	if !isXAUnknown(&gomysql.MySQLError{Number: 1397, Message: "XAER_NOTA: Unknown XID"}) {
+	if !isXAUnknown(&mysql.Error{Code: 1397, Message: "XAER_NOTA: Unknown XID"}) {
 		t.Error("error 1397 (XAER_NOTA) is MySQL saying the XID does not exist")
 	}
-	if !isXAUnknown(fmt.Errorf("wrapped: %w", &gomysql.MySQLError{Number: 1397})) {
+	if !isXAUnknown(fmt.Errorf("wrapped: %w", &mysql.Error{Code: 1397})) {
 		t.Error("a wrapped 1397 must still be recognised")
 	}
-	if isXAUnknown(&gomysql.MySQLError{Number: 1399}) {
+	if isXAUnknown(&mysql.Error{Code: 1399}) {
 		t.Error("1399 (XAER_RMFAIL) is a state error, not a missing XID")
 	}
 	if isXAUnknown(errors.New("Unknown XID")) || isXAUnknown(nil) {

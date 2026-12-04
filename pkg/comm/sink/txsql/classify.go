@@ -17,9 +17,9 @@ import (
 
 	"github.com/gsoultan/caduceus/wire"
 
-	"github.com/go-sql-driver/mysql"
 	"github.com/gsoultan/hermod"
-	mssql "github.com/microsoft/go-mssqldb"
+	"github.com/gsoultan/hermod/pkg/infra/mssqldriver"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	"github.com/sijms/go-ora/v2/network"
 	"modernc.org/sqlite"
 )
@@ -65,9 +65,8 @@ func isPermanentDBError(err error) bool {
 		return false
 	}
 
-	var my *mysql.MySQLError
-	if errors.As(err, &my) {
-		switch my.Number {
+	if code, ok := mysqldriver.ErrorCode(err); ok {
+		switch code {
 		case 1048, // column cannot be null
 			1054, // unknown column
 			1062, // duplicate entry
@@ -147,13 +146,5 @@ func isPermanentDBError(err error) bool {
 }
 
 func mssqlNumber(err error) (int32, bool) {
-	var v mssql.Error
-	if errors.As(err, &v) {
-		return v.Number, true
-	}
-	var p *mssql.Error
-	if errors.As(err, &p) && p != nil {
-		return p.Number, true
-	}
-	return 0, false
+	return mssqldriver.ErrorNumber(err)
 }

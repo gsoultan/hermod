@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/gsoultan/caduceus/clickhouse"
+	"github.com/gsoultan/hermod/pkg/infra/chdriver"
 )
 
 // Where the ClickHouse source resumes after a restart.
@@ -46,7 +46,7 @@ import (
 //	HERMOD_INTEGRATION=1 CLICKHOUSE_ADDR=127.0.0.1:9000 \
 //	go test -tags=integration ./pkg/comm/source/clickhouse/
 
-func requireCH(t *testing.T) (string, string, driver.Conn) {
+func requireCH(t *testing.T) (string, string, *testConn) {
 	t.Helper()
 	addr := os.Getenv("CLICKHOUSE_ADDR")
 	if os.Getenv("HERMOD_INTEGRATION") != "1" || addr == "" {
@@ -56,10 +56,8 @@ func requireCH(t *testing.T) (string, string, driver.Conn) {
 		t.Skip("integration: set HERMOD_INTEGRATION=1 and CLICKHOUSE_ADDR to run")
 	}
 
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: []string{addr},
-		Auth: clickhouse.Auth{Database: "default"},
-	})
+	pool, err := chdriver.NewPoolAddr(t.Context(), addr, "default")
+	conn := &testConn{pool}
 	if err != nil {
 		t.Fatalf("connecting: %v", err)
 	}
@@ -178,4 +176,18 @@ func TestUnacknowledgedRowsAreRedeliveredAfterRestart(t *testing.T) {
 			"the watermark advanced when each row was read rather than when it was "+
 			"acknowledged, so the work that was in flight is skipped and lost", ids)
 	}
+}
+
+// testConn is the caduceus pool behind the clickhouse-go calls these tests
+// were written against: Exec and Close return only an error.
+type testConn struct{ *clickhouse.Pool }
+
+func (c *testConn) Exec(ctx context.Context, query string, args ...any) error {
+	_, err := c.Pool.Exec(ctx, query, args...)
+	return err
+}
+
+func (c *testConn) Close() error {
+	c.Pool.Close()
+	return nil
 }

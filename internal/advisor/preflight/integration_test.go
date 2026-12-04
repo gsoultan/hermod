@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
@@ -93,11 +93,11 @@ func TestMySQLPreflightNamesTheMissingGrant(t *testing.T) {
 	// The account may read only the DSN's own database. This used to grant on
 	// shop.*, the local test database, so in CI, whose DSN names hermod_it,
 	// the connection itself was refused before any check ran.
-	parsed, err := mysqldriver.ParseDSN(os.Getenv("MYSQL_DSN"))
+	parsed, err := mysqldriver.ParseConfig(os.Getenv("MYSQL_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant := fmt.Sprintf("GRANT SELECT ON `%s`.* TO 'preflight_ro'@", parsed.DBName)
+	grant := fmt.Sprintf("GRANT SELECT ON `%s`.* TO 'preflight_ro'@", parsed.Database)
 	for _, q := range []string{
 		// Both hosts: a MariaDB install's anonymous ''@'localhost' would
 		// otherwise win over '%' for a connection from the same machine.
