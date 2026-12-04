@@ -97,14 +97,26 @@ func TestNormalizeKeepsThePasswordOutOfReach(t *testing.T) {
 	}
 }
 
-func TestBindTimeKeepsTheWallTime(t *testing.T) {
-	in := time.Date(2024, 1, 2, 3, 4, 5, 6, time.FixedZone("", 7*3600))
-	got, ok := bindTime(in)
-	want := time.Date(2024, 1, 2, 3, 4, 5, 6, time.UTC)
-	if !ok || !got.(time.Time).Equal(want) {
-		t.Errorf("got %v %v", got, ok)
+// go-mssqldb sent every time.Time as datetimeoffset with the value's own
+// offset. caduceus sends a plain time.Time as datetime2 in UTC, which stored
+// 03:04:05+07:00 as 20:04:05 in a datetime column and as +00:00 in a
+// datetimeoffset one; binding it as mssql.DateTimeOffset stores both as before.
+func TestBindTimeSendsADateTimeOffset(t *testing.T) {
+	for _, in := range []time.Time{
+		time.Date(2024, 1, 2, 3, 4, 5, 6, time.FixedZone("", 7*3600)),
+		time.Date(2024, 1, 2, 3, 4, 5, 6, time.UTC),
+	} {
+		got, ok := bindTime(in)
+		dto, isDTO := got.(mssql.DateTimeOffset)
+		if !ok || !isDTO || !time.Time(dto).Equal(in) {
+			t.Errorf("%v: got %#v %v", in, got, ok)
+			continue
+		}
+		if _, off := time.Time(dto).Zone(); func() int { _, o := in.Zone(); return o }() != off {
+			t.Errorf("%v: offset %d lost", in, off)
+		}
 	}
-	if _, ok := bindTime(want); ok {
-		t.Error("a UTC time was rewritten")
+	if _, ok := bindTime("x"); ok {
+		t.Error("a string was rewritten")
 	}
 }

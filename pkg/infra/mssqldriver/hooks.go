@@ -13,6 +13,8 @@ package mssqldriver
 import (
 	"time"
 
+	"github.com/gsoultan/caduceus/mssql"
+
 	"github.com/gsoultan/hermod/pkg/infra/sqlcompat"
 )
 
@@ -20,22 +22,15 @@ import (
 // reads every type as go-mssqldb did, so rows pass through untouched.
 func hooks() sqlcompat.Hooks { return sqlcompat.Hooks{Arg: bindTime} }
 
-// bindTime keeps the wall time of a time.Time argument, as go-mssqldb stored
-// it. go-mssqldb sent a time as datetimeoffset, which the server converts to
-// datetime, datetime2, date or time by keeping the wall time at the value's
-// own offset; caduceus sends datetime2 in UTC, which would store
-// 03:04:05+07:00 as 20:04:05. Re-zoning the wall time to UTC stores 03:04:05
-// again. Only a datetimeoffset column still differs: it now gets +00:00
-// where it had the original offset.
+// bindTime sends a time.Time argument as datetimeoffset with its own offset,
+// as go-mssqldb did. A plain time.Time goes to caduceus as datetime2 in UTC,
+// which stored 03:04:05+07:00 as 20:04:05 in a datetime column and with
+// +00:00 in a datetimeoffset one. The server converts a datetimeoffset to
+// datetime, datetime2, date or time by keeping its wall time.
 func bindTime(v any) (any, bool) {
 	t, ok := v.(time.Time)
 	if !ok {
 		return v, false
 	}
-	if _, offset := t.Zone(); offset == 0 {
-		return v, false
-	}
-	y, mo, d := t.Date()
-	h, mi, s := t.Clock()
-	return time.Date(y, mo, d, h, mi, s, t.Nanosecond(), time.UTC), true
+	return mssql.DateTimeOffset(t), true
 }
