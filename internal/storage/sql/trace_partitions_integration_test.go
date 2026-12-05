@@ -39,7 +39,7 @@ func TestTracePartitioning_OnPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	st := NewSQLStorage(db, "pgx")
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := st.Init(ctx); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestNarrowTraceSteps_DropsLegacyColumnsOnPostgres(t *testing.T) {
 		}
 	}
 
-	st := NewSQLStorage(db, "pgx")
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := st.Init(ctx); err != nil {
 		t.Fatalf("Init against a legacy trace table: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestPurgeMessageTracesDropsPartitionsOnlyBelowTheFloor_OnPostgres(t *testin
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	st := NewSQLStorage(db, "pgx")
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := st.Init(ctx); err != nil {
 		t.Fatalf("Init: %v", err)
 	}

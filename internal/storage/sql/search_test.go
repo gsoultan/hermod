@@ -155,7 +155,7 @@ func TestSearchEscapingSurvivesPlaceholderRewritingOnPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	st := NewSQLStorage(db, "pgx")
+	st := NewSQLStorage(db, "pgx", WithDSN(dsn))
 	if err := st.Init(ctx); err != nil {
 		t.Fatalf("POSTGRES_DSN names a server that could not be initialised (%s): %v", dsn, err)
 	}

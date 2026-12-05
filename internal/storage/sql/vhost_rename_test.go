@@ -153,7 +153,7 @@ func TestRenamingAVHostCarriesEverythingOnPostgres(t *testing.T) {
 		t.Fatalf("opening %s: %v", dsn, err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	s := NewSQLStorage(db, "pgx").(*sqlStorage)
+	s := NewSQLStorage(db, "pgx", WithDSN(dsn)).(*sqlStorage)
 	if err := s.Init(t.Context()); err != nil {
 		t.Fatalf("Init: %v", err)
 	}

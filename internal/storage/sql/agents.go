@@ -12,7 +12,6 @@ package sql
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +19,22 @@ import (
 
 	"github.com/gsoultan/hermod/internal/storage"
 )
+
+// The agents table is read and written through storm's generated code; see
+// storm.go for how the engine's package is chosen and agents_table.go for
+// the per-engine statements. What is here is the same on every engine.
+
+// agents returns the agents table on this store's engine.
+func (s *sqlStorage) agents(ctx context.Context) (agentTable, error) {
+	t, err := s.stormTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if t.agents == nil {
+		return nil, storage.ErrAgentsUnsupported
+	}
+	return t.agents, nil
+}
 
 func (s *sqlStorage) CreateAgent(ctx context.Context, a storage.Agent) error {
 	if err := storage.ValidateAgent(a); err != nil {
@@ -29,9 +44,16 @@ func (s *sqlStorage) CreateAgent(ctx context.Context, a storage.Agent) error {
 	if err != nil {
 		return err
 	}
+	t, err := s.agents(ctx)
+	if err != nil {
+		return err
+	}
 	now := time.Now().UTC()
-	if _, err := s.exec(ctx, s.queries.get(QueryInsertAgent), a.ID, a.VHost, a.Name, a.TokenHash,
-		devices, status, a.CreatedBy, now, now); err != nil {
+	if err := t.insert(ctx, agentRecord{
+		ID: a.ID, Vhost: present(a.VHost), Name: present(a.Name), TokenHash: present(a.TokenHash),
+		Devices: present(devices), Status: present(status), CreatedBy: present(a.CreatedBy),
+		CreatedAt: presentTime(now), UpdatedAt: presentTime(now),
+	}); err != nil {
 		return fmt.Errorf("saving agent %q: %w", a.Name, err)
 	}
 	return nil
@@ -49,29 +71,21 @@ func encodeAgent(devices []storage.AgentDevice, status storage.AgentStatus) (str
 	return string(d), string(st), nil
 }
 
-// agentRow is the columns an agent query reads, in order.
-type agentRow struct {
-	id, vhost, name, hash, devices, status, by sql.NullString
-	created, updated                           sql.NullTime
-}
-
-func (r *agentRow) targets() []any {
-	return []any{&r.id, &r.vhost, &r.name, &r.hash, &r.devices, &r.status, &r.by, &r.created, &r.updated}
-}
-
-func (r *agentRow) agent() (storage.Agent, error) {
+// agent decodes a row. A NULL column reads as its zero value, as it did
+// when the row was scanned into sql.NullString.
+func (r agentRecord) agent() (storage.Agent, error) {
 	a := storage.Agent{
-		ID: r.id.String, VHost: r.vhost.String, Name: r.name.String, TokenHash: r.hash.String,
-		CreatedBy: r.by.String, CreatedAt: r.created.Time, UpdatedAt: r.updated.Time,
+		ID: r.ID, VHost: r.Vhost.V, Name: r.Name.V, TokenHash: r.TokenHash.V,
+		CreatedBy: r.CreatedBy.V, CreatedAt: r.CreatedAt.V, UpdatedAt: r.UpdatedAt.V,
 	}
-	if r.devices.String != "" {
-		if err := json.Unmarshal([]byte(r.devices.String), &a.Devices); err != nil {
+	if r.Devices.V != "" {
+		if err := json.Unmarshal([]byte(r.Devices.V), &a.Devices); err != nil {
 			return storage.Agent{}, fmt.Errorf("the devices of agent %q are unreadable: %w", a.ID, err)
 		}
 		a.Devices = storage.OpenAgentDevices(a.Devices)
 	}
-	if r.status.String != "" {
-		if err := json.Unmarshal([]byte(r.status.String), &a.Status); err != nil {
+	if r.Status.V != "" {
+		if err := json.Unmarshal([]byte(r.Status.V), &a.Status); err != nil {
 			return storage.Agent{}, fmt.Errorf("the status of agent %q is unreadable: %w", a.ID, err)
 		}
 	}
@@ -79,46 +93,39 @@ func (r *agentRow) agent() (storage.Agent, error) {
 }
 
 func (s *sqlStorage) GetAgent(ctx context.Context, id string) (storage.Agent, error) {
-	var r agentRow
-	err := s.queryRow(ctx, s.queries.get(QueryGetAgent), id).Scan(r.targets()...)
-	if errors.Is(err, sql.ErrNoRows) {
-		return storage.Agent{}, storage.ErrNotFound
+	t, err := s.agents(ctx)
+	if err != nil {
+		return storage.Agent{}, err
 	}
+	r, ok, err := t.get(ctx, id)
 	if err != nil {
 		return storage.Agent{}, fmt.Errorf("reading agent %q: %w", id, err)
+	}
+	if !ok {
+		return storage.Agent{}, storage.ErrNotFound
 	}
 	return r.agent()
 }
 
 func (s *sqlStorage) ListAgents(ctx context.Context, vhost string) ([]storage.Agent, error) {
-	var (
-		rows *sql.Rows
-		err  error
-	)
-	if vhost == "" {
-		rows, err = s.query(ctx, s.queries.get(QueryListAllAgents))
-	} else {
-		rows, err = s.query(ctx, s.queries.get(QueryListAgents), vhost)
+	t, err := s.agents(ctx)
+	if err != nil {
+		return nil, err
 	}
+	rows, err := t.list(ctx, vhost)
 	if err != nil {
 		return nil, fmt.Errorf("listing agents: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	var out []storage.Agent
-	for rows.Next() {
-		var r agentRow
-		if err := rows.Scan(r.targets()...); err != nil {
-			return nil, fmt.Errorf("listing agents: %w", err)
-		}
+	out := make([]storage.Agent, 0, len(rows))
+	for _, r := range rows {
 		a, err := r.agent()
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("listing agents: %w", err)
+	if len(out) == 0 {
+		return nil, nil
 	}
 	return out, nil
 }
@@ -136,7 +143,9 @@ func (s *sqlStorage) UpdateAgentDevices(ctx context.Context, id, name string, de
 	if err != nil {
 		return fmt.Errorf("encoding the devices of agent %q: %w", id, err)
 	}
-	return s.updateAgent(ctx, id, "devices", QueryUpdateAgentDevices, name, string(raw), time.Now().UTC(), id)
+	return s.updateAgent(ctx, id, "devices", func(t agentTable) error {
+		return t.updateDevices(ctx, id, name, string(raw), time.Now().UTC())
+	})
 }
 
 func (s *sqlStorage) UpdateAgentStatus(ctx context.Context, id string, status storage.AgentStatus) error {
@@ -144,36 +153,44 @@ func (s *sqlStorage) UpdateAgentStatus(ctx context.Context, id string, status st
 	if err != nil {
 		return fmt.Errorf("encoding the status of agent %q: %w", id, err)
 	}
-	return s.updateAgent(ctx, id, "status", QueryUpdateAgentStatus, string(raw), id)
+	return s.updateAgent(ctx, id, "status", func(t agentTable) error {
+		return t.updateStatus(ctx, id, string(raw))
+	})
 }
 
 func (s *sqlStorage) UpdateAgentToken(ctx context.Context, id, tokenHash string) error {
-	return s.updateAgent(ctx, id, "token", QueryUpdateAgentToken, tokenHash, time.Now().UTC(), id)
+	return s.updateAgent(ctx, id, "token", func(t agentTable) error {
+		return t.updateToken(ctx, id, tokenHash, time.Now().UTC())
+	})
 }
 
 func (s *sqlStorage) DeleteAgent(ctx context.Context, id string) error {
-	return s.updateAgent(ctx, id, "row", QueryDeleteAgent, id)
+	return s.updateAgent(ctx, id, "row", func(t agentTable) error { return t.delete(ctx, id) })
 }
 
-// updateAgent runs a statement on one agent's row and reports ErrNotFound when
-// there was no row to change.
-func (s *sqlStorage) updateAgent(ctx context.Context, id, what, key string, args ...any) error {
-	res, err := s.exec(ctx, s.queries.get(key), args...)
+// updateAgent runs one change to one agent's row. ErrNotFound, when there was
+// no row to change, is returned as it is, for callers to test for.
+func (s *sqlStorage) updateAgent(ctx context.Context, id, what string, change func(agentTable) error) error {
+	t, err := s.agents(ctx)
+	if err != nil {
+		return err
+	}
+	err = change(t)
+	if errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("saving the %s of agent %q: %w", what, id, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("saving the %s of agent %q: %w", what, id, err)
-	}
-	if n == 0 {
-		return storage.ErrNotFound
 	}
 	return nil
 }
 
 func (s *sqlStorage) DeleteAgents(ctx context.Context, vhost string) error {
-	if _, err := s.exec(ctx, s.queries.get(QueryDeleteAgentsOfVHost), vhost); err != nil {
+	t, err := s.agents(ctx)
+	if err != nil {
+		return err
+	}
+	if err := t.deleteVHost(ctx, vhost); err != nil {
 		return fmt.Errorf("deleting the agents of vhost %q: %w", vhost, err)
 	}
 	return nil

@@ -128,7 +128,7 @@ func initSQLStorage(dbType, dbConn string) (storage.Storage, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 	configureSQLDB(db, dbType)
-	return storagesql.NewSQLStorage(db, driver), nil
+	return storagesql.NewSQLStorage(db, driver, storagesql.WithDSN(conn)), nil
 }
 
 func getSQLDriverAndConn(dbType, dbConn string) (string, string) {

@@ -48,15 +48,25 @@ type sqlStorage struct {
 	// trace_payload.go for why it is a cache rather than an index, and why
 	// being wrong about it only ever costs space.
 	traceDedup *storage.TraceDedupCache
+
+	// dsn is the connection string db was opened with, from WithDSN.
+	dsn string
+
+	// storm is what the tables storm generates code for run on; see storm.go.
+	storm stormState
 }
 
-func NewSQLStorage(db *sql.DB, driver string) storage.Storage {
-	return &sqlStorage{
+func NewSQLStorage(db *sql.DB, driver string, opts ...Option) storage.Storage {
+	s := &sqlStorage{
 		db:         db,
 		driver:     driver,
 		queries:    newQueryRegistry(driver),
 		traceDedup: storage.NewTraceDedupCache(storage.TraceDedupCacheSize),
 	}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // likeEscape is the escape character used with LIKE.
@@ -274,6 +284,13 @@ func (s *sqlStorage) Init(ctx context.Context) error {
 	// upgrade, while they are still watching.
 	if err := s.autoMigrate(ctx); err != nil {
 		return err
+	}
+
+	// Open what storm's generated code runs on now, so a PostgreSQL store
+	// built without its connection string, or one whose pool cannot
+	// connect, stops start-up here rather than failing every agent call.
+	if err := s.openStorm(ctx); err != nil {
+		return fmt.Errorf("opening the storm tables: %w", err)
 	}
 
 	s.prepareVHostRetention(ctx)
