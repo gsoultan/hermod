@@ -7,6 +7,20 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — MySQL and MariaDB as the platform database
+
+- **Hermod would not start with MySQL or MariaDB as its own database.** The first table it
+  created was refused ("BLOB/TEXT column 'id' used in key specification without a key length",
+  error 1170), so setup and every start failed. The shared schema is now rewritten for those
+  engines as each statement runs: key and defaulted text columns are `VARCHAR(255)`, the rest
+  `LONGTEXT`/`LONGBLOB` (TEXT and BLOB stop at 64 KiB there), times are `DATETIME(6)`, tables use
+  a binary collation so names and ids compare as they do on SQLite and PostgreSQL, and the
+  reserved names `key`, `schema` and `schemas` are quoted. Indexes, which MySQL's lack of
+  `CREATE INDEX IF NOT EXISTS` had silently skipped, are created. The connection gets
+  `parseTime=true`, without which no time could be read back, and, unless the connection string
+  names one, a strict `sql_mode` that accepts an unset time, which MySQL 8's default refused.
+  Checked on MySQL 8.0 and 8.4 and MariaDB 10.5 and 11.
+
 ### Fixed — workflows stopped or slowed by connectors and transformations
 
 - **MySQL and MariaDB connections with a password holding `@ ! # $ & + / : ; = ?`, a space or

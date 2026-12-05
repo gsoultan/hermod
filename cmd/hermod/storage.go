@@ -123,7 +123,7 @@ func initSQLStorage(dbType, dbConn string) (storage.Storage, error) {
 			"Hermod keeps its catalogue in sqlite, postgres, mysql (or mariadb), or mongodb. "+
 			"MSSQL is supported as a source and as a sink, not as the metadata store", dbType)
 	}
-	db, err := sql.Open(driver, conn)
+	db, err := sql.Open(driver, storagesql.PlatformDSN(driver, conn))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
