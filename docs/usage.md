@@ -108,6 +108,8 @@ You can download the latest binaries and packages (`.deb`, `.rpm`, `.apk`) from 
    - **SQLite**: `--db-type=sqlite --db-conn=~/.hermod/hermod.db`
    - **PostgreSQL**: `--db-type=postgres --db-conn="postgres://user:pass@localhost:5432/hermod?sslmode=disable"`
    - **MySQL/MariaDB**: `--db-type=mysql --db-conn="user:pass@tcp(localhost:3306)/hermod"`
+     (MySQL 8.0+ or MariaDB 10.5+; the database must exist). Hermod adds `parseTime=true`
+     itself, and a strict `sql_mode` that accepts an unset time unless the string names its own.
 
    When running in API mode, Hermod saves its database configuration to `~/.hermod/db_config.yaml` after the first successful setup or when updated via the UI. Subsequent starts will automatically use this configuration.
 

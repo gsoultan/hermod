@@ -740,7 +740,7 @@ func (h *InfraHandler) InitSQLStorage(ctx context.Context, cfg config.DBConfig) 
 		return nil, fmt.Errorf("unsupported database type: %s", cfg.Type)
 	}
 
-	db, err := sql.Open(driver, cfg.Conn)
+	db, err := sql.Open(driver, sqlstorage.PlatformDSN(driver, cfg.Conn))
 	if err != nil {
 		return nil, err
 	}

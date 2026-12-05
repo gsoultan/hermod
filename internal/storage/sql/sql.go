@@ -128,6 +128,9 @@ func (s *sqlStorage) prepareQuery(query string) string {
 		q = strings.ReplaceAll(q, "BLOB", "BYTEA")
 		q = strings.ReplaceAll(q, "REAL", "DOUBLE PRECISION")
 	}
+	if s.driver == "mysql" {
+		q = mysqlQuoteReserved(mysqlDDL(q))
+	}
 	return q
 }
 
