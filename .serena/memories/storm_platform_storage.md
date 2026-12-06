@@ -19,6 +19,9 @@ storm fixes the dialect at `storm generate` time; Hermod picks its database at s
   `stormgen/lite` (`-dialect sqlite`) — and prepends the copyright header. `--check` fails on a
   stale tree. The generator is pinned by go.mod's `tool github.com/gsoultan/storm/v2/cmd/storm`
   line (`go tool storm …`), so it always matches the runtime version.
+  Bumping storm is therefore `go get github.com/gsoultan/storm/v2@vX` + `go mod tidy` +
+  `scripts/stormgen.sh`, committed together; `scripts/stormgen.sh --check` fails if the tree is left stale.
+  (v2.1.4's SQLite decoder also refuses a non-text `id` with an error instead of coercing it.)
 - `storm.go` picks the tree once per store by driver (`newStormTables`). Per table there is a
   small interface (`agentTable`, agents_table.go) with one implementation per engine
   (agents_pg.go, agents_sqlite.go, ~80 lines each). Encoding, validation and error wording stay
