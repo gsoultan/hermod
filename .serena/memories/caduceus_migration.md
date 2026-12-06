@@ -156,3 +156,18 @@ tidb's parser tests).
   column and with +00:00 in a datetimeoffset one (`time_integration_test.go`).
 - `internal/factory/mysql_dsn.go` writes the connector DSN itself, in go-sql-driver's
   `FormatDSN` form (`user[:password]@tcp(host:port)/db`, credentials raw, db path-escaped).
+
+**caduceus v0.2.5.** No API Hermod uses changed or went away; `codec` changes are additive
+(vector), so message values and CDC positions are as on v0.2.4. Behaviour that reaches Hermod:
+- **A PostgreSQL server asking for the password in the clear (`password` auth, or a PgBouncer
+  with `auth_type = plain`) is refused** with `wire.ErrCleartextPassword` (wraps
+  `ErrRequireAuth`) unless the connection is private: TLS with `sslmode=verify-ca`/`verify-full`,
+  GSSAPI encryption, a Unix socket or loopback. Nothing of the password is sent. A DSN with
+  `require_auth=password` (or a list containing it) allows it again. md5 and SCRAM are unaffected.
+- A `NegotiateProtocolVersion` offering the version already in force is accepted, not a protocol
+  violation: logins through PgBouncer and other poolers that send it regardless now succeed.
+- A message whose header claims more than 16 MiB grows the read buffer as its bytes arrive
+  instead of allocating the claimed length up front.
+- A panic in a COPY's source/reader/writer closes the connection instead of leaving it busy.
+- Opt-in, unused by Hermod: `PoolConfig.LeakTimeout`/`OnLeak` (root, mysql, mssql pools),
+  `mssql.Config.OnNotice`, `mssql.Conn.Cancel` (Attention without closing the connection).
