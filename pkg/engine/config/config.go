@@ -16,6 +16,19 @@ import (
 	"time"
 )
 
+// What happens to a message that still fails after its last try.
+const (
+	// OnFailureDeadLetter parks it in the dead letters and goes on.
+	OnFailureDeadLetter = "dead_letter"
+	// OnFailureLeaveOnSource leaves it unacknowledged, so the source sends it
+	// again after a restart, and goes on.
+	OnFailureLeaveOnSource = "leave_on_source"
+	// OnFailurePause stops: nothing after it is written until someone retries
+	// it, edits and retries it, or skips it. It is what keeps the order of one
+	// record's changes when one of them fails.
+	OnFailurePause = "pause"
+)
+
 // Config holds configuration for the Engine.
 type Config struct {
 	MaxRetries        int           `json:"max_retries"`
@@ -24,6 +37,11 @@ type Config struct {
 	StatusInterval    time.Duration `json:"status_interval"`
 	PrioritizeDLQ     bool          `json:"prioritize_dlq"`
 	DryRun            bool          `json:"dry_run"`
+	// OnFailure is what happens to a message that still fails after its last
+	// try: OnFailureDeadLetter, OnFailureLeaveOnSource or OnFailurePause.
+	// Empty means the dead-letter sink decides, as before the setting: parked
+	// when there is one, left on the source when there is not.
+	OnFailure string `json:"on_failure,omitempty"`
 	// DLQThreshold is how many messages may be dead-lettered in one engine run
 	// before the count is reported. Crossing it is an event in its own right:
 	// dead-lettering does not otherwise change any status, so a pipeline that

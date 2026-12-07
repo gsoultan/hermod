@@ -565,8 +565,11 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 
 	// Pre-write validation
 	if vs, ok := snk.(hermod.ValidatingSink); ok {
-		if err := vs.Validate(ctx, msg); err != nil {
+		if err := e.validateForSink(ctx, vs, msg, sinkID); err != nil {
 			e.logger.Error("Sink pre-write validation failed", "workflow_id", e.workflowID, "sink_id", sinkID, "message_id", msg.ID(), "error", err)
+			if errors.Is(err, errHaltInterrupted) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
 			if e.deadLetterSink != nil {
 				e.logger.Info("Sending invalid message to Dead Letter Sink", "workflow_id", e.workflowID, "sink_id", sinkID, "message_id", msg.ID())
 				msg.SetMetadata("_hermod_validation_failed", "true")
@@ -594,109 +597,131 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 		}
 	}
 
-	writeStart := time.Now()
-	for j := range maxRetries {
-		var before map[string]any
-		if e.traceRecorder != nil && e.config.TraceSampleRate > 0 {
-			before = msg.ToMap()
-		}
+	// attempts counts every try, across pauses: the banner shows it.
+	attempts := 0
+	var writeStart time.Time
+	for {
+		writeStart = time.Now()
+		for j := range maxRetries {
+			attempts++
+			var before map[string]any
+			if e.traceRecorder != nil && e.config.TraceSampleRate > 0 {
+				before = msg.ToMap()
+			}
 
-		idempStart := time.Now()
-		err := e.waitOutBusy(ctx, sinkID, retryInterval, func() error { return snk.Write(ctx, msg) })
-		if err != nil {
-			lastErr = err
-			telemetry.SinkWriteErrors.WithLabelValues(e.workflowID, sinkID).Inc()
-			if errors.Is(err, hermod.ErrPermanent) {
-				// The sink refused this message for what it is, and will refuse
-				// it again: straight to the dead letter, without waiting out the
-				// backoff. Not reported to the observers either — the circuit
-				// breaker is one of them, and a refusal about a message says
-				// nothing about whether the sink is up. Nor is the sink marked
-				// reconnecting: it never disconnected.
-				e.logger.Warn("Sink refused the message; another attempt would get the same answer",
-					"workflow_id", e.workflowID, "sink_id", sinkID, "message_id", msg.ID(), "error", err)
-				if e.deadLetterSink == nil {
-					// Nothing will park it, so it goes back unacknowledged and the
-					// source redelivers it. The retry backoff was what paced that;
-					// returning now would turn one unsendable row into a tight loop
-					// against the sink. Keep the wait, skip the calls.
-					var pace time.Duration
-					for k := j; k < maxRetries; k++ {
-						pace += e.retryDelay(i, k, retryInterval)
+			idempStart := time.Now()
+			err := e.waitOutBusy(ctx, sinkID, retryInterval, func() error { return snk.Write(ctx, msg) })
+			if err != nil {
+				lastErr = err
+				telemetry.SinkWriteErrors.WithLabelValues(e.workflowID, sinkID).Inc()
+				if errors.Is(err, hermod.ErrPermanent) {
+					// The sink refused this message for what it is, and will refuse
+					// it again: straight to the dead letter, without waiting out the
+					// backoff. Not reported to the observers either — the circuit
+					// breaker is one of them, and a refusal about a message says
+					// nothing about whether the sink is up. Nor is the sink marked
+					// reconnecting: it never disconnected.
+					e.logger.Warn("Sink refused the message; another attempt would get the same answer",
+						"workflow_id", e.workflowID, "sink_id", sinkID, "message_id", msg.ID(), "error", err)
+					if e.deadLetterSink == nil {
+						// Nothing will park it, so it goes back unacknowledged and the
+						// source redelivers it. The retry backoff was what paced that;
+						// returning now would turn one unsendable row into a tight loop
+						// against the sink. Keep the wait, skip the calls.
+						var pace time.Duration
+						for k := j; k < maxRetries; k++ {
+							pace += e.retryDelay(i, k, retryInterval)
+						}
+						select {
+						case <-time.After(pace):
+						case <-ctx.Done():
+							span.RecordError(ctx.Err())
+							span.SetStatus(codes.Error, ctx.Err().Error())
+							return ctx.Err()
+						}
 					}
-					select {
-					case <-time.After(pace):
-					case <-ctx.Done():
-						span.RecordError(ctx.Err())
-						span.SetStatus(codes.Error, ctx.Err().Error())
-						return ctx.Err()
+					break
+				}
+				for _, observe := range onAttemptError {
+					if observe != nil {
+						observe()
 					}
 				}
-				break
-			}
-			for _, observe := range onAttemptError {
-				if observe != nil {
-					observe()
+				e.setSinkStatus(sinkID, "reconnecting")
+				e.setStatus("reconnecting:sink:" + sinkID)
+				e.logger.Warn("Sink write error, retrying", "workflow_id", e.workflowID, "attempt", j+1, "sink_id", sinkID, "error", err)
+
+				select {
+				case <-time.After(e.retryDelay(i, j, retryInterval)):
+					continue
+				case <-ctx.Done():
+					span.RecordError(ctx.Err())
+					span.SetStatus(codes.Error, ctx.Err().Error())
+					return ctx.Err()
 				}
 			}
-			e.setSinkStatus(sinkID, "reconnecting")
-			e.setStatus("reconnecting:sink:" + sinkID)
-			e.logger.Warn("Sink write error, retrying", "workflow_id", e.workflowID, "attempt", j+1, "sink_id", sinkID, "error", err)
 
-			select {
-			case <-time.After(e.retryDelay(i, j, retryInterval)):
-				continue
-			case <-ctx.Done():
-				span.RecordError(ctx.Err())
-				span.SetStatus(codes.Error, ctx.Err().Error())
-				return ctx.Err()
+			// The step spans every attempt and the waits between them, as a write
+			// that failed for good already does below. Timed from this attempt
+			// alone, a write that retried read as a few microseconds.
+			e.RecordTraceStep(ctx, msg, sinkID, writeStart, before, nil)
+
+			if j > 0 {
+				e.logger.Info("Sink reconnected successfully", "workflow_id", e.workflowID, "sink_id", sinkID, "action", "reconnect")
 			}
-		}
-
-		// The step spans every attempt and the waits between them, as a write
-		// that failed for good already does below. Timed from this attempt
-		// alone, a write that retried read as a few microseconds.
-		e.RecordTraceStep(ctx, msg, sinkID, writeStart, before, nil)
-
-		if j > 0 {
-			e.logger.Info("Sink reconnected successfully", "workflow_id", e.workflowID, "sink_id", sinkID, "action", "reconnect")
-		}
-		telemetry.SinkWriteCount.WithLabelValues(e.workflowID, sinkID).Inc()
-		// Record observed latency for the sink write path (captures idempotency checks when present)
-		telemetry.IdempotencyLatency.WithLabelValues(e.workflowID, sinkID).Observe(time.Since(idempStart).Seconds())
-		// If sink reports idempotency effect, emit metrics
-		if reporter, ok := snk.(hermod.IdempotencyReporter); ok {
-			if dedup, conflict := reporter.LastWriteIdempotent(); dedup || conflict {
-				if dedup {
-					telemetry.IdempotencyDedupTotal.WithLabelValues(e.workflowID, sinkID).Inc()
-				}
-				if conflict {
-					telemetry.IdempotencyConflictsTotal.WithLabelValues(e.workflowID, sinkID).Inc()
+			telemetry.SinkWriteCount.WithLabelValues(e.workflowID, sinkID).Inc()
+			// Record observed latency for the sink write path (captures idempotency checks when present)
+			telemetry.IdempotencyLatency.WithLabelValues(e.workflowID, sinkID).Observe(time.Since(idempStart).Seconds())
+			// If sink reports idempotency effect, emit metrics
+			if reporter, ok := snk.(hermod.IdempotencyReporter); ok {
+				if dedup, conflict := reporter.LastWriteIdempotent(); dedup || conflict {
+					if dedup {
+						telemetry.IdempotencyDedupTotal.WithLabelValues(e.workflowID, sinkID).Inc()
+					}
+					if conflict {
+						telemetry.IdempotencyConflictsTotal.WithLabelValues(e.workflowID, sinkID).Inc()
+					}
 				}
 			}
+			// Debug, not Info. A successful write is the single most frequent
+			// event this platform produces — one line per message means a healthy
+			// pipeline's steady state is an unbounded log stream. At the soak's
+			// sustained rate that is tens of thousands of lines a second, which
+			// costs real money to store and buries every line worth reading.
+			// Failures, retries, reconnections and drops keep their levels.
+			//
+			// Guarded, because the level does not stop Go evaluating the arguments:
+			// payloadLen marshals a data-map message to JSON, and at the default
+			// Info level that whole marshal was produced and discarded for every
+			// message written.
+			if debugEnabled(e.logger) {
+				e.logger.Debug("Message written to sink",
+					"workflow_id", e.workflowID,
+					"sink_id", sinkID,
+					"action", "write",
+					"message_id", msg.ID(),
+					"payload_len", payloadLen(msg),
+				)
+			}
+			lastErr = nil
+			break
 		}
-		// Debug, not Info. A successful write is the single most frequent
-		// event this platform produces — one line per message means a healthy
-		// pipeline's steady state is an unbounded log stream. At the soak's
-		// sustained rate that is tens of thousands of lines a second, which
-		// costs real money to store and buries every line worth reading.
-		// Failures, retries, reconnections and drops keep their levels.
-		//
-		// Guarded, because the level does not stop Go evaluating the arguments:
-		// payloadLen marshals a data-map message to JSON, and at the default
-		// Info level that whole marshal was produced and discarded for every
-		// message written.
-		if debugEnabled(e.logger) {
-			e.logger.Debug("Message written to sink",
-				"workflow_id", e.workflowID,
-				"sink_id", sinkID,
-				"action", "write",
-				"message_id", msg.ID(),
-				"payload_len", payloadLen(msg),
-			)
+		if lastErr == nil || !e.PausesOnFailure() {
+			break
+		}
+		// Paused: nothing moves on this path until someone decides. A retry runs
+		// the whole retry loop again; a skip parks the message below.
+		res, herr := e.hold(ctx, Halt{SinkID: sinkID, Error: lastErr.Error(), Attempts: attempts}, msg)
+		if herr != nil {
+			span.RecordError(herr)
+			span.SetStatus(codes.Error, herr.Error())
+			return herr
+		}
+		applyResolution(msg, res)
+		if res.Action == HaltSkip {
+			break
 		}
 		lastErr = nil
-		break
 	}
 	if lastErr != nil {
 		if !errors.Is(lastErr, hermod.ErrPermanent) {
@@ -727,6 +752,27 @@ func (e *Engine) writeToSink(ctx context.Context, snk hermod.Sink, msg hermod.Me
 		return fmt.Errorf("sink write error: %w", lastErr)
 	}
 	return nil
+}
+
+// validateForSink asks the sink whether it would take msg. When the workflow
+// pauses on a failure, a refusal pauses it, and a retry asks again, with the
+// edited payload when there is one. A skip returns the refusal, marked, so the
+// caller parks it.
+func (e *Engine) validateForSink(ctx context.Context, vs hermod.ValidatingSink, msg hermod.Message, sinkID string) error {
+	for attempt := 1; ; attempt++ {
+		err := vs.Validate(ctx, msg)
+		if err == nil || !e.PausesOnFailure() {
+			return err
+		}
+		res, herr := e.hold(ctx, Halt{SinkID: sinkID, Error: err.Error(), Attempts: attempt}, msg)
+		if herr != nil {
+			return herr
+		}
+		applyResolution(msg, res)
+		if res.Action == HaltSkip {
+			return err
+		}
+	}
 }
 
 // writeBatchToSink writes a batch with retries. events is msgs cut into the
@@ -974,20 +1020,39 @@ func (e *Engine) writeEventToSink(ctx context.Context, snk hermod.BatchSink, row
 
 	maxRetries, retryInterval := e.retrySettings(i)
 	var lastErr error
-	for j := range maxRetries {
-		lastErr = e.waitOutBusy(ctx, sinkID, retryInterval, func() error { return snk.WriteBatch(ctx, rows) })
-		if lastErr == nil {
-			telemetry.SinkWriteCount.WithLabelValues(e.workflowID, sinkID).Add(float64(len(rows)))
-			return nil
+	attempts := 0
+	for {
+		for j := range maxRetries {
+			attempts++
+			lastErr = e.waitOutBusy(ctx, sinkID, retryInterval, func() error { return snk.WriteBatch(ctx, rows) })
+			if lastErr == nil {
+				telemetry.SinkWriteCount.WithLabelValues(e.workflowID, sinkID).Add(float64(len(rows)))
+				return nil
+			}
+			telemetry.SinkWriteErrors.WithLabelValues(e.workflowID, sinkID).Add(float64(len(rows)))
+			if errors.Is(lastErr, hermod.ErrPermanent) || j == maxRetries-1 {
+				break
+			}
+			select {
+			case <-time.After(e.retryDelay(i, j, retryInterval)):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
-		telemetry.SinkWriteErrors.WithLabelValues(e.workflowID, sinkID).Add(float64(len(rows)))
-		if errors.Is(lastErr, hermod.ErrPermanent) || j == maxRetries-1 {
+		if !e.PausesOnFailure() {
 			break
 		}
-		select {
-		case <-time.After(e.retryDelay(i, j, retryInterval)):
-		case <-ctx.Done():
-			return ctx.Err()
+		// The rows of an event pause together, and are retried or skipped
+		// together. An edit is refused for them: which row would it be?
+		res, herr := e.hold(ctx, Halt{SinkID: sinkID, Error: lastErr.Error(), Attempts: attempts, Rows: len(rows)}, rows[0])
+		if herr != nil {
+			return herr
+		}
+		if res.Action == HaltSkip {
+			for _, m := range rows {
+				m.SetMetadata(MetaSkippedWhilePaused, "true")
+			}
+			break
 		}
 	}
 
@@ -1023,6 +1088,18 @@ func (w *sinkWriter) refuseBundles(ctx context.Context, bv hermod.BundleValidati
 		w.engine.logger.Warn("Sink refused an event before writing it",
 			"workflow_id", w.engine.workflowID, "sink_id", w.sinkID,
 			"message_id", pm.msg.ID(), "rows", len(rows), "reason", verr)
+		if w.engine.PausesOnFailure() {
+			var herr error
+			if verr, herr = w.holdRefusal(ctx, bv, rows, verr); herr != nil {
+				signalDone(pm, herr)
+				releasePendingMessage(pm)
+				continue
+			}
+			if verr == nil {
+				kept = append(kept, pm)
+				continue
+			}
+		}
 		var err error
 		if w.engine.deadLetterSink != nil {
 			for _, m := range rows {
@@ -1038,6 +1115,29 @@ func (w *sinkWriter) refuseBundles(ctx context.Context, bv hermod.BundleValidati
 	}
 	clear(batch[len(kept):])
 	return kept
+}
+
+// holdRefusal pauses on an event the sink refused, and asks again on each
+// retry. It returns nil once the sink takes the event, the refusal when it is
+// skipped, and an error when the engine stopped while paused.
+func (w *sinkWriter) holdRefusal(ctx context.Context, bv hermod.BundleValidatingSink, rows []hermod.Message, verr error) (error, error) {
+	for attempt := 1; verr != nil; attempt++ {
+		res, herr := w.engine.hold(ctx, Halt{SinkID: w.sinkID, Error: verr.Error(), Attempts: attempt, Rows: len(rows)}, rows[0])
+		if herr != nil {
+			return verr, herr
+		}
+		if res.Action == HaltSkip {
+			for _, m := range rows {
+				m.SetMetadata(MetaSkippedWhilePaused, "true")
+			}
+			return verr, nil
+		}
+		if len(rows) == 1 {
+			applyResolution(rows[0], res)
+		}
+		verr = bv.ValidateBundle(ctx, rows)
+	}
+	return nil, nil
 }
 
 func (sw *sinkWriter) checkCircuitBreaker() error {

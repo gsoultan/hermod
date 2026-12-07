@@ -323,6 +323,11 @@ func (e *Engine) progressSample() (processed uint64, workPending bool) {
 	if e.busy.any() {
 		workPending = false
 	}
+	// Paused on a failed message, the workflow waits for a person on purpose.
+	// Restarting it would only fail the same message again.
+	if e.paused() {
+		workPending = false
+	}
 	return status.ProcessedCount + e.busy.answers.Load(), workPending
 }
 
