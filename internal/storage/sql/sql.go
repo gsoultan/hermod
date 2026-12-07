@@ -1760,6 +1760,7 @@ func (s *sqlStorage) ListWorkflows(ctx context.Context, filter storage.CommonFil
 		var ownerID sql.NullString
 		var dlqSinkID, retryInterval, reconnectInterval sql.NullString
 		var deadLetters, prioritizeDLQ, dryRun sql.NullBool
+		var onFailure, haltJSON sql.NullString
 		var keyFieldsJSON sql.NullString
 		var maxRetries, retentionDays, dlqThreshold sql.NullInt64
 		var schemaType, schema, cron, idleTimeout, tier, workspaceID, traceRetention, auditRetention sql.NullString
@@ -1769,7 +1770,7 @@ func (s *sqlStorage) ListWorkflows(ctx context.Context, filter storage.CommonFil
 		// NULL for any workflow written before the column existed and not yet
 		// reached by the Init backfill.
 		var createdAt sql.NullTime
-		if err := rows.Scan(&wf.ID, &wf.Name, &wf.VHost, &wf.Active, &wf.Status, &wf.WorkerID, &ownerID, &leaseUntil, &nodesJSON, &edgesJSON, &dlqSinkID, &deadLetters, &keyFieldsJSON, &prioritizeDLQ, &maxRetries, &retryInterval, &reconnectInterval, &dryRun, &schemaType, &schema, &retentionDays, &cron, &idleTimeout, &tier, &traceSampleRate, &dlqThreshold, &tagsJSON, &workspaceID, &traceRetention, &auditRetention, &cpuReq, &memReq, &throughputReq, &totalProcessed, &totalErrors, &totalLag, &createdAt); err != nil {
+		if err := rows.Scan(&wf.ID, &wf.Name, &wf.VHost, &wf.Active, &wf.Status, &wf.WorkerID, &ownerID, &leaseUntil, &nodesJSON, &edgesJSON, &dlqSinkID, &deadLetters, &keyFieldsJSON, &prioritizeDLQ, &maxRetries, &retryInterval, &reconnectInterval, &dryRun, &schemaType, &schema, &retentionDays, &cron, &idleTimeout, &tier, &traceSampleRate, &dlqThreshold, &tagsJSON, &workspaceID, &traceRetention, &auditRetention, &cpuReq, &memReq, &throughputReq, &totalProcessed, &totalErrors, &totalLag, &onFailure, &haltJSON, &createdAt); err != nil {
 			return nil, 0, err
 		}
 		if cpuReq.Valid {
@@ -1818,6 +1819,7 @@ func (s *sqlStorage) ListWorkflows(ctx context.Context, filter storage.CommonFil
 		// A dead-letter sink named by an earlier release keeps dead letters on.
 		wf.DeadLetters = deadLetters.Bool || (dlqSinkID.Valid && dlqSinkID.String != "")
 		wf.DeadLetterKeyFields = parseDeadLetterKeyFields(keyFieldsJSON)
+		wf.OnFailure, wf.Halt = onFailure.String, decodeWorkflowHalt(haltJSON)
 		if prioritizeDLQ.Valid {
 			wf.PrioritizeDLQ = prioritizeDLQ.Bool
 		}
@@ -1888,7 +1890,7 @@ func (s *sqlStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) er
 	exec := func() error {
 		_, e := s.exec(ctx,
 			s.queries.get(QueryCreateWorkflow),
-			wf.ID, wf.Name, wf.VHost, wf.Active, wf.Status, wf.WorkerID, string(nodesJSON), string(edgesJSON), "", wf.DeadLetters, deadLetterKeyFieldsJSON(wf.DeadLetterKeyFields), wf.PrioritizeDLQ, wf.MaxRetries, wf.RetryInterval, wf.ReconnectInterval, wf.DryRun, wf.SchemaType, wf.Schema, wf.RetentionDays, wf.Cron, wf.IdleTimeout, string(wf.Tier), wf.TraceSampleRate, wf.DLQThreshold, string(tagsJSON), wf.WorkspaceID, wf.TraceRetention, wf.AuditRetention, wf.CPURequest, wf.MemoryRequest, wf.ThroughputRequest, wf.TotalProcessed, wf.TotalErrors, wf.TotalLag, wf.CreatedAt,
+			wf.ID, wf.Name, wf.VHost, wf.Active, wf.Status, wf.WorkerID, string(nodesJSON), string(edgesJSON), "", wf.DeadLetters, deadLetterKeyFieldsJSON(wf.DeadLetterKeyFields), wf.PrioritizeDLQ, wf.MaxRetries, wf.RetryInterval, wf.ReconnectInterval, wf.DryRun, wf.SchemaType, wf.Schema, wf.RetentionDays, wf.Cron, wf.IdleTimeout, string(wf.Tier), wf.TraceSampleRate, wf.DLQThreshold, string(tagsJSON), wf.WorkspaceID, wf.TraceRetention, wf.AuditRetention, wf.CPURequest, wf.MemoryRequest, wf.ThroughputRequest, wf.TotalProcessed, wf.TotalErrors, wf.TotalLag, wf.OnFailure, wf.CreatedAt,
 		)
 		return e
 	}
@@ -1908,7 +1910,7 @@ func (s *sqlStorage) UpdateWorkflow(ctx context.Context, wf storage.Workflow) er
 	exec := func() error {
 		_, e := s.exec(ctx,
 			s.queries.get(QueryUpdateWorkflow),
-			wf.Name, wf.VHost, wf.Active, wf.Status, wf.WorkerID, string(nodesJSON), string(edgesJSON), "", wf.DeadLetters, deadLetterKeyFieldsJSON(wf.DeadLetterKeyFields), wf.PrioritizeDLQ, wf.MaxRetries, wf.RetryInterval, wf.ReconnectInterval, wf.DryRun, wf.SchemaType, wf.Schema, wf.RetentionDays, wf.Cron, wf.IdleTimeout, string(wf.Tier), wf.TraceSampleRate, wf.DLQThreshold, string(tagsJSON), wf.WorkspaceID, wf.TraceRetention, wf.AuditRetention, wf.CPURequest, wf.MemoryRequest, wf.ThroughputRequest, wf.TotalProcessed, wf.TotalErrors, wf.TotalLag, wf.ID,
+			wf.Name, wf.VHost, wf.Active, wf.Status, wf.WorkerID, string(nodesJSON), string(edgesJSON), "", wf.DeadLetters, deadLetterKeyFieldsJSON(wf.DeadLetterKeyFields), wf.PrioritizeDLQ, wf.MaxRetries, wf.RetryInterval, wf.ReconnectInterval, wf.DryRun, wf.SchemaType, wf.Schema, wf.RetentionDays, wf.Cron, wf.IdleTimeout, string(wf.Tier), wf.TraceSampleRate, wf.DLQThreshold, string(tagsJSON), wf.WorkspaceID, wf.TraceRetention, wf.AuditRetention, wf.CPURequest, wf.MemoryRequest, wf.ThroughputRequest, wf.TotalProcessed, wf.TotalErrors, wf.TotalLag, wf.OnFailure, wf.ID,
 		)
 		return e
 	}
@@ -1921,6 +1923,36 @@ func (s *sqlStorage) UpdateWorkflowStatus(ctx context.Context, id string, status
 		return e
 	}
 	return s.execWithRetry(ctx, exec)
+}
+
+// SetWorkflowHalt records the pause the workflow is in; nil clears it.
+func (s *sqlStorage) SetWorkflowHalt(ctx context.Context, id string, h *storage.WorkflowHalt) error {
+	var v any
+	if h != nil {
+		b, err := json.Marshal(h)
+		if err != nil {
+			return fmt.Errorf("encoding the pause of workflow %s: %w", id, err)
+		}
+		v = string(b)
+	}
+	return s.execWithRetry(ctx, func() error {
+		_, e := s.exec(ctx, s.queries.get(QuerySetWorkflowHalt), v, id)
+		return e
+	})
+}
+
+// decodeWorkflowHalt reads the halt column. A value that does not parse is
+// treated as no pause: it can only come from a hand edit, and a workflow that
+// cannot be listed is worse than one whose banner is missing.
+func decodeWorkflowHalt(v sql.NullString) *storage.WorkflowHalt {
+	if !v.Valid || v.String == "" {
+		return nil
+	}
+	var h storage.WorkflowHalt
+	if err := json.Unmarshal([]byte(v.String), &h); err != nil {
+		return nil
+	}
+	return &h
 }
 
 func (s *sqlStorage) UpdateWorkflowStats(ctx context.Context, id string, processed, errors, lag uint64) error {
@@ -1947,6 +1979,7 @@ func (s *sqlStorage) GetWorkflow(ctx context.Context, id string) (storage.Workfl
 	var ownerID sql.NullString
 	var dlqSinkID, retryInterval, reconnectInterval sql.NullString
 	var deadLetters, prioritizeDLQ, dryRun sql.NullBool
+	var onFailure, haltJSON sql.NullString
 	var keyFieldsJSON sql.NullString
 	var maxRetries, retentionDays, dlqThreshold sql.NullInt64
 	var schemaType, schema, cron, idleTimeout, tier, workspaceID, traceRetention, auditRetention sql.NullString
@@ -1956,7 +1989,7 @@ func (s *sqlStorage) GetWorkflow(ctx context.Context, id string) (storage.Workfl
 	// NULL for any workflow written before the column existed and not yet
 	// reached by the Init backfill.
 	var createdAt sql.NullTime
-	if err := row.Scan(&wf.ID, &wf.Name, &wf.VHost, &wf.Active, &wf.Status, &wf.WorkerID, &ownerID, &leaseUntil, &nodesJSON, &edgesJSON, &dlqSinkID, &deadLetters, &keyFieldsJSON, &prioritizeDLQ, &maxRetries, &retryInterval, &reconnectInterval, &dryRun, &schemaType, &schema, &retentionDays, &cron, &idleTimeout, &tier, &traceSampleRate, &dlqThreshold, &tagsJSON, &workspaceID, &traceRetention, &auditRetention, &cpuReq, &memReq, &throughputReq, &totalProcessed, &totalErrors, &totalLag, &createdAt); err != nil {
+	if err := row.Scan(&wf.ID, &wf.Name, &wf.VHost, &wf.Active, &wf.Status, &wf.WorkerID, &ownerID, &leaseUntil, &nodesJSON, &edgesJSON, &dlqSinkID, &deadLetters, &keyFieldsJSON, &prioritizeDLQ, &maxRetries, &retryInterval, &reconnectInterval, &dryRun, &schemaType, &schema, &retentionDays, &cron, &idleTimeout, &tier, &traceSampleRate, &dlqThreshold, &tagsJSON, &workspaceID, &traceRetention, &auditRetention, &cpuReq, &memReq, &throughputReq, &totalProcessed, &totalErrors, &totalLag, &onFailure, &haltJSON, &createdAt); err != nil {
 		if err == sql.ErrNoRows {
 			return storage.Workflow{}, storage.ErrNotFound
 		}
@@ -2008,6 +2041,7 @@ func (s *sqlStorage) GetWorkflow(ctx context.Context, id string) (storage.Workfl
 	// A dead-letter sink named by an earlier release keeps dead letters on.
 	wf.DeadLetters = deadLetters.Bool || (dlqSinkID.Valid && dlqSinkID.String != "")
 	wf.DeadLetterKeyFields = parseDeadLetterKeyFields(keyFieldsJSON)
+	wf.OnFailure, wf.Halt = onFailure.String, decodeWorkflowHalt(haltJSON)
 	if prioritizeDLQ.Valid {
 		wf.PrioritizeDLQ = prioritizeDLQ.Bool
 	}
