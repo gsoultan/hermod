@@ -3,11 +3,22 @@ import { useNavigate, useRouter } from '@tanstack/react-router';
 import { IconAlertTriangle, IconHome, IconRefresh, IconBug, IconChevronRight } from '@tabler/icons-react';
 
 interface ErrorPageProps {
-  error: Error;
+  /** Whatever the route threw. Usually an Error, but a string or any other value is legal. */
+  error: unknown;
   reset: () => void;
 }
 
-export function ErrorPage({ error, reset }: ErrorPageProps) {
+/** An Error as it was; anything else becomes one whose message is its text. */
+function asError(thrown: unknown): Error {
+  if (thrown instanceof Error) return thrown;
+  const err = new Error(typeof thrown === 'string' ? thrown : String(thrown));
+  err.name = 'Error';
+  err.stack = undefined;
+  return err;
+}
+
+export function ErrorPage({ error: thrown, reset }: ErrorPageProps) {
+  const error = asError(thrown);
   const navigate = useNavigate();
   const router = useRouter();
 
