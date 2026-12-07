@@ -928,17 +928,22 @@
  * become cells of one grid; phones keep the stacked layout above.
  */
 @media (min-width: 48em) {
+  /* The flow page decides between one header row and two by its own width,
+     which the sidebar takes a share of, so it is a container query. */
+  :has(> .hermod-flow-page) { container: hermod-flow / inline-size; }
+  /* Narrower: the name and the actions on the first row, the tabs on a row of
+     their own under them, never squeezed. */
   .hermod-flow-page {
     display: grid;
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-    grid-template-rows: 56px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 56px 40px minmax(0, 1fr);
     column-gap: 20px;
     padding: 0;
   }
   .hermod-flow-page::before {
     content: '';
     grid-column: 1 / -1;
-    grid-row: 1;
+    grid-row: 1 / 3;
     border-bottom: 1px solid var(--hermod-line);
     pointer-events: none;
   }
@@ -947,11 +952,11 @@
     grid-column: 1;
     grid-row: 1;
     align-self: center;
-    max-width: 380px;
+    min-width: 0;
     padding-left: 16px;
   }
   .hermod-flow-page > .hermod-flow-header > :last-child {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1;
     align-self: center;
     padding-right: 16px;
@@ -959,11 +964,12 @@
   /* !important: the view sets display: flex inline on its Tabs root. */
   .hermod-flow-page > .hermod-flow-tabs { display: contents !important; }
   .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 1 / -1;
+    grid-row: 2;
     align-self: stretch;
     flex-wrap: nowrap;
     min-width: 0;
+    padding-inline: 6px;
     overflow-x: auto;
     scrollbar-width: none;
     --tab-border-color: transparent;
@@ -983,7 +989,7 @@
   .hermod-flow-page > .hermod-flow-canvas,
   .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     margin: 0;
     border: 0;
     border-radius: 0;
@@ -996,4 +1002,28 @@
   .hermod-flow-page .hermod-flow-title { line-height: 24px; }
   .hermod-flow-page .hermod-flow-name { height: 26px; min-height: 26px; }
   .hermod-flow-page .hermod-flow-meta { font-size: var(--mantine-font-size-xs); }
+}
+
+/* Wide enough for the name, every tab and the actions on one row, as the design
+   draws it. The tabs keep their full width; the name is what gives way, cut off
+   with "…". 1300px holds the view's tabs and its widest actions with about 190px
+   left for the name. */
+@container hermod-flow (min-width: 1300px) {
+  .hermod-flow-page {
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    grid-template-rows: 56px minmax(0, 1fr);
+  }
+  .hermod-flow-page::before { grid-row: 1; }
+  .hermod-flow-page > .hermod-flow-header > :first-child { max-width: 380px; }
+  .hermod-flow-page > .hermod-flow-header > :last-child {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list {
+    grid-column: 2;
+    grid-row: 1;
+    padding-inline: 0;
+  }
+  .hermod-flow-page > .hermod-flow-canvas,
+  .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas { grid-row: 2; }
 }

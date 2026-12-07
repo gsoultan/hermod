@@ -82,3 +82,60 @@ test('the canvas controls rise above the Live logs panel when it opens, instead 
   const m = (await page.locator('.react-flow__minimap').boundingBox())!;
   expect(m.y + m.height, `minimap ends at ${Math.round(m.y + m.height)}, logs start at ${Math.round(p.y)}`).toBeLessThanOrEqual(p.y);
 });
+
+/**
+ * A long flow name used to take the room the tabs needed. The tab strip was the
+ * only column allowed to shrink, so at 1440 the last tabs scrolled out of sight
+ * and at 1024 in the view the strip shrank to nothing: no tab was left to click.
+ * The name is what gives way now (cut off with "…", the full name on hover), and
+ * when the row cannot hold the tabs at all they move to a row of their own.
+ */
+const LONG = 'Mulford Sales Synchronize to Warehouse, Finance Ledger and Customer Notifications (nightly full refresh)';
+for (const width of [1440, 1280, 1024]) {
+  for (const [where, suffix] of [['view', ''], ['editor', '/edit']] as const) {
+    test(`a long name leaves every tab of the ${where} visible at ${width}px`, async ({ page }) => {
+      const wf = JSON.parse((await apiRequest(page, `/api/workflows/${workflowId}`)).body);
+      const put = await apiRequest(page, `/api/workflows/${workflowId}`, { method: 'PUT', body: { ...wf, name: LONG } });
+      expect(put.status).toBeLessThan(400);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/workflows/${workflowId}${suffix}`);
+      const list = page.getByRole('tablist');
+      await expect(list).toBeVisible({ timeout: 20000 });
+      await page.waitForTimeout(300);
+
+      const strip = await list.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(strip.scroll, 'the tab strip has tabs scrolled out of sight').toBeLessThanOrEqual(strip.client + 1);
+      const tabs = await list.getByRole('tab').all();
+      expect(tabs.length).toBeGreaterThan(2);
+      for (const tab of tabs) {
+        const r = (await tab.boundingBox())!;
+        expect(r.width, `${await tab.innerText()} is squeezed`).toBeGreaterThan(30);
+        expect(r.x + r.width).toBeLessThanOrEqual(width);
+      }
+
+      // The tabs overlap neither the name nor the actions.
+      const header = page.locator('.hermod-flow-header');
+      const name = (await header.locator(':scope > :first-child').boundingBox())!;
+      const actions = (await header.locator(':scope > :last-child').boundingBox())!;
+      const t = (await list.boundingBox())!;
+      const sameRow = (a: { y: number; height: number }) => a.y < t.y + t.height && t.y < a.y + a.height;
+      if (sameRow(name)) expect(t.x).toBeGreaterThanOrEqual(name.x + name.width);
+      if (sameRow(actions)) expect(t.x + t.width).toBeLessThanOrEqual(actions.x);
+
+      // The name is cut off, and the whole of it is still there to read.
+      if (where === 'view') {
+        const title = page.locator('.hermod-flow-title');
+        await expect(title).toHaveAttribute('title', LONG);
+        expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      } else {
+        await expect(page.locator('input.hermod-flow-name')).toHaveValue(LONG);
+        await expect(page.locator('input.hermod-flow-name')).toHaveAttribute('title', LONG);
+      }
+
+      // The canvas still starts right under the header.
+      const c = (await page.locator('.react-flow').first().boundingBox())!;
+      const headerBottom = Math.max(t.y + t.height, name.y + name.height, actions.y + actions.height);
+      expect(c.y - headerBottom).toBeLessThanOrEqual(20);
+    });
+  }
+}

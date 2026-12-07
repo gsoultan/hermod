@@ -145,6 +145,7 @@ export function EditorToolbar({
           aria-label="Flow name"
           placeholder="Untitled flow"
           value={name}
+          title={name || undefined}
           onChange={(e) => setName(e.currentTarget.value)}
           variant="unstyled"
           classNames={{ input: 'hermod-flow-name' }}
