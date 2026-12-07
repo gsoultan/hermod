@@ -13,6 +13,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -110,6 +111,13 @@ func (s *memDeadLetters) ListDeadLetters(_ context.Context, f storage.DeadLetter
 		}
 		out = append(out, d)
 	}
+	// The order the real stores give: newest first unless asked otherwise.
+	slices.SortStableFunc(out, func(a, b storage.DeadLetter) int {
+		if f.OldestFirst {
+			return a.FailedAt.Compare(b.FailedAt)
+		}
+		return b.FailedAt.Compare(a.FailedAt)
+	})
 	total := len(out)
 	out = out[min(f.Offset, len(out)):]
 	if f.Limit > 0 && len(out) > f.Limit {
