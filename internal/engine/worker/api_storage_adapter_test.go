@@ -12,6 +12,8 @@ package worker
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -104,5 +106,27 @@ func TestDashboardHistoryOnAWorkerIsUnsupportedNotSilent(t *testing.T) {
 					"never store history, so it keeps asking every five seconds", err)
 			}
 		})
+	}
+}
+
+// A remote worker's registry reaches storage through this adapter. A pause it
+// cannot report here is a pause the platform's page never shows, so the
+// adapter must forward it to the platform rather than drop it.
+func TestAPIStorageForwardsAWorkflowsPause(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.Method + " " + r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	hs, ok := NewAPIStorage(NewWorkerAPIClient(srv.URL, "")).(storage.WorkflowHaltStore)
+	if !ok {
+		t.Fatal("the worker's storage adapter cannot keep a pause")
+	}
+	if err := hs.SetWorkflowHalt(t.Context(), "wf-1", &storage.WorkflowHalt{ID: "h-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if path != "PUT /api/workflows/wf-1/halt" {
+		t.Fatalf("sent %q", path)
 	}
 }

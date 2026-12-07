@@ -221,6 +221,20 @@ func (c *WorkerAPIClient) UpdateWorkflowStatus(ctx context.Context, id string, s
 	return nil
 }
 
+// SetWorkflowHalt reports the pause a workflow running here is in, or clears
+// it when h is nil, so the platform's page shows it and can answer it.
+func (c *WorkerAPIClient) SetWorkflowHalt(ctx context.Context, id string, h *storage.WorkflowHalt) error {
+	resp, err := c.doRequest(ctx, "PUT", fmt.Sprintf("/api/workflows/%s/halt", url.PathEscape(id)), h)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("API error: %s", resp.Status)
+	}
+	return nil
+}
+
 func (c *WorkerAPIClient) UpdateWorkflowStats(ctx context.Context, id string, processed, errors, lag uint64) error {
 	payload := map[string]any{
 		"processed": processed,

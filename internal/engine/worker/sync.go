@@ -269,6 +269,13 @@ func (w *Worker) handleRunningWorkflow(ctx context.Context, wf storage.Workflow,
 		_ = w.registry.StopEngineWithoutUpdate(ctx, wf.ID)
 		w.stopLeaseRenewal(wf.ID)
 		w.startWorkflow(ctx, wf, sctx.WorkerID)
+		return
+	}
+
+	// An answer to a pause, given on a page this worker does not serve, is
+	// kept on the workflow's record until the worker running it applies it.
+	if w.registry.ApplyHaltDecision(wf) {
+		w.logger.Info("Worker: applied an answer to a pause", "workflow_id", wf.ID, "action", wf.Halt.Decision.Action)
 	}
 }
 
@@ -353,7 +360,8 @@ func workflowRuntimeConfigDiffers(cur, next storage.Workflow) bool {
 		cur.MaxRetries != next.MaxRetries ||
 		cur.RetryInterval != next.RetryInterval ||
 		cur.ReconnectInterval != next.ReconnectInterval ||
-		cur.TraceSampleRate != next.TraceSampleRate
+		cur.TraceSampleRate != next.TraceSampleRate ||
+		cur.OnFailure != next.OnFailure
 }
 
 func (w *Worker) startWorkflow(ctx context.Context, wf storage.Workflow, workerID string) {

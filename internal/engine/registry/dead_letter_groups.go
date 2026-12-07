@@ -82,7 +82,7 @@ const (
 // set, so deliveries after a restart close them too.
 func (r *Registry) loadOpenDeadLetters(ctx context.Context, wf storage.Workflow) {
 	ds, ok := r.store().(storage.DeadLetterStore)
-	if !ok || !wf.DeadLetters {
+	if !ok || !wf.KeepsFailedMessages() {
 		return
 	}
 	for page := range openDeadLetterPages {

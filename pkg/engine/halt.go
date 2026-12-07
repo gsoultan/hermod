@@ -28,6 +28,10 @@ import (
 // the changes after it were written first.
 const MetaSkippedWhilePaused = "_hermod_skipped_while_paused"
 
+// StatusPausedOnFailure is the engine status of a workflow paused on a
+// message that failed for good, waiting for someone to retry or skip it.
+const StatusPausedOnFailure = "paused:failure"
+
 // haltPayloadCap bounds the payload a halt carries to the observer. The
 // message itself is held whole; this is only what is shown and edited.
 const haltPayloadCap = 1 << 20
@@ -38,6 +42,9 @@ var (
 	ErrNoSuchHalt = errors.New("the workflow is not paused on that message")
 	// ErrHaltDecided answers a second decision for the same pause.
 	ErrHaltDecided = errors.New("that pause has already been answered")
+	// ErrHaltNotEditable answers a retry with a payload of its own for a
+	// message that cannot take one.
+	ErrHaltNotEditable = errors.New("this message cannot be edited: its payload was too large to keep whole, or several rows failed together")
 	// errHaltInterrupted is what a paused write returns when the workflow
 	// stops. The message is not acknowledged, so the source sends it again,
 	// first, on the next start.
@@ -168,7 +175,7 @@ func (e *Engine) Resolve(id string, r Resolution) error {
 		return ErrNoSuchHalt
 	}
 	if r.Payload != nil && !e.halts.cur.Editable {
-		return errors.New("this message cannot be edited: its payload was too large to keep whole, or several rows failed together")
+		return ErrHaltNotEditable
 	}
 	select {
 	case e.halts.decide <- r:
@@ -235,7 +242,7 @@ func (e *Engine) hold(ctx context.Context, h Halt, msg hermod.Message) (Resoluti
 	e.logger.Warn("Paused on a failed message; nothing after it is written until it is retried or skipped",
 		"workflow_id", e.workflowID, "node_id", h.NodeID, "sink_id", h.SinkID,
 		"message_id", h.MessageID, "attempts", h.Attempts, "error", h.Error)
-	e.setStatus("paused")
+	e.setStatus(StatusPausedOnFailure)
 	if onHalt != nil {
 		onHalt(h)
 	}

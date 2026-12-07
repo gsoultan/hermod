@@ -23,11 +23,6 @@ const (
 	OnFailurePause         = "pause"
 )
 
-// WorkflowStatusPaused is the status of a workflow paused on a failed
-// message. It is not an error: the workflow is healthy and waiting for a
-// person.
-const WorkflowStatusPaused = "Paused on failure"
-
 // ValidOnFailure reports whether v names a choice, the empty one included.
 func ValidOnFailure(v string) bool {
 	switch v {

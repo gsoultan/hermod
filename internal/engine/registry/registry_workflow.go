@@ -433,28 +433,8 @@ func (r *Registry) StartWorkflow(id string, wf storage.Workflow) error {
 	eng.SetConfig(r.config)
 	eng.SetVHost(wf.VHost)
 
-	// Apply workflow level overrides
-	engCfg := r.config
-	if wf.MaxRetries > 0 {
-		engCfg.MaxRetries = wf.MaxRetries
-	}
-	if wf.RetryInterval != "" {
-		if d, err := parseDuration(wf.RetryInterval); err == nil {
-			engCfg.RetryInterval = d
-		}
-	}
-	if wf.ReconnectInterval != "" {
-		if d, err := parseDuration(wf.ReconnectInterval); err == nil {
-			engCfg.ReconnectInterval = d
-		}
-	}
-	engCfg.DryRun = wf.DryRun
-	// Apply the per-workflow trace sample rate BEFORE SetConfig: SetConfig copies
-	// the config by value into the engine, so any field set on engCfg afterwards
-	// would never reach the engine and per-workflow tracing would be silently
-	// ignored (the engine's RecordTraceStep early-returns when the rate is <= 0).
-	engCfg.TraceSampleRate = wf.TraceSampleRate
-	eng.SetConfig(engCfg)
+	eng.SetConfig(engineConfigFor(r.config, wf))
+	r.watchHalts(eng, wf)
 
 	// Every failed message is counted into Activity › Errors, kept or not.
 	eng.SetFailureObserver(r.failureObserver(wf))
@@ -2011,4 +1991,32 @@ func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.Wor
 			}
 		}
 	}
+}
+
+// engineConfigFor is the registry's engine config with wf's own settings laid
+// over it. Every field set here must also be compared in the worker's
+// workflowRuntimeConfigDiffers, or saving it does not reach a running engine.
+func engineConfigFor(base config.Config, wf storage.Workflow) config.Config {
+	engCfg := base
+	if wf.MaxRetries > 0 {
+		engCfg.MaxRetries = wf.MaxRetries
+	}
+	if wf.RetryInterval != "" {
+		if d, err := parseDuration(wf.RetryInterval); err == nil {
+			engCfg.RetryInterval = d
+		}
+	}
+	if wf.ReconnectInterval != "" {
+		if d, err := parseDuration(wf.ReconnectInterval); err == nil {
+			engCfg.ReconnectInterval = d
+		}
+	}
+	engCfg.DryRun = wf.DryRun
+	// Apply the per-workflow trace sample rate BEFORE SetConfig: SetConfig copies
+	// the config by value into the engine, so any field set on engCfg afterwards
+	// would never reach the engine and per-workflow tracing would be silently
+	// ignored (the engine's RecordTraceStep early-returns when the rate is <= 0).
+	engCfg.TraceSampleRate = wf.TraceSampleRate
+	engCfg.OnFailure = wf.FailureMode()
+	return engCfg
 }

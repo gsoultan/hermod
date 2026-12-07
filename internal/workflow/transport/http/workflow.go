@@ -105,6 +105,8 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/workflows/{id}", h.EditorOnly(h.inVHost(h.DeleteWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/toggle", h.OperatorOnly(h.inVHost(h.ToggleWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/drain", h.OperatorOnly(h.inVHost(h.DrainWorkflowDLQ)))
+	mux.Handle("POST /api/workflows/{id}/halt/resolve", h.OperatorOnly(h.inVHost(h.ResolveWorkflowHalt)))
+	mux.Handle("PUT /api/workflows/{id}/halt", h.AgentOnly(h.ReportWorkflowHalt))
 	mux.HandleFunc("GET /api/workflows/{id}/changes-missing", h.inVHost(h.GetChangesMissing))
 	mux.Handle("POST /api/workflows/{id}/changes-missing/resolve", h.EditorOnly(h.inVHost(h.ResolveChangesMissing)))
 	mux.Handle("POST /api/workflows/{id}/rebuild", h.EditorOnly(h.inVHost(h.RebuildWorkflow)))
@@ -1049,6 +1051,10 @@ func (h *WorkflowHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if err := settleFailureChoice(&wf); err != nil {
+		h.JsonError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := h.validateWorkflow(r.Context(), wf); err != nil {
 		h.JsonError(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1115,6 +1121,10 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 
 	nextVersion := h.latestVersion(r.Context(), id) + 1
 
+	if err := settleFailureChoice(&wf); err != nil {
+		h.JsonError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := h.validateWorkflow(r.Context(), wf); err != nil {
 		h.JsonError(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1896,6 +1906,8 @@ func stripWorkflowRuntime(wf storage.Workflow) storage.Workflow {
 	wf.TotalProcessed = 0
 	wf.TotalErrors = 0
 	wf.TotalLag = 0
+	// A pause holds a failed message's payload, which is data, not config.
+	wf.Halt = nil
 	// A provider key typed into an AI node is a credential, and a bundle is
 	// downloaded, shared and committed. A {{secret("NAME")}} reference stays.
 	// Storage moves a typed step credential into a secret when it saves one,
@@ -2162,6 +2174,12 @@ func (h *WorkflowHandler) ImportWorkflow(w http.ResponseWriter, r *http.Request)
 	var isUpdate bool
 	var saveErr error
 	wf := bundle.Workflow
+	// A pause belongs to the instance that ran it, not to the bundle.
+	wf.Halt = nil
+	if err := settleFailureChoice(&wf); err != nil {
+		h.JsonError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if existing, getErr := h.Storage.GetWorkflow(ctx, wf.ID); getErr == nil {
 		// Same rule as the sources: the lease, the owning worker and the
 		// counters describe this instance's run, not the bundle's.

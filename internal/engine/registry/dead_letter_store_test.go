@@ -266,3 +266,24 @@ func TestRetentionPurgesOldDeadLetters(t *testing.T) {
 		}
 	}
 }
+
+// The failure choice decides whether a workflow has somewhere to park a
+// message, whatever its older dead-letter switch says. Pause needs the queue
+// too: a skipped message is parked there.
+func TestTheFailureChoiceDecidesTheDeadLetterQueue(t *testing.T) {
+	reg, _ := newDeadLetterRegistry(t)
+	cases := []struct {
+		wf   storage.Workflow
+		want bool
+	}{
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailureDeadLetter}, true},
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailurePause}, true},
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailureLeaveOnSource, DeadLetters: true}, false},
+		{storage.Workflow{ID: "wf-1", DeadLetters: true}, true},
+	}
+	for _, c := range cases {
+		if got := reg.deadLetterQueue(c.wf) != nil; got != c.want {
+			t.Errorf("on_failure=%q dead_letters=%v: got a queue %v, want %v", c.wf.OnFailure, c.wf.DeadLetters, got, c.want)
+		}
+	}
+}
