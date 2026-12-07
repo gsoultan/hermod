@@ -87,6 +87,7 @@ export function useSimulation(sourcesData: any[] | undefined, savedWorkflowId?: 
             name: s.name, 
             vhost: s.vhost, 
             dead_letters: s.deadLetters,
+            on_failure: s.onFailure,
             dead_letter_key_fields: s.deadLetterKeyFields,
             dlq_threshold: s.dlqThreshold,
             prioritize_dlq: s.prioritizeDLQ,

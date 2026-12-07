@@ -53,6 +53,9 @@ func (r *Runner) Start(ctx context.Context) (err error) {
 	// The engine offers itself to the steps it runs, so a busy step is waited
 	// out rather than failing the message (see Engine.WaitOutBusy).
 	r.ctx, r.cancel = context.WithCancel(hermod.WithBusyWaiter(ctx, r.engine))
+	// A pause on a failed message ends when the engine stops, whatever
+	// context the paused write runs on (halt.go).
+	r.engine.setHaltStop(r.ctx.Done())
 
 	// Isolate the workflow: a panic in any synchronous part of the engine
 	// (e.g. the source ingestion loop) must never crash the worker process or
@@ -871,6 +874,39 @@ func bundleTargets(targets []RoutedMessage, writers int) []bundle {
 	return out
 }
 
+// handledWithoutTarget reports whether a message that routed to no sink was
+// handled all the same: written inline, parked where it failed, or dropped
+// by a filter.
+func handledWithoutTarget(m hermod.Message) bool {
+	for _, k := range []string{MetaDeliveredInline, MetaDeadLettered, MetaFiltered} {
+		if v, _ := hermod.MetadataValue(m, k); v == "true" {
+			return true
+		}
+	}
+	return false
+}
+
+// validateOrHold validates m against the workflow's schema. When the workflow
+// pauses on a failure, a message that fails validation pauses it; a retry
+// validates again, with the edited payload when there is one, and a skip
+// returns the failure, marked, so it is parked.
+func (r *Runner) validateOrHold(ctx context.Context, m hermod.Message) error {
+	for attempt := 1; ; attempt++ {
+		err := r.engine.validator.Validate(ctx, m.Data())
+		if err == nil || !r.engine.PausesOnFailure() {
+			return err
+		}
+		res, herr := r.engine.hold(ctx, Halt{NodeID: "validator", Error: err.Error(), Attempts: attempt}, m)
+		if herr != nil {
+			return herr
+		}
+		applyResolution(m, res)
+		if res.Action == HaltSkip {
+			return err
+		}
+	}
+}
+
 func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 	if m == nil {
 		return
@@ -899,6 +935,15 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 		}
 	}()
 
+	// Paused on a failed message: nothing new starts until that is answered.
+	// A stop meanwhile leaves this one on the source, like any interrupted
+	// message.
+	if err := r.engine.waitWhilePaused(ctx); err != nil {
+		rs.conclude(reply.Failed, err.Error(), m)
+		rs.uncounted = true
+		return
+	}
+
 	start := time.Now()
 	defer func() {
 		duration := time.Since(start)
@@ -924,7 +969,12 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 	// Data validation
 	if r.engine.validator != nil {
 		vstart := time.Now()
-		if err := r.engine.validator.Validate(ctx, m.Data()); err != nil {
+		if err := r.validateOrHold(ctx, m); err != nil {
+			if errors.Is(err, errHaltInterrupted) || ctx.Err() != nil {
+				rs.conclude(reply.Failed, err.Error(), m)
+				rs.uncounted = true
+				return
+			}
 			r.engine.logger.Error("Message validation failed", "workflow_id", r.engine.workflowID, "message_id", m.ID(), "error", err)
 			r.engine.UpdateNodeErrorMetric("validator", 1)
 			r.engine.RecordTraceStep(ctx, m, "validator", vstart, nil, err)
@@ -967,45 +1017,60 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 		r.engine.RecordTraceStep(ctx, m, "validator", vstart, nil, nil)
 	}
 
-	// Routing
+	// Routing. Paused on a message no sink took, a retry routes it again.
 	var targets []RoutedMessage
-	if r.engine.router != nil {
-		// Snapshot before routing, not after. For a node-graph workflow the
-		// router runs the entire traversal, so by the time it returns every
-		// node has already rewritten the message -- and the step is timestamped
-		// here, ahead of all of them. Recording the message the router was
-		// handed keeps the step's payload and its position in the trace
-		// describing the same moment.
-		var routed map[string]any
-		if r.engine.WillTrace(m) {
-			routed = m.ToMap()
+	for tries := 1; ; tries++ {
+		if r.engine.router != nil {
+			// Snapshot before routing, not after. For a node-graph workflow the
+			// router runs the entire traversal, so by the time it returns every
+			// node has already rewritten the message -- and the step is timestamped
+			// here, ahead of all of them. Recording the message the router was
+			// handed keeps the step's payload and its position in the trace
+			// describing the same moment.
+			var routed map[string]any
+			if r.engine.WillTrace(m) {
+				routed = m.ToMap()
+			}
+			rstart := time.Now()
+			t, err := r.engine.router(ctx, m)
+			if errors.Is(err, ErrWalkInterrupted) {
+				// Expected on every stop with work in flight, and handled: the
+				// message stays on the source. Not an error.
+				r.engine.logger.Info("Message left unacknowledged by the stop", "workflow_id", r.engine.workflowID,
+					"message_id", m.ID())
+				r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, err)
+				rs.conclude(reply.Failed, err.Error(), m)
+				rs.uncounted = true
+				return
+			}
+			if err != nil {
+				r.engine.logger.Error("Routing failed", "workflow_id", r.engine.workflowID, "message_id", m.ID(), "error", err)
+				r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, err)
+				rs.conclude(reply.Failed, err.Error(), m)
+				return
+			}
+			targets = t
+			r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, nil)
+		} else {
+			// Default: route to all sinks
+			targets = make([]RoutedMessage, len(r.engine.sinks))
+			for i := range r.engine.sinks {
+				m.Retain()
+				targets[i] = RoutedMessage{SinkIndex: i, Message: m}
+			}
 		}
-		rstart := time.Now()
-		t, err := r.engine.router(ctx, m)
-		if errors.Is(err, ErrWalkInterrupted) {
-			// Expected on every stop with work in flight, and handled: the
-			// message stays on the source. Not an error.
-			r.engine.logger.Info("Message left unacknowledged by the stop", "workflow_id", r.engine.workflowID,
-				"message_id", m.ID())
-			r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, err)
-			rs.conclude(reply.Failed, err.Error(), m)
+		if len(targets) > 0 || !r.engine.PausesOnFailure() || !r.engine.hasSinks() || handledWithoutTarget(m) {
+			break
+		}
+		res, herr := r.engine.hold(ctx, Halt{Error: errNoSinkReached, Attempts: tries}, m)
+		if herr != nil {
+			rs.conclude(reply.Failed, herr.Error(), m)
 			rs.uncounted = true
 			return
 		}
-		if err != nil {
-			r.engine.logger.Error("Routing failed", "workflow_id", r.engine.workflowID, "message_id", m.ID(), "error", err)
-			r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, err)
-			rs.conclude(reply.Failed, err.Error(), m)
-			return
-		}
-		targets = t
-		r.engine.RecordTraceStepSnapshot(ctx, m, "router", rstart, nil, routed, nil)
-	} else {
-		// Default: route to all sinks
-		targets = make([]RoutedMessage, len(r.engine.sinks))
-		for i := range r.engine.sinks {
-			m.Retain()
-			targets[i] = RoutedMessage{SinkIndex: i, Message: m}
+		applyResolution(m, res)
+		if res.Action == HaltSkip {
+			break
 		}
 	}
 

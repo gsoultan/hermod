@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
-import { Stepper, Button, Group, Stack, Card, Text, Divider, Alert, Fieldset, TextInput, Checkbox, ActionIcon, Tooltip } from '@mantine/core';
+import { Stepper, Button, Group, Stack, Card, Text, Divider, Alert, Fieldset, Checkbox, ActionIcon, Tooltip } from '@mantine/core';
 import { IconCheck, IconDatabase, IconActivity, IconInfoCircle, IconRefresh, IconPlayerPlay, IconDeviceFloppy } from '@tabler/icons-react';
 import { SourceBasics } from '../workflow/Source/SourceBasics';
 import { SourceConfigFields } from '../workflow/Source/SourceConfigFields';
@@ -7,6 +7,7 @@ import { validateName, validateType, validateVHost } from '@/hooks/useEntityBasi
 import { missingConnectionFields } from '@/lib/connectorRequirements';
 import { saveBlockedReason, type PreflightReport } from '@/lib/preflight';
 import { ChangeCaptureReadiness } from './ChangeCaptureReadiness';
+import { ReconnectWaitsInput } from '../shared/ReconnectWaitsInput';
 
 interface SourceWizardProps {
   source: any;
@@ -217,12 +218,9 @@ export function SourceWizard({
               </Text>
               <Divider />
               <Fieldset legend="Auto-Recovery" radius="md">
-                <TextInput
-                  label="If the connection drops, retry after…"
-                  placeholder="1s, 5s, 30s, 1m"
-                  description="Waits between reconnection attempts, shortest first. Leave empty to use the defaults shown."
+                <ReconnectWaitsInput
                   value={source.config.reconnect_intervals || ''}
-                  onChange={(e) => updateConfig('reconnect_intervals', e.target.value)}
+                  onChange={(v) => updateConfig('reconnect_intervals', v)}
                 />
               </Fieldset>
               {source.type === 'postgres' && (

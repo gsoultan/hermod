@@ -111,6 +111,7 @@ export function useWorkflowMutations(
         status: s.workflowStatus,
         worker_id: s.workerID,
         dead_letters: s.deadLetters,
+        on_failure: s.onFailure,
         dead_letter_key_fields: s.deadLetterKeyFields,
         dlq_threshold: s.dlqThreshold,
         prioritize_dlq: s.prioritizeDLQ,

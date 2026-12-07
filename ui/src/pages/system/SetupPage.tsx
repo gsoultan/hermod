@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { DurationInput } from '@/components/shared/DurationInput'
+import { durationError } from '@/utils/duration'
 import { Title, Text, TextInput, Select, Button, Paper, Stack, Container, Group, PasswordInput, Alert, Progress, Checkbox, NumberInput, Stepper, SimpleGrid, ActionIcon, Tooltip } from '@mantine/core'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { IconDatabase, IconUser, IconSettings, IconPlug, IconCheck, IconCopy, IconRefresh, IconSearch, IconEye, IconEyeOff } from '@tabler/icons-react'
@@ -75,7 +77,6 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
   // Engine settings
   const [maxRetries, setMaxRetries] = useState(3)
   const [retryInterval, setRetryInterval] = useState('1s')
-  const [reconnectInterval, setReconnectInterval] = useState('5s')
 
   // Buffer settings
   const [bufferType, setBufferType] = useState('ring_buffer')
@@ -222,8 +223,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
         config: {
           engine: {
             max_retries: maxRetries,
-            retry_interval: retryInterval,
-            reconnect_interval: reconnectInterval
+            retry_interval: retryInterval
           },
           buffer: {
             type: bufferType,
@@ -740,10 +740,11 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
             <Stepper.Step label="System" description="Config" icon={<IconSettings size={18} />}>
               <Stack gap="md">
                 <Title order={4}>Engine Settings</Title>
-                <SimpleGrid cols={3} spacing="md" verticalSpacing="md">
-                  <NumberInput label="Max Retries" description="Maximum retry attempts." value={maxRetries} onChange={(val) => setMaxRetries(Number(val))} />
-                  <TextInput label="Retry Interval" description="Delay between retries." placeholder="1s" value={retryInterval} onChange={(e) => setRetryInterval(e.currentTarget.value)} />
-                  <TextInput label="Reconnect Interval" description="Broker reconnect delay." placeholder="5s" value={reconnectInterval} onChange={(e) => setReconnectInterval(e.currentTarget.value)} />
+                {/* The defaults for every workflow; each workflow can set its own under "When a message fails".
+                    No reconnect wait here: each source keeps its own. Read with Go's time.ParseDuration, so no days. */}
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md" verticalSpacing="md">
+                  <NumberInput label="Tries per message" description="The first try counts. 1 means no retry." min={1} value={maxRetries} onChange={(val) => setMaxRetries(Math.max(1, Number(val) || 1))} />
+                  <DurationInput label="Wait before trying again" description="Each retry waits this much longer than the one before." value={retryInterval} onChange={setRetryInterval} allowDays={false} />
                 </SimpleGrid>
 
                 <Title order={4} mt="xs">Buffer Configuration</Title>
@@ -927,7 +928,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
               <Button variant="default" onClick={prevStep}>Back</Button>
             )}
             {activeStep < 4 ? (
-              <Button onClick={nextStep} disabled={(activeStep === 0 && !canDbNext) || (activeStep === 1 && !canAdminNext)}>
+              <Button onClick={nextStep} disabled={(activeStep === 0 && !canDbNext) || (activeStep === 1 && !canAdminNext) || (activeStep === 2 && durationError(retryInterval, false) !== null)}>
                 Next Step
               </Button>
             ) : (

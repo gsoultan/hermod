@@ -1,3 +1,4 @@
+import type { WorkflowHalt } from '@/lib/workflowHalt';
 export interface Source {
   id: string;
   name: string;
@@ -38,6 +39,10 @@ export interface Workflow {
   created_at?: string;
   updated_at?: string;
   worker_id?: string;
+  /** What happens to a message after its last try. */
+  on_failure?: 'dead_letter' | 'leave_on_source' | 'pause';
+  /** Set while the flow is paused on a message that failed for good. */
+  halt?: WorkflowHalt;
 }
 
 export interface Worker {

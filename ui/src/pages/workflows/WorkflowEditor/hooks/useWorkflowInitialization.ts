@@ -19,6 +19,8 @@ export function toStoreValues(workflow: any): any {
     active: workflow.active || false,
     workflowStatus: workflow.status || 'Stopped',
     deadLetters: workflow.dead_letters || false,
+    // A workflow saved before the choice existed says it with the switch.
+    onFailure: workflow.on_failure || (workflow.dead_letters ? 'dead_letter' : 'leave_on_source'),
     deadLetterKeyFields: workflow.dead_letter_key_fields || [],
     dlqThreshold: workflow.dlq_threshold || 0,
     prioritizeDLQ: workflow.prioritize_dlq || false,

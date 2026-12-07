@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
+import { PausedOnFailureCard } from '@/components/flows/PausedOnFailureCard';
 import { 
   ReactFlowProvider,
   useNodesState,
@@ -226,6 +227,12 @@ export function WorkflowDetailPage() {
       const data = await res.json();
       return data;
     },
+    // A flow paused on a failed message is waiting for someone: read it
+    // often enough that the card appears, and goes once it is answered.
+    refetchInterval: (q) => {
+      const wf = q.state.data as any;
+      return wf?.halt || String(wf?.status ?? '').startsWith('paused') ? 5_000 : 30_000;
+    },
   });
   const flowActions = useFlowActions(id, workflow?.name);
 
@@ -410,6 +417,12 @@ export function WorkflowDetailPage() {
   };
 
   const connectionNames = useConnectionNames((workflow as any)?.vhost, Boolean(workflow));
+  // The step a paused flow is held at: the failed step, or the sink node
+  // writing to the sink that refused the message.
+  const halt = (workflow as any)?.halt;
+  const pausedNodeId = halt
+    ? (halt.node_id || (workflow as any)?.nodes?.find((n: any) => n.type === 'sink' && n.ref_id === halt.sink_id)?.id)
+    : undefined;
 
   if (isWorkflowLoading) {
     return <Flex align="center" justify="center" h="100vh"><Text>Loading workflow details...</Text></Flex>;
@@ -536,6 +549,13 @@ export function WorkflowDetailPage() {
 
         <ChangesMissingCard workflowId={id} canEdit={canEdit} />
 
+        <PausedOnFailureCard
+          workflowId={id}
+          halt={(workflow as any)?.halt}
+          canOperate={canOperate}
+          nameOf={(ref) => connectionNames?.[ref]}
+        />
+
         {pendingProposals > 0 && activeTab !== 'tuning' && (
           <Alert
             mt="md"
@@ -603,6 +623,7 @@ export function WorkflowDetailPage() {
                   // A run can be opened only when its trace was kept.
                   onOpenRun={(workflow as any)?.trace_sample_rate > 0 ? openRun : undefined}
                   onOpenNode={(node) => setOpenNodeId(node.id)}
+                  pausedNodeId={pausedNodeId}
                   nodes={nodes}
                   edges={edges}
                   onNodesChange={onNodesChange}

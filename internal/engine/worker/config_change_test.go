@@ -51,6 +51,7 @@ func TestWorkflowRuntimeConfigDiffersOnEveryEngineField(t *testing.T) {
 		{"RetryInterval", func(w *storage.Workflow) { w.RetryInterval = "1s" }},
 		{"ReconnectInterval", func(w *storage.Workflow) { w.ReconnectInterval = "10s" }},
 		{"TraceSampleRate", func(w *storage.Workflow) { w.TraceSampleRate = 1.0 }},
+		{"OnFailure", func(w *storage.Workflow) { w.OnFailure = storage.OnFailurePause }},
 	}
 
 	for _, tt := range tests {

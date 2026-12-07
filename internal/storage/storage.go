@@ -167,6 +167,14 @@ type Workflow struct {
 	// which record a dead letter is, so a record that fails again is counted
 	// on its row instead of kept twice. Empty, the whole payload decides.
 	DeadLetterKeyFields []string `json:"dead_letter_key_fields,omitempty" bson:"dead_letter_key_fields,omitempty"`
+	// OnFailure is what happens to a message that still fails after its last
+	// try: OnFailureDeadLetter, OnFailureLeaveOnSource or OnFailurePause.
+	// Empty, DeadLetters decides, as it did before the choice existed; read it
+	// through FailureMode.
+	OnFailure string `json:"on_failure,omitempty" bson:"on_failure,omitempty"`
+	// Halt is the pause the workflow is in, when it is paused on a failed
+	// message. Saving the workflow never writes it; see WorkflowHaltStore.
+	Halt *WorkflowHalt `json:"halt,omitempty" bson:"halt,omitempty"`
 	// PrioritizeDLQ replays the workflow's waiting dead letters each time it
 	// starts. It needs DeadLetters.
 	PrioritizeDLQ     bool         `json:"prioritize_dlq,omitempty"`

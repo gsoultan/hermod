@@ -101,7 +101,9 @@ func (r *Registry) ReplayWaitingDeadLetters(ctx context.Context, wf storage.Work
 	d := drain{r: r, ds: ds, wf: wf, by: by}
 	for ctx.Err() == nil {
 		page, _, err := ds.ListDeadLetters(ctx, storage.DeadLetterFilter{
-			WorkflowID: wf.ID, Status: storage.DeadLetterQueued, Limit: drainPage, Offset: d.left,
+			// Oldest first, so changes to one record reach the sink in the
+			// order they were made.
+			WorkflowID: wf.ID, Status: storage.DeadLetterQueued, OldestFirst: true, Limit: drainPage, Offset: d.left,
 		})
 		if err != nil {
 			r.logger.Error("Could not list the dead letters to drain", "workflow_id", wf.ID, "error", err)

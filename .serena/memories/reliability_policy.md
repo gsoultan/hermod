@@ -1,5 +1,10 @@
 # The workflow Reliability Policy
 
+The editor's "Reliability Policy" box is now "When a message fails"
+(`FailureHandlingPanel.tsx`), and the dead-letter switch is one of three
+choices in `on_failure`; see [pause_on_failure](pause_on_failure.md). Dry-Run
+moved to the "Where it runs" box. What follows still holds for each setting.
+
 Four settings in the editor's Settings tab (`SidebarDrawer.tsx`, "Reliability
 Policy"): **Keep failed messages on the Dead Letters page** (`dead_letters`; it
 replaced the Dead Letter Sink picker), **DLQ Alert Threshold**, **Replay dead
@@ -127,7 +132,8 @@ message replayed or discarded on the page stayed in that sink and a later drain
 sent it again. Now both replay from the store (`dead_letter_drain.go`): one at a
 time, from the failing node, settling each delivered one, stopping after 5
 failures in a row, guarded per dead letter by `replayingDeadLetters` so the
-page's Replay and a drain never deliver one twice. `PurgeDeadLetters` removes
+page's Replay and a drain never deliver one twice. A drain replays oldest
+first (`OldestFirst`), so changes to one record arrive in the order made. `PurgeDeadLetters` removes
 only settled letters, because a waiting one has no other copy.
 
 Legacy `dead_letter_sink_id` is read as on: `Workflow.UnmarshalJSON`, the SQL

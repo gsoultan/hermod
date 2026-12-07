@@ -260,6 +260,28 @@ func nodeWritesInline(node *storage.WorkflowNode) bool {
 	return seq
 }
 
+// holdUntilAnswered pauses the workflow on a node that failed, when the
+// workflow pauses on a failure, and runs the node again on each retry. It
+// returns the last run's results. A skip returns the failure, with the message
+// marked, so the park below keeps it; a stop returns the failure as it is, and
+// the message stays on the source.
+func (t *WorkflowTraversal) holdUntilAnswered(ctx context.Context, idx int, node *storage.WorkflowNode, msg hermod.Message,
+	msgs []hermod.Message, branch string, err error) ([]hermod.Message, string, error) {
+	for attempt := 1; err != nil && ctx.Err() == nil && t.Eng != nil; attempt++ {
+		res, held, herr := t.Eng.HoldNodeFailure(ctx, node.ID, msg, err, attempt)
+		if !held || herr != nil || res.Action == pkgengine.HaltSkip {
+			return msgs, branch, err
+		}
+		// What the failed run produced is discarded: the retry's output is the
+		// node's answer.
+		for _, m := range msgs {
+			m.Release()
+		}
+		msgs, branch, err = t.runNode(ctx, idx, node, msg)
+	}
+	return msgs, branch, err
+}
+
 func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -316,6 +338,7 @@ func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	defer currMsg.Release()
 
 	msgs, branch, err := t.runNode(ctx, idx, currNode, currMsg)
+	msgs, branch, err = t.holdUntilAnswered(ctx, idx, currNode, currMsg, msgs, branch, err)
 
 	// Deferred, not trailing. This function recovers from panics in everything
 	// below — which is deliberate, so one bad node cannot take the worker with

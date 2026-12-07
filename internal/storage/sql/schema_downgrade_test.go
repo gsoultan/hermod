@@ -266,7 +266,13 @@ import (
 // summary of failures whose messages live elsewhere (dead letters, runs).
 // After a rollback the table simply stops growing, and the newer binary
 // carries on counting into it when it returns.
-const knownSchemaFingerprint = "b77e4181eae47d22d877aa0e86867420ae455f82f118e60a24abe8295012c03c"
+//
+// workflows.on_failure and workflows.halt left it alone too. An older binary
+// never reads or writes either column: its saves leave the choice as it was,
+// and it runs the workflow by dead_letters, which the editor keeps true for
+// "pause". So after a rollback a paused workflow parks failures instead of
+// pausing, and its banner is not shown, until the newer binary returns.
+const knownSchemaFingerprint = "51ad95bb178d3816862038d5ffdffc82a0ff45b46b3cca273c50fb0ed1d69073"
 
 func TestSchemaVersionIsReconsideredWhenTheSchemaChanges(t *testing.T) {
 	if got := SchemaFingerprint(); got != knownSchemaFingerprint {

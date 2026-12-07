@@ -13,6 +13,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -110,6 +111,13 @@ func (s *memDeadLetters) ListDeadLetters(_ context.Context, f storage.DeadLetter
 		}
 		out = append(out, d)
 	}
+	// The order the real stores give: newest first unless asked otherwise.
+	slices.SortStableFunc(out, func(a, b storage.DeadLetter) int {
+		if f.OldestFirst {
+			return a.FailedAt.Compare(b.FailedAt)
+		}
+		return b.FailedAt.Compare(a.FailedAt)
+	})
 	total := len(out)
 	out = out[min(f.Offset, len(out)):]
 	if f.Limit > 0 && len(out) > f.Limit {
@@ -263,6 +271,27 @@ func TestRetentionPurgesOldDeadLetters(t *testing.T) {
 	for _, cutoff := range st.purged {
 		if age := before.Sub(cutoff); age < 47*time.Hour || age > 49*time.Hour {
 			t.Fatalf("cutoff is %v ago, want 48h", age)
+		}
+	}
+}
+
+// The failure choice decides whether a workflow has somewhere to park a
+// message, whatever its older dead-letter switch says. Pause needs the queue
+// too: a skipped message is parked there.
+func TestTheFailureChoiceDecidesTheDeadLetterQueue(t *testing.T) {
+	reg, _ := newDeadLetterRegistry(t)
+	cases := []struct {
+		wf   storage.Workflow
+		want bool
+	}{
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailureDeadLetter}, true},
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailurePause}, true},
+		{storage.Workflow{ID: "wf-1", OnFailure: storage.OnFailureLeaveOnSource, DeadLetters: true}, false},
+		{storage.Workflow{ID: "wf-1", DeadLetters: true}, true},
+	}
+	for _, c := range cases {
+		if got := reg.deadLetterQueue(c.wf) != nil; got != c.want {
+			t.Errorf("on_failure=%q dead_letters=%v: got a queue %v, want %v", c.wf.OnFailure, c.wf.DeadLetters, got, c.want)
 		}
 	}
 }

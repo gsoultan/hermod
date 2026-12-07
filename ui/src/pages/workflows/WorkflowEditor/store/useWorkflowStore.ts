@@ -14,6 +14,9 @@ import type { EdgePause } from '../live/edgePauses';
 import type { RunProgress, RunReplay } from '../live/runProgress';
 import { remapBranchEdges } from '../nodes/branchHandleId';
 
+/** What a workflow does with a message after its last try. */
+export type OnFailure = 'dead_letter' | 'leave_on_source' | 'pause';
+
 /** The graph a simulation ran on, as it stood when the run was asked for. */
 export interface SimulationGraph {
   nodes: Node[];
@@ -74,6 +77,12 @@ export interface WorkflowState {
 
   /** Keep messages the workflow cannot deliver on the Dead Letters page. */
   deadLetters: boolean;
+  /**
+   * What happens to a message after its last try: park it on the Dead
+   * Letters page, leave it on the source, or pause the workflow on it.
+   * deadLetters follows it, for clients that still read only the switch.
+   */
+  onFailure: OnFailure;
   // deadLetterKeyFields name the payload fields that say which record a
   // dead letter is, so repeated failures of one record count into one row.
   deadLetterKeyFields: string[];
@@ -179,6 +188,7 @@ export interface WorkflowState {
   setPulseEnabled: (val: boolean) => void;
 
   setDeadLetters: (on: boolean) => void;
+  setOnFailure: (mode: OnFailure) => void;
   setDeadLetterKeyFields: (fields: string[]) => void;
   setDlqThreshold: (threshold: number) => void;
   setPrioritizeDLQ: (prioritize: boolean) => void;
@@ -267,6 +277,7 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   complianceReportOpened: false,
 
   deadLetters: true,
+  onFailure: 'dead_letter',
   deadLetterKeyFields: [],
   dlqThreshold: 0,
   prioritizeDLQ: false,
@@ -392,7 +403,13 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   setComplianceReportOpened: (complianceReportOpened) => set({ complianceReportOpened }),
   setPulseEnabled: (val) => set({ pulseEnabled: val }),
 
-  setDeadLetters: (deadLetters) => set({ deadLetters }),
+  setDeadLetters: (deadLetters) => set({ deadLetters, onFailure: deadLetters ? 'dead_letter' : 'leave_on_source' }),
+  setOnFailure: (onFailure) => set((st) => ({
+    onFailure,
+    deadLetters: onFailure !== 'leave_on_source',
+    // Nothing is parked, so there is nothing to replay on startup.
+    prioritizeDLQ: onFailure === 'leave_on_source' ? false : st.prioritizeDLQ,
+  })),
   setDeadLetterKeyFields: (deadLetterKeyFields) => set({ deadLetterKeyFields }),
   setDlqThreshold: (dlqThreshold) => set({ dlqThreshold }),
   setPrioritizeDLQ: (prioritizeDLQ) => set({ prioritizeDLQ }),

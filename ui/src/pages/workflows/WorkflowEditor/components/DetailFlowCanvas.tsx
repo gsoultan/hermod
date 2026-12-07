@@ -60,7 +60,8 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
   const simulation = live.simulation;
   const simulationColor = simulation ? SIMULATION_STATUS_STYLE[simulation.status].color : null;
   const reached = simulation && simulation.status !== 'skipped';
-  const ring = live.cbStatus === 'open' ? 'red' : simulationColor ?? live.problemColor ?? (!run && live.errorCount > 0 ? 'orange' : null);
+  // The step a paused flow is held at: the failed message waits here.
+  const ring = data.pausedHere || live.cbStatus === 'open' ? 'red' : simulationColor ?? live.problemColor ?? (!run && live.errorCount > 0 ? 'orange' : null);
   return (
     <Paper
       radius="md"
@@ -68,7 +69,7 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
       data-simulation={simulation?.status}
       data-run={run?.state}
       style={{
-        border: ring ? `${live.problemColor ? 3 : 2}px solid var(--mantine-color-${ring}-6)` : undefined,
+        border: ring ? `${live.problemColor || data.pausedHere ? 3 : 2}px solid var(--mantine-color-${ring}-6)` : undefined,
         boxShadow: reached ? `0 0 0 4px var(--mantine-color-${simulationColor}-light)` : undefined,
         opacity: simulation?.status === 'skipped' ? 0.65 : undefined,
         filter: simulation?.status === 'skipped' ? 'grayscale(1)' : undefined,
@@ -267,6 +268,8 @@ interface DetailFlowCanvasProps {
   onOpenRun?: (runId: string) => void;
   /** Opens a step's settings, read only. A click on a control in the card is the control's. */
   onOpenNode?: (node: Node) => void;
+  /** The step a paused flow is held at, outlined in red. */
+  pausedNodeId?: string;
 }
 
 /** Each step's name as its card shows it. */
@@ -280,7 +283,7 @@ function stepNames(nodes: readonly Node[]): Record<string, string> {
   return out;
 }
 
-export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames, schedule, onOpenRun, onOpenNode }: DetailFlowCanvasProps) {
+export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, setNodes, connectionNames, schedule, onOpenRun, onOpenNode, pausedNodeId }: DetailFlowCanvasProps) {
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === 'dark';
   const { zoomIn, zoomOut, fitView, setViewport, getNodesBounds, setCenter } = useReactFlow();
@@ -294,7 +297,10 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
   const named = useMemo(() => {
     const withNames = nodes.map((n: Node) => {
       const name = connectionNames?.[(n.data as any)?.ref_id];
-      return name || phone ? { ...n, data: { ...n.data, ...(name ? { connectionName: name } : {}), vertical: phone || undefined } } : n;
+      const pausedHere = n.id === pausedNodeId || undefined;
+      return name || phone || pausedHere
+        ? { ...n, data: { ...n.data, ...(name ? { connectionName: name } : {}), vertical: phone || undefined, pausedHere } }
+        : n;
     });
     if (!phone) return withNames;
     const g = new dagre.graphlib.Graph();
@@ -310,7 +316,7 @@ export function DetailFlowCanvas({ nodes, edges, onNodesChange, onEdgesChange, s
       const p = g.node(n.id);
       return p ? { ...n, position: { x: p.x - 120, y: p.y - heightOf(n) / 2 } } : n;
     });
-  }, [nodes, edges, connectionNames, phone]);
+  }, [nodes, edges, connectionNames, phone, pausedNodeId]);
 
   // A phone opens at the top of the flow, where it starts, at a size that can
   // be read. A flow with many branches is wider than the screen; shrinking it

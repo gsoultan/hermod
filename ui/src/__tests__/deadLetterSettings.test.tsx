@@ -7,9 +7,9 @@ import { SidebarDrawer } from '@/pages/workflows/WorkflowEditor/components/Sideb
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore'
 
 /**
- * Workflow settings: a workflow keeps the messages it cannot deliver on the
- * Dead Letters page, or leaves them on the source. There is no dead letter
- * sink to pick any more.
+ * Workflow settings: after its last try a message is parked on the Dead
+ * Letters page, left on the source, or holds the workflow paused. There is no
+ * dead letter sink to pick any more.
  */
 describe('workflow settings: dead letters', () => {
   const initialState = useWorkflowStore.getState()
@@ -37,7 +37,7 @@ describe('workflow settings: dead letters', () => {
     expect(initialState.deadLetters).toBe(true)
     renderDrawer()
 
-    expect(screen.getByRole('switch', { name: /keep failed messages on the dead letters page/i })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /park it and keep going/i })).toBeChecked()
     expect(screen.queryByRole('combobox', { name: /dead letter sink/i })).not.toBeInTheDocument()
   })
 
@@ -49,10 +49,10 @@ describe('workflow settings: dead letters', () => {
     const replay = screen.getByRole('checkbox', { name: /replay dead letters on startup/i })
     expect(replay).toBeEnabled()
 
-    await user.click(screen.getByRole('switch', { name: /keep failed messages on the dead letters page/i }))
+    await user.click(screen.getByRole('radio', { name: /leave it on the source and keep going/i }))
 
-    expect(useWorkflowStore.getState().deadLetters).toBe(false)
-    expect(screen.getByText(/stay on the source and are retried/i)).toBeInTheDocument()
+    expect(useWorkflowStore.getState()).toMatchObject({ deadLetters: false, onFailure: 'leave_on_source' })
+    expect(screen.getByTestId('failure-summary')).toHaveTextContent(/leaves it on the source to come back after a restart/i)
     expect(screen.getByRole('checkbox', { name: /replay dead letters on startup/i })).toBeDisabled()
   })
 })
@@ -88,7 +88,7 @@ describe('workflow settings: record key fields', () => {
   })
 
   it('is disabled when dead letters are off', () => {
-    useWorkflowStore.setState({ deadLetters: false })
+    useWorkflowStore.setState({ deadLetters: false, onFailure: 'leave_on_source' })
     render(
       <MantineProvider>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

@@ -1174,6 +1174,7 @@ func (s *mongoStorage) CreateWorkflow(ctx context.Context, wf storage.Workflow) 
 		"cpu_request":            wf.CPURequest,
 		"memory_request":         wf.MemoryRequest,
 		"throughput_request":     wf.ThroughputRequest,
+		"on_failure":             wf.OnFailure,
 	})
 	return err
 }
@@ -1217,7 +1218,20 @@ func (s *mongoStorage) UpdateWorkflow(ctx context.Context, wf storage.Workflow) 
 		"cpu_request":            wf.CPURequest,
 		"memory_request":         wf.MemoryRequest,
 		"throughput_request":     wf.ThroughputRequest,
+		"on_failure":             wf.OnFailure,
 	}})
+	return err
+}
+
+// SetWorkflowHalt records the pause the workflow is in; nil clears it. It is
+// the only write of the field: UpdateWorkflow leaves it alone.
+func (s *mongoStorage) SetWorkflowHalt(ctx context.Context, id string, h *storage.WorkflowHalt) error {
+	coll := s.db.Collection("workflows")
+	update := bson.M{"$unset": bson.M{"halt": ""}}
+	if h != nil {
+		update = bson.M{"$set": bson.M{"halt": h}}
+	}
+	_, err := coll.UpdateOne(ctx, bson.M{"_id": id}, update)
 	return err
 }
 

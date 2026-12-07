@@ -34,7 +34,7 @@ const deadLetterWriteTimeout = 10 * time.Second
 // letters, or nil when it does not or the backend cannot keep them. The
 // engine parks a message by writing it here.
 func (r *Registry) deadLetterQueue(wf storage.Workflow) hermod.Sink {
-	if !wf.DeadLetters {
+	if !wf.KeepsFailedMessages() {
 		return nil
 	}
 	ds, ok := r.store().(storage.DeadLetterStore)

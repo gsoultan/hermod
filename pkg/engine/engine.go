@@ -125,6 +125,10 @@ type Engine struct {
 
 	// outcomes is the workflow log's summary of what became of its messages.
 	outcomes *outcomeReport
+
+	// halts is the pause on a failed message, when the workflow pauses on one
+	// (halt.go).
+	halts halts
 }
 
 func NewEngine(source hermod.Source, sinks []hermod.Sink, buffer hermod.Producer) *Engine {

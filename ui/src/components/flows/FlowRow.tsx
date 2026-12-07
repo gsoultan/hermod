@@ -20,8 +20,11 @@ interface FlowRowProps {
 }
 
 /** State of a flow in a pill: Running, Stopped, or the engine's word for what is wrong. */
-export function flowState(flow: Pick<Workflow, 'active' | 'status'>): { tone: Tone; label: string } {
+export function flowState(flow: Pick<Workflow, 'active' | 'status'> & Pick<Partial<Workflow>, 'halt'>): { tone: Tone; label: string } {
   if (!flow.active) return { tone: 'off', label: 'Off' };
+  // The pause is on the flow's record whichever worker runs it; the status
+  // column is written only by an engine in the platform's own process.
+  if (flow.halt) return { tone: 'warn', label: 'Paused on failure' };
   if (isStopped(flow)) return { tone: 'err', label: 'Stopped' };
   const { label, color } = normalizeWorkflowStatus(flow.status);
   // Switched on with no word yet from the engine: say On, not Unknown.

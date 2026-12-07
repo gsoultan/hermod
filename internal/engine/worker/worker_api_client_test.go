@@ -12,10 +12,13 @@ package worker
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gsoultan/hermod/internal/storage"
 )
 
 // TestWorkerAPIClientDoRequestNilBody ensures that requests without a body
@@ -99,4 +102,28 @@ func TestWorkerAPIClientPing(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A worker reports the pause its workflow is in to the platform, which keeps
+// it for the page, and clears it with a null when the pause is answered.
+func TestWorkerAPIClientReportsAPauseAndClearsIt(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(b)))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	c := NewWorkerAPIClient(srv.URL, "")
+	var _ storage.WorkflowHaltStore = c
+
+	if err := c.SetWorkflowHalt(t.Context(), "wf-1", &storage.WorkflowHalt{ID: "h-1", Error: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetWorkflowHalt(t.Context(), "wf-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !strings.HasPrefix(got[0], `PUT /api/workflows/wf-1/halt {"id":"h-1"`) || got[1] != "PUT /api/workflows/wf-1/halt null" {
+		t.Fatalf("sent %q", got)
+	}
 }

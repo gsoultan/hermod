@@ -12,6 +12,7 @@ package registry
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +165,27 @@ func TestAWorkflowReplaysItsDeadLettersWhenItStarts(t *testing.T) {
 	}
 	if got := sinks["snk-out"].count(); got != 1 {
 		t.Fatalf("the sink received %d messages, want the 1 replayed", got)
+	}
+}
+
+// A drain replays the oldest dead letter first. Newest first, an UPDATE and
+// the DELETE that followed it for the same row reached the destination in the
+// wrong order, and the row the DELETE removed came back.
+func TestDrainingReplaysTheOldestDeadLetterFirst(t *testing.T) {
+	out := &pipeSink{name: "out"}
+	reg, st := drainRegistry(t, out)
+	wf := replayWorkflow()
+	wf.DeadLetters = true
+	older, newer := waiting("dl-older", wf.ID, "fix"), waiting("dl-newer", wf.ID, "fix")
+	newer.FailedAt = older.FailedAt.Add(time.Minute)
+	_ = st.PutDeadLetter(t.Context(), newer)
+	_ = st.PutDeadLetter(t.Context(), older)
+
+	if replayed, _ := reg.ReplayWaitingDeadLetters(t.Context(), wf, "drain"); replayed != 2 {
+		t.Fatalf("replayed %d, want 2", replayed)
+	}
+	got := out.received()
+	if len(got) != 2 || !strings.Contains(fmt.Sprint(got[0]["after"]), "dl-older") || !strings.Contains(fmt.Sprint(got[1]["after"]), "dl-newer") {
+		t.Fatalf("the sink received %v, want dl-older then dl-newer", got)
 	}
 }

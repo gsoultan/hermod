@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
+	"github.com/gsoultan/hermod/pkg/infra/ackwatermark"
 	"github.com/rabbitmq/rabbitmq-stream-go-client/pkg/amqp"
 	"github.com/rabbitmq/rabbitmq-stream-go-client/pkg/stream"
 )
@@ -37,6 +38,9 @@ type RabbitMQStreamSource struct {
 	errs         chan error
 	mu           sync.Mutex
 	lastOffset   int64
+	// acked holds the offsets handed out and not yet all acknowledged. The
+	// stored offset moves only through the acknowledged prefix.
+	acked ackwatermark.Tracker
 }
 
 // messageID extracts a stable message identifier from an AMQP message. It uses
@@ -95,7 +99,9 @@ func (s *RabbitMQStreamSource) ensureConnected() error {
 		hmsg.SetID(messageID(amqpMsg))
 
 		if consumerContext.Consumer != nil {
-			hmsg.SetMetadata("rabbitmq_stream_offset", strconv.FormatInt(consumerContext.Consumer.GetOffset(), 10))
+			offset := consumerContext.Consumer.GetOffset()
+			hmsg.SetMetadata("rabbitmq_stream_offset", strconv.FormatInt(offset, 10))
+			s.noteEmitted(offset)
 		}
 
 		// Try to unmarshal JSON into Data() for dynamic structure
@@ -180,27 +186,51 @@ func (s *RabbitMQStreamSource) Read(ctx context.Context) (hermod.Message, error)
 }
 
 func (s *RabbitMQStreamSource) Ack(ctx context.Context, msg hermod.Message) error {
-	if msg == nil {
+	offset, ok := s.settle(msg)
+	if !ok {
 		return nil
 	}
-	offsetStr := msg.Metadata()["rabbitmq_stream_offset"]
-	if offsetStr == "" {
-		return nil
-	}
-
-	offset, err := strconv.ParseInt(offsetStr, 10, 64)
-	if err != nil {
-		return fmt.Errorf("failed to parse rabbitmq stream offset: %w", err)
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	s.lastOffset = offset
 	if s.consumer != nil {
 		return s.consumer.StoreCustomOffset(offset)
 	}
 	return nil
+}
+
+// noteEmitted tracks an offset handed to the engine, in stream order.
+func (s *RabbitMQStreamSource) noteEmitted(offset int64) {
+	o := strconv.FormatInt(offset, 10)
+	s.acked.Emitted(o, o)
+}
+
+// settle marks msg acknowledged and returns the offset to store, when the
+// run of acknowledged messages from the oldest outstanding one moved. A later
+// message acknowledged ahead of an earlier one moves nothing: storing its
+// offset would make a restart skip the earlier one, still being retried or
+// held by a paused workflow.
+func (s *RabbitMQStreamSource) settle(msg hermod.Message) (int64, bool) {
+	if msg == nil {
+		return 0, false
+	}
+	o := msg.Metadata()["rabbitmq_stream_offset"]
+	if o == "" {
+		return 0, false
+	}
+	before := s.acked.Mark()
+	s.acked.Ack(o)
+	mark := s.acked.Mark()
+	if mark == "" || mark == before {
+		return 0, false
+	}
+	offset, err := strconv.ParseInt(mark, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	s.mu.Lock()
+	s.lastOffset = offset
+	s.mu.Unlock()
+	return offset, true
 }
 
 func (s *RabbitMQStreamSource) Sample(ctx context.Context, table string) (hermod.Message, error) {

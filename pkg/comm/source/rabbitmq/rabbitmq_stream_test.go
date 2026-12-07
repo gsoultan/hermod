@@ -11,9 +11,11 @@
 package rabbitmq
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/rabbitmq/rabbitmq-stream-go-client/pkg/amqp"
 )
 
@@ -67,5 +69,51 @@ func TestMessageID(t *testing.T) {
 				t.Errorf("messageID = %q; want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A stream consumer resumes from the offset it last stored. Ack used to store
+// the offset of whichever message was acknowledged last, so a later message
+// that went through ahead of an earlier one still being retried, or held by a
+// paused workflow, moved the stored offset past it: a restart then skipped the
+// earlier message for good. The offset now moves only through the prefix of
+// messages that have all been acknowledged.
+func TestTheStoredOffsetOnlyCoversAcknowledgedMessages(t *testing.T) {
+	s, _ := NewRabbitMQStreamSource("", "orders", "hermod")
+	for _, off := range []int64{10, 11, 12} {
+		s.noteEmitted(off)
+	}
+
+	ack := func(off int64) (int64, bool) {
+		t.Helper()
+		msg := message.AcquireMessage()
+		t.Cleanup(msg.Release)
+		msg.SetMetadata("rabbitmq_stream_offset", strconv.FormatInt(off, 10))
+		return s.settle(msg)
+	}
+
+	if off, ok := ack(12); ok {
+		t.Fatalf("acknowledging 12 ahead of 10 and 11 stored %d", off)
+	}
+	if off, ok := ack(10); !ok || off != 10 {
+		t.Fatalf("acknowledging 10 stored (%d, %v), want 10", off, ok)
+	}
+	if off, ok := ack(11); !ok || off != 12 {
+		t.Fatalf("acknowledging 11 stored (%d, %v), want 12, the end of the acknowledged run", off, ok)
+	}
+	if s.lastOffset != 12 {
+		t.Errorf("a reconnect would resume after %d, want after 12", s.lastOffset)
+	}
+}
+
+// A message the consumer never saw (a sample, or one from before a restart
+// whose tracking was lost) cannot move the stored offset.
+func TestAnUntrackedAckDoesNotMoveTheOffset(t *testing.T) {
+	s, _ := NewRabbitMQStreamSource("", "orders", "hermod")
+	msg := message.AcquireMessage()
+	t.Cleanup(msg.Release)
+	msg.SetMetadata("rabbitmq_stream_offset", "99")
+	if off, ok := s.settle(msg); ok {
+		t.Fatalf("an untracked ack stored %d", off)
 	}
 }
