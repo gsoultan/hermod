@@ -97,3 +97,10 @@ func walkConfigStrings(v any, visit func(string)) {
 		}
 	}
 }
+
+// CheckStepSecrets is checkStepSecrets for callers outside the registry: a
+// workflow about to move to another vhost is checked against that vhost's
+// secrets before it is saved there, rather than failing to start after.
+func (r *Registry) CheckStepSecrets(ctx context.Context, wf storage.Workflow) error {
+	return r.checkStepSecrets(ctx, wf)
+}
