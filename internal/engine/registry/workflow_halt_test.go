@@ -44,27 +44,26 @@ var pauseGate = func() *gateTransformer {
 // own record would hold it.
 type haltStorage struct {
 	*pipeDeadLetterStorage
-	mu    sync.Mutex
-	halt  *storage.WorkflowHalt
-	saves int
+	mu   sync.Mutex
+	halt *storage.WorkflowHalt
 }
 
 func (s *haltStorage) SetWorkflowHalt(_ context.Context, _ string, h *storage.WorkflowHalt) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.halt, s.saves = h, s.saves+1
+	s.halt = h
 	return nil
 }
 
-func (s *haltStorage) current() (*storage.WorkflowHalt, int) {
+func (s *haltStorage) current() *storage.WorkflowHalt {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.halt, s.saves
+	return s.halt
 }
 
 func (s *haltStorage) GetWorkflow(ctx context.Context, id string) (storage.Workflow, error) {
 	wf, err := s.pipeDeadLetterStorage.GetWorkflow(ctx, id)
-	if h, _ := s.current(); h != nil {
+	if h := s.current(); h != nil {
 		wf.Halt = h
 	}
 	return wf, err
@@ -100,7 +99,7 @@ func startPaused(t *testing.T) (*Registry, *haltStorage, map[string]*pipeSink, *
 
 	var h *storage.WorkflowHalt
 	if !waitUntil(t, 15*time.Second, "the workflow to report its pause", func() bool {
-		h, _ = st.current()
+		h = st.current()
 		return h != nil
 	}) {
 		t.Fatal("a workflow set to pause never reported a pause")
@@ -134,7 +133,7 @@ func TestRetryingAPauseDeliversTheMessageAndClearsIt(t *testing.T) {
 		t.Fatal("the retried message never reached the sink")
 	}
 	if !waitUntil(t, 5*time.Second, "the pause to be cleared", func() bool {
-		cur, _ := st.current()
+		cur := st.current()
 		return cur == nil
 	}) {
 		t.Error("the pause stayed on the record after it was answered")
@@ -178,7 +177,7 @@ func TestAnAnswerForAWorkflowRunningElsewhereIsKeptForIt(t *testing.T) {
 	if err := reg.ResolveHalt(t.Context(), "wf-remote", "h-1", storage.HaltDecision{Action: storage.HaltRetry, By: "gembit"}); err != nil {
 		t.Fatalf("ResolveHalt: %v", err)
 	}
-	h, _ := st.current()
+	h := st.current()
 	if h == nil || h.Decision == nil || h.Decision.Action != storage.HaltRetry || h.Decision.By != "gembit" || h.Decision.At.IsZero() {
 		t.Fatalf("kept %+v", h)
 	}
@@ -227,7 +226,7 @@ func TestAStalePauseIsClearedWhenTheWorkflowStarts(t *testing.T) {
 	t.Cleanup(stop)
 
 	if !waitUntil(t, 5*time.Second, "the stale pause to be cleared", func() bool {
-		h, _ := st.current()
+		h := st.current()
 		return h == nil
 	}) {
 		t.Fatal("a pause from an earlier run stayed on the record")

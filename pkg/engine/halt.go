@@ -247,24 +247,8 @@ func (e *Engine) hold(ctx context.Context, h Halt, msg hermod.Message) (Resoluti
 		onHalt(h)
 	}
 
-	var (
-		r   Resolution
-		err error
-	)
-	select {
-	case r = <-decide:
-	case <-ctx.Done():
-		err = ctx.Err()
-	case <-stop:
-		err = errHaltInterrupted
-	}
-
-	e.halts.mu.Lock()
-	gate := e.halts.gate
-	e.halts.cur, e.halts.decide, e.halts.gate = nil, nil, nil
-	e.halts.mu.Unlock()
-	close(gate)
-
+	r, err := awaitDecision(ctx, decide, stop)
+	e.endHalt()
 	if err != nil {
 		return Resolution{}, err
 	}
@@ -275,6 +259,29 @@ func (e *Engine) hold(ctx context.Context, h Halt, msg hermod.Message) (Resoluti
 		onResume(h, r)
 	}
 	return r, nil
+}
+
+// awaitDecision waits for someone to answer, the context to end or the
+// engine to stop.
+func awaitDecision(ctx context.Context, decide <-chan Resolution, stop <-chan struct{}) (Resolution, error) {
+	select {
+	case r := <-decide:
+		return r, nil
+	case <-ctx.Done():
+		return Resolution{}, ctx.Err()
+	case <-stop:
+		return Resolution{}, errHaltInterrupted
+	}
+}
+
+// endHalt clears the pause and opens the gate, which lets every message
+// waiting to start through at once.
+func (e *Engine) endHalt() {
+	e.halts.mu.Lock()
+	gate := e.halts.gate
+	e.halts.cur, e.halts.decide, e.halts.gate = nil, nil, nil
+	e.halts.mu.Unlock()
+	close(gate)
 }
 
 // describeHalt fills in the parts of h that come from the message.

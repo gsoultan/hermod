@@ -84,11 +84,11 @@ func waitHalt(t *testing.T, halts <-chan Halt) Halt {
 	}
 }
 
-func failingMessage(t *testing.T, id, payload string) hermod.Message {
+func failingMessage(t *testing.T, payload string) hermod.Message {
 	t.Helper()
 	msg := message.AcquireMessage()
 	t.Cleanup(msg.Release)
-	msg.SetID(id)
+	msg.SetID("m-1")
 	msg.SetTable("orders")
 	msg.SetPayload([]byte(payload))
 	return msg
@@ -104,7 +104,7 @@ func TestAPausedWriteWaitsAndIsWrittenWhenRetried(t *testing.T) {
 	sink := &healingSink{err: errors.New(`column "discount_pct" does not exist`)}
 	dlq := &parkingSink{}
 	eng, halts := pausingEngine(t, dlq)
-	msg := failingMessage(t, "m-1", `{"id":1}`)
+	msg := failingMessage(t, `{"id":1}`)
 
 	done := make(chan error, 1)
 	go func() { done <- eng.writeToSink(context.Background(), sink, msg, "sink-a", -1) }()
@@ -148,7 +148,7 @@ func TestAPausedWriteWaitsAndIsWrittenWhenRetried(t *testing.T) {
 func TestAnEditedRetryWritesTheEditedPayload(t *testing.T) {
 	sink := &healingSink{err: errors.New("bad value")}
 	eng, halts := pausingEngine(t, &parkingSink{})
-	msg := failingMessage(t, "m-1", `{"discount_pct":10}`)
+	msg := failingMessage(t, `{"discount_pct":10}`)
 
 	done := make(chan error, 1)
 	go func() { done <- eng.writeToSink(context.Background(), sink, msg, "sink-a", -1) }()
@@ -171,7 +171,7 @@ func TestAnEditedRetryWritesTheEditedPayload(t *testing.T) {
 func TestARetryThatFailsAgainPausesAgain(t *testing.T) {
 	sink := &healingSink{err: errors.New("still down")}
 	eng, halts := pausingEngine(t, &parkingSink{})
-	msg := failingMessage(t, "m-1", `{}`)
+	msg := failingMessage(t, `{}`)
 
 	done := make(chan error, 1)
 	go func() { done <- eng.writeToSink(context.Background(), sink, msg, "sink-a", -1) }()
@@ -204,7 +204,7 @@ func TestASkippedMessageIsParkedAndTheWriteReturns(t *testing.T) {
 	sink := &healingSink{err: errors.New("bad")}
 	dlq := &parkingSink{}
 	eng, halts := pausingEngine(t, dlq)
-	msg := failingMessage(t, "m-1", `{}`)
+	msg := failingMessage(t, `{}`)
 
 	done := make(chan error, 1)
 	go func() { done <- eng.writeToSink(context.Background(), sink, msg, "sink-a", -1) }()
@@ -232,7 +232,7 @@ func TestASkippedMessageIsParkedAndTheWriteReturns(t *testing.T) {
 func TestStoppingWhilePausedLeavesTheMessageOnTheSource(t *testing.T) {
 	sink := &healingSink{err: errors.New("bad")}
 	eng, halts := pausingEngine(t, &parkingSink{})
-	msg := failingMessage(t, "m-1", `{}`)
+	msg := failingMessage(t, `{}`)
 	stop := make(chan struct{})
 	eng.setHaltStop(stop)
 
@@ -255,7 +255,7 @@ func TestStoppingWhilePausedLeavesTheMessageOnTheSource(t *testing.T) {
 func TestNothingNewStartsWhilePaused(t *testing.T) {
 	sink := &healingSink{err: errors.New("bad")}
 	eng, halts := pausingEngine(t, &parkingSink{})
-	msg := failingMessage(t, "m-1", `{}`)
+	msg := failingMessage(t, `{}`)
 	go func() { _ = eng.writeToSink(context.Background(), sink, msg, "sink-a", -1) }()
 	h := waitHalt(t, halts)
 
@@ -294,7 +294,7 @@ func TestWithoutPauseAFailedWriteDoesNotWait(t *testing.T) {
 			}
 			halted := false
 			eng.SetHaltObserver(func(Halt) { halted = true }, nil)
-			msg := failingMessage(t, "m-1", `{}`)
+			msg := failingMessage(t, `{}`)
 			_ = eng.writeToSink(context.Background(), sink, msg, "sink-a", -1)
 			if halted {
 				t.Error("paused although the workflow is not set to pause")
