@@ -89,6 +89,11 @@ async function runTest(page: Page) {
 }
 
 test.describe('Test run simulation', () => {
+  // A laptop-width canvas. At 1280 in CI the one-row summary was 882px wide,
+  // reached left past the canvas's own right half and covered Search steps;
+  // fonts there are wider than on a dev machine, so this runs narrower to
+  // catch it everywhere.
+  test.use({ viewport: { width: 1100, height: 720 } });
   for (const scheme of ['dark', 'light'] as const) {
     test(`shows the path the sample took, and clearing it restores the canvas (${scheme})`, async ({ page }, testInfo) => {
       await page.addInitScript((value) => localStorage.setItem('mantine-color-scheme-value', value), scheme);

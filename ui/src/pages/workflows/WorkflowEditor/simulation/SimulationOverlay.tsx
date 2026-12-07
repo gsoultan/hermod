@@ -56,8 +56,9 @@ export function SimulationOverlay() {
 
       {/* Top right, clear of Add step and Search steps at the top left: centred,
           it slid under them and its title was cut off. max-content keeps it on
-          one row where there is room. */}
-      <Panel position="top-right">
+          one row where there is room; .hermod-sim-panel in index.css stops it
+          short of them and wraps it where there is not. */}
+      <Panel position="top-right" className="hermod-sim-panel">
         <Paper
           component="section"
           aria-label="Simulation result"
@@ -67,7 +68,7 @@ export function SimulationOverlay() {
           px="sm"
           py={4}
           w="max-content"
-          maw="calc(100vw - 2rem)"
+          maw="100%"
         >
           <Group gap="sm" wrap="wrap" justify="center">
             <Group gap={6} wrap="nowrap">

@@ -1027,3 +1027,16 @@
   .hermod-flow-page > .hermod-flow-canvas,
   .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas { grid-row: 2; }
 }
+
+/* The simulation result sits top right on the canvas, and must never reach
+   left under Add step and Search steps (about 380px from the canvas's left
+   edge). It wraps onto a second line rather than grow past them, and on a
+   canvas too narrow for both side by side it drops below them. */
+.hermod-flow-canvas .react-flow { container: hermod-canvas / inline-size; }
+.hermod-sim-panel { max-width: calc(100% - 420px); }
+@container hermod-canvas (max-width: 760px) {
+  .hermod-sim-panel {
+    max-width: calc(100% - 30px);
+    top: 52px;
+  }
+}
