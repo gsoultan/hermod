@@ -272,6 +272,10 @@ find a claim that outruns the code, fix the claim.
   the engine because dead-lettering changes no status; `hasConfigChanged` is the
   only path a setting reaches a running engine, and `DrainDLQ` swaps the source
   under the read loop.
+- [When a message fails](pause_on_failure.md) — `on_failure` is dead_letter,
+  leave_on_source or pause; a pause holds the message unacked, shuts the gate
+  on new messages, and lives on the workflow's `halt` record so any process can
+  answer it (`POST /halt/resolve`, applied by the worker's sync).
 - [Fan-out, and the two foreaches](fanout_traversal_and_two_foreaches.md) — the
   traversal carried one message per node, so a foreach node delivered its first
   item and dropped the rest (and with a `collect` downstream, delivered nothing

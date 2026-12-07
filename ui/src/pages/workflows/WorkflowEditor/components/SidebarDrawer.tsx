@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { 
   Tabs, Stack, Group, Paper, Text, ScrollArea, Box, ThemeIcon, UnstyledButton, rem, Title, useMantineColorScheme,
-  Select, Switch, Checkbox, NumberInput, TextInput, TagsInput, Divider, ActionIcon, SimpleGrid
+  Select, Checkbox, NumberInput, TextInput, TagsInput, Divider, ActionIcon, SimpleGrid
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../../../api';
@@ -14,11 +14,12 @@ import { AICopilot } from '../../../../components/shared/AICopilot';
 import { NODE_CATEGORIES, categoryKey, paletteItemData } from '../constants/nodeCategories';
 import { filterCategories, matchesQuery, countMatches } from '../utils/paletteSearch';
 import { McpExposureSwitch } from './McpExposureSwitch';
+import { FailureHandlingPanel } from './FailureHandlingPanel';
 import { traceSampleOptions } from '../utils/traceSampling';
 import { 
   IconDatabase, IconTable, IconX, IconPlus,
-  IconCloudUpload, IconRobot, IconPuzzle, IconSettingsAutomation, IconAdjustments, IconShieldLock,
-  IconRefresh, IconFilter, IconTags, IconSearch
+  IconCloudUpload, IconRobot, IconPuzzle, IconSettingsAutomation, IconAdjustments,
+  IconFilter, IconTags, IconSearch
 } from '@tabler/icons-react';
 interface SidebarDrawerProps {
   onDragStart: (event: any, nodeType: string, refId: string, label: string, subType: string, extraData?: any) => void;
@@ -31,12 +32,12 @@ export function SidebarDrawer({
   onDragStart, onAddItem, sources, sinks
 }: SidebarDrawerProps) {
   const { 
-    drawerOpened, drawerTab, deadLetters, deadLetterKeyFields, dlqThreshold, prioritizeDLQ, dryRun, 
-    maxRetries, retryInterval, reconnectInterval, workspaceID, schemaType, schema, tags,
+    drawerOpened, drawerTab, dryRun,
+    workspaceID, schemaType, schema, tags,
     cpuRequest, memoryRequest, throughputRequest,
     cron, vhost, workerID, setVHost, setWorkerID,
-    setDrawerOpened, setDrawerTab, setDeadLetters, setDeadLetterKeyFields, setDlqThreshold, setPrioritizeDLQ, 
-    setDryRun, setMaxRetries, setRetryInterval, setReconnectInterval, 
+    setDrawerOpened, setDrawerTab,
+    setDryRun,
     setWorkspaceID, setSchemaType, setSchema, setTags, 
     setCPURequest, setMemoryRequest, setThroughputRequest, setCron,
     traceSampleRate, traceRetention, auditRetention,
@@ -49,14 +50,7 @@ export function SidebarDrawer({
     workerID: state.workerID,
     setVHost: state.setVHost,
     setWorkerID: state.setWorkerID,
-    deadLetters: state.deadLetters,
-    deadLetterKeyFields: state.deadLetterKeyFields,
-    dlqThreshold: state.dlqThreshold,
-    prioritizeDLQ: state.prioritizeDLQ,
     dryRun: state.dryRun,
-    maxRetries: state.maxRetries,
-    retryInterval: state.retryInterval,
-    reconnectInterval: state.reconnectInterval,
     workspaceID: state.workspaceID,
     schemaType: state.schemaType,
     schema: state.schema,
@@ -68,14 +62,7 @@ export function SidebarDrawer({
     nodes: state.nodes,
     setDrawerOpened: state.setDrawerOpened,
     setDrawerTab: state.setDrawerTab,
-    setDeadLetters: state.setDeadLetters,
-    setDeadLetterKeyFields: state.setDeadLetterKeyFields,
-    setDlqThreshold: state.setDlqThreshold,
-    setPrioritizeDLQ: state.setPrioritizeDLQ,
     setDryRun: state.setDryRun,
-    setMaxRetries: state.setMaxRetries,
-    setRetryInterval: state.setRetryInterval,
-    setReconnectInterval: state.setReconnectInterval,
     setWorkspaceID: state.setWorkspaceID,
     setSchemaType: state.setSchemaType,
     setSchema: state.setSchema,
@@ -491,102 +478,15 @@ export function SidebarDrawer({
                         size="xs"
                         clearable
                       />
+                      <Checkbox
+                        label={<Text size="xs" fw={500}>Dry-Run Mode</Text>}
+                        description="Runs every step but writes nothing to the sinks."
+                        checked={dryRun}
+                        onChange={(e) => setDryRun(e.currentTarget.checked)}
+                      />
                     </Stack>
                   </Paper>
-                  <Paper withBorder p="md" radius="md" bg={isDark ? 'dark.7' : 'blue.0'}>
-                    <Group gap="xs" mb="md">
-                      <ThemeIcon variant="light" color="blue" size="sm">
-                        <IconShieldLock size="0.8rem" />
-                      </ThemeIcon>
-                      <Text fw={700} size="sm">Reliability Policy</Text>
-                    </Group>
-                    
-                    <Stack gap="md">
-                      <Switch
-                        label="Keep failed messages on the Dead Letters page"
-                        description={deadLetters
-                          ? 'A message that still fails after its retries is kept on the Dead Letters page, to replay or discard there, and the source moves on.'
-                          : 'Failed messages stay on the source and are retried, which holds the source back until they go through.'}
-                        checked={deadLetters}
-                        onChange={(e) => {
-                          const on = e.currentTarget.checked;
-                          setDeadLetters(on);
-                          if (!on) setPrioritizeDLQ(false);
-                        }}
-                        size="xs"
-                      />
-                      <TagsInput
-                        label="Record key fields"
-                        description="Payload fields, as dot paths, that say which record a message is. A record that fails again is then counted on its row even when the rest of the payload changes, such as a timestamp or a signed link. Empty, the whole payload decides."
-                        placeholder="e.g. Application.application_id"
-                        value={deadLetterKeyFields}
-                        onChange={setDeadLetterKeyFields}
-                        disabled={!deadLetters}
-                        size="xs"
-                        splitChars={[',', ' ']}
-                      />
-                      <NumberInput
-                        label="DLQ Alert Threshold"
-                        placeholder="0 (Disabled)"
-                        value={dlqThreshold}
-                        onChange={(val) => setDlqThreshold(Number(val))}
-                        min={0}
-                        size="xs"
-                        description="Trigger alert when DLQ reaches this count"
-                      />
-                      <Stack gap="xs">
-                        <Checkbox 
-                          label={<Text size="xs" fw={500}>Replay dead letters on startup</Text>}
-                          description="Each time the workflow starts, replay what it has waiting on the Dead Letters page."
-                          checked={prioritizeDLQ}
-                          onChange={(e) => setPrioritizeDLQ(e.currentTarget.checked)}
-                          disabled={!deadLetters}
-                        />
-                        
-                        <Checkbox 
-                          label={<Text size="xs" fw={500}>Dry-Run Mode</Text>}
-                          checked={dryRun}
-                          onChange={(e) => setDryRun(e.currentTarget.checked)}
-                        />
-                      </Stack>
-                    </Stack>
-                  </Paper>
-                  
-                  <Paper withBorder p="md" radius="md" bg={isDark ? 'dark.7' : 'orange.0'}>
-                    <Group gap="xs" mb="md">
-                      <ThemeIcon variant="light" color="orange" size="sm">
-                        <IconRefresh size="0.8rem" />
-                      </ThemeIcon>
-                      <Text fw={700} size="sm">Retry & Reconnect</Text>
-                    </Group>
-
-                    <Stack gap="sm">
-                      <NumberInput
-                        label="Max Retries"
-                        value={maxRetries}
-                        onChange={(val) => setMaxRetries(Number(val))}
-                        min={0}
-                        max={100}
-                        size="xs"
-                      />
-                      <Group grow gap="sm">
-                        <TextInput
-                          label="Retry Interval"
-                          placeholder="100ms"
-                          value={retryInterval}
-                          onChange={(e) => setRetryInterval(e.currentTarget.value)}
-                          size="xs"
-                        />
-                        <TextInput
-                          label="Reconnect Interval"
-                          placeholder="30s"
-                          value={reconnectInterval}
-                          onChange={(e) => setReconnectInterval(e.currentTarget.value)}
-                          size="xs"
-                        />
-                      </Group>
-                    </Stack>
-                  </Paper>
+                  <FailureHandlingPanel sources={sources} sinks={sinks} />
 
                   <Paper withBorder p="md" radius="md" bg={isDark ? 'dark.7' : 'indigo.0'}>
                     <Group gap="xs" mb="md">

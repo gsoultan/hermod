@@ -14,6 +14,7 @@ describe('normalizeWorkflowStatus', () => {
     { name: 'stopped', input: 'stopped', label: 'Stopped', color: 'gray' },
     { name: 'inactive alias', input: 'inactive', label: 'Stopped', color: 'gray' },
     { name: 'paused', input: 'paused', label: 'Paused', color: 'yellow' },
+    { name: 'paused on a failed message', input: 'paused:failure', label: 'Paused on failure', color: 'orange' },
     { name: 'completed', input: 'completed', label: 'Completed', color: 'blue' },
     { name: 'failed', input: 'failed', label: 'Error', color: 'red' },
     { name: 'error prefix', input: 'error: boom', label: 'Error', color: 'red' },
@@ -31,5 +32,14 @@ describe('normalizeWorkflowStatus', () => {
       expect(result.label).toBe(label)
       expect(result.color).toBe(color)
     })
+  })
+})
+
+describe('flowState', () => {
+  // A remote worker reports a pause on the flow's record, not its status.
+  it('shows a flow paused on a failed message, whichever worker runs it', async () => {
+    const { flowState } = await import('@/components/flows/FlowRow')
+    expect(flowState({ active: true, status: 'running', halt: { id: 'h', at: '', error: 'x', attempts: 1 } })).toEqual({ tone: 'warn', label: 'Paused on failure' })
+    expect(flowState({ active: true, status: 'paused:failure' })).toEqual({ tone: 'warn', label: 'Paused on failure' })
   })
 })

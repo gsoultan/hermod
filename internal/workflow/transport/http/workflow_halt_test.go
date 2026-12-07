@@ -180,3 +180,15 @@ func TestAFailureChoiceIsCheckedAndKeepsTheDeadLetterSwitchInStep(t *testing.T) 
 		}
 	}
 }
+
+// A list says a workflow is paused, and carries the answer a worker needs,
+// without the held message's payload, which can be a megabyte per workflow.
+func TestAListOfWorkflowsLeavesOutThePausedPayload(t *testing.T) {
+	wfs := withoutHaltPayloads([]storage.Workflow{
+		{ID: "a", Halt: &storage.WorkflowHalt{ID: "h-1", Payload: `{"big":true}`, Decision: &storage.HaltDecision{Action: storage.HaltRetry}}},
+		{ID: "b"},
+	})
+	if h := wfs[0].Halt; h == nil || h.Payload != "" || h.ID != "h-1" || h.Decision == nil {
+		t.Fatalf("listed %+v", h)
+	}
+}

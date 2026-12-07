@@ -42,8 +42,8 @@ export function useSinkForm({ initialData, isEditing = false, embedded = false, 
       active: initialData?.active ?? true,
       config: { 
         format: 'json', 
-        max_retries: '3', 
-        retry_interval: '1s',
+        // No max_retries or retry_interval: a new sink uses the workflow's
+        // retry settings until someone gives it its own.
         sequential: initialData?.config?.sequential ?? false,
         // Only for a sink being created: a saved one keeps what it relies on.
         ...(isEditing ? {} : missingNewSinkDefaults(initialData?.type || 'stdout', initialData?.config)),

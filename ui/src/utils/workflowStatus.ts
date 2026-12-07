@@ -33,6 +33,11 @@ export function normalizeWorkflowStatus(status?: string | null): NormalizedStatu
   if (normalized === 'stopped' || normalized === 'inactive') {
     return { label: 'Stopped', color: 'gray' };
   }
+  // A workflow held on a message that failed for good, waiting for someone
+  // to retry or skip it. Not an error: nothing is lost while it waits.
+  if (normalized === 'paused:failure') {
+    return { label: 'Paused on failure', color: 'orange' };
+  }
   if (normalized === 'paused') {
     return { label: 'Paused', color: 'yellow' };
   }

@@ -130,3 +130,18 @@ func settleFailureChoice(wf *storage.Workflow) error {
 	}
 	return nil
 }
+
+// withoutHaltPayloads drops the held message's payload from a list of
+// workflows. A list needs to know a workflow is paused, and a worker needs the
+// answer; the payload, up to a megabyte each, is read on the workflow's own
+// page.
+func withoutHaltPayloads(wfs []storage.Workflow) []storage.Workflow {
+	for i := range wfs {
+		if wfs[i].Halt != nil && wfs[i].Halt.Payload != "" {
+			h := *wfs[i].Halt
+			h.Payload = ""
+			wfs[i].Halt = &h
+		}
+	}
+	return wfs
+}
