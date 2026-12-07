@@ -16,6 +16,9 @@ import { filterCategories, matchesQuery, countMatches } from '../utils/paletteSe
 import { McpExposureSwitch } from './McpExposureSwitch';
 import { FailureHandlingPanel } from './FailureHandlingPanel';
 import { traceSampleOptions } from '../utils/traceSampling';
+import { VHostMovePlan } from './VHostMovePlan';
+import { savedVHostOf } from '@/lib/vhostMove';
+import { savedNodeConfig } from '../store/savedNode';
 import { 
   IconDatabase, IconTable, IconX, IconPlus,
   IconCloudUpload, IconRobot, IconPuzzle, IconSettingsAutomation, IconAdjustments,
@@ -26,10 +29,12 @@ interface SidebarDrawerProps {
   onAddItem: (type: string, refId: string, label: string, subType: string, Icon: any, color: string, extraData?: any) => void;
   sources: any[];
   sinks: any[];
+  /** The saved flow's id; absent for a new flow, which has nothing to move. */
+  workflowId?: string;
 }
 
 export function SidebarDrawer({ 
-  onDragStart, onAddItem, sources, sinks
+  onDragStart, onAddItem, sources, sinks, workflowId
 }: SidebarDrawerProps) {
   const { 
     drawerOpened, drawerTab, dryRun,
@@ -78,6 +83,10 @@ export function SidebarDrawer({
     setTraceRetention: state.setTraceRetention,
     setAuditRetention: state.setAuditRetention,
   })));
+  const { persistedBaseline } = useWorkflowStore(useShallow((state) => ({ persistedBaseline: state.persistedBaseline })));
+  // The vhost the flow is saved in; a different one chosen here is a move.
+  const savedVHost = savedVHostOf(persistedBaseline);
+  const moving = Boolean(workflowId && workflowId !== 'new' && savedVHost && savedVHost !== vhost);
   // Same keys as the editor page, so the lists are already in the cache when the panel opens.
   const { data: vhostList } = useQuery({ queryKey: ['vhosts'], queryFn: async () => (await apiFetch('/api/vhosts')).json() });
   const { data: workerList } = useQuery({ queryKey: ['workers'], queryFn: async () => (await apiFetch('/api/workers')).json() });
@@ -462,6 +471,7 @@ export function SidebarDrawer({
                     <Stack gap="sm">
                       <Select
                         label="Virtual host"
+                        description={moving ? `Was ${savedVHost}. Saving moves the flow.` : undefined}
                         data={(Array.isArray(vhostList?.data) ? vhostList.data : []).map((vh: any) => ({ value: vh.name, label: vh.name }))}
                         value={vhost}
                         onChange={(val) => setVHost(val || 'default')}
@@ -486,6 +496,15 @@ export function SidebarDrawer({
                       />
                     </Stack>
                   </Paper>
+                  {moving && (
+                    <VHostMovePlan
+                      workflowId={workflowId!}
+                      savedVHost={savedVHost!}
+                      vhost={vhost}
+                      nodes={(nodes as any[]).map((n) => ({ id: n.id, type: n.type, ref_id: n.data?.ref_id, config: savedNodeConfig(n), label: n.data?.label }))}
+                      onKeep={() => setVHost(savedVHost!)}
+                    />
+                  )}
                   <FailureHandlingPanel sources={sources} sinks={sinks} />
 
                   <Paper withBorder p="md" radius="md" bg={isDark ? 'dark.7' : 'indigo.0'}>

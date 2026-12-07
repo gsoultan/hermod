@@ -108,4 +108,27 @@ describe('the connections list', () => {
     expect(await screen.findByText('No sinks yet')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add sink' })).toHaveAttribute('href', '/sinks/new')
   })
+
+  // A connection a flow in another vhost still uses used to read "Not used"
+  // here, and its delete warned about nothing.
+  it('counts flows in every vhost and warns before deleting from under them', async () => {
+    server.use(http.get('/api/connections/usage', () => HttpResponse.json({
+      sources: { s1: { total: 3, other_vhosts: 2 }, s2: { total: 0, other_vhosts: 0 } }, sinks: {},
+      foreign: [{ kind: 'source', id: 'x9', name: 'Academic Postgres', type: 'postgres', vhost: 'Academic', used_here: 1 }],
+    })))
+    renderList()
+    await screen.findByText('orders-db')
+    const rows = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem')
+    expect(await within(rows[0]).findByText('Used by 3 flows · 2 in other vhosts')).toBeInTheDocument()
+
+    const shared = await screen.findByRole('list', { name: 'Sources from other vhosts' })
+    expect(within(shared).getByText('Academic Postgres')).toBeInTheDocument()
+    expect(within(shared).getByText('From Academic')).toBeInTheDocument()
+    expect(within(shared).getByText('Used by 1 flow here')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for orders-db' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete', hidden: true }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/2 flows in other vhosts also use it/)).toBeInTheDocument()
+  })
 })
