@@ -14,6 +14,7 @@ import { useWorkspaceFilterOptions, useWorkspaces } from '@/components/common/Wo
 import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows';
 import type { Sink, Source, Worker, Workflow } from '@/types';
 import { cdcBadge, cdcWatchList, entryFor } from '@/lib/cdcWatch';
+import { connectionUsage } from '@/lib/vhostMove';
 import { connectionDetail, connectionState, liveStatusFor, type ConnectionKind } from './connectionModel';
 
 const PAGE_SIZE = 30;
@@ -29,10 +30,12 @@ const WORDS: Record<ConnectionKind, { plural: string; Plural: string; icon: type
   },
 };
 
-/** "Used by 3 flows", "Used by 1 flow", "Not used". */
-export function usedBy(count: number): string {
+/** "Used by 3 flows", "Used by 1 flow", "Not used", "Used by 2 flows · 1 in another vhost". */
+export function usedBy(count: number, otherVHosts = 0): string {
   if (count === 0) return 'Not used';
-  return `Used by ${count} ${count === 1 ? 'flow' : 'flows'}`;
+  const base = `Used by ${count} ${count === 1 ? 'flow' : 'flows'}`;
+  if (otherVHosts === 0) return base;
+  return `${base} · ${otherVHosts} in ${otherVHosts === 1 ? 'another vhost' : 'other vhosts'}`;
 }
 
 type Connection = (Source | Sink) & { worker_id?: string; workspace_id?: string; status?: string; active?: boolean };
@@ -105,6 +108,19 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
   const usersOf = (id: string) => workflows.filter((wf) => wf.nodes?.some((n: any) => n.type === kind && n.ref_id === id));
   const runningUsers = toDelete ? usersOf(toDelete.id).filter((wf) => wf.active) : [];
 
+  // Who uses each connection in every vhost, not only the one shown: a flow
+  // moved to another vhost may still use a connection that stayed here.
+  const { data: usage } = useQuery({
+    queryKey: ['connection-usage', selectedVHost],
+    queryFn: () => connectionUsage(selectedVHost),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const counts = kind === 'source' ? usage?.sources : usage?.sinks;
+  const countOf = (id: string) => counts?.[id] ?? { total: usersOf(id).length, other_vhosts: 0 };
+  const foreign = (usage?.foreign ?? []).filter((f) => f.kind === kind);
+  const elsewhere = toDelete ? countOf(toDelete.id).other_vhosts : 0;
+
   const remove = useMutation({
     mutationFn: async (id: string) => {
       await apiFetch(`/api/${words.plural}/${id}`, { method: 'DELETE' });
@@ -152,7 +168,7 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
                   <Group gap="md" wrap="nowrap">
                     <StatePill tone={state.tone}>{state.label}</StatePill>
                     {cdcState && <StatePill tone={cdcState.tone}>{cdcState.label}</StatePill>}
-                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{usedBy(usersOf(item.id).length)}</Text>
+                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{usedBy(countOf(item.id).total, countOf(item.id).other_vhosts)}</Text>
                   </Group>
                 }
                 to={canEdit ? words.editTo : undefined}
@@ -172,6 +188,31 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
             );
           })}
         </RowList>
+      )}
+
+      {foreign.length > 0 && (
+        <Stack gap="xs" mt="lg">
+          <Text size="sm" fw={600}>From other vhosts</Text>
+          <Text size="xs" c="dimmed">Flows here use these {words.plural}, which live in another vhost and are shared with it.</Text>
+          <RowList aria-label={`${words.Plural} from other vhosts`}>
+            {foreign.map((f) => (
+              <Row
+                key={f.id}
+                icon={words.icon}
+                title={f.name || `A ${kind} in ${f.vhost}`}
+                detail={[f.type, `lives in ${f.vhost}`].filter(Boolean).join(' · ')}
+                state={
+                  <Group gap="md" wrap="nowrap">
+                    <StatePill tone="warn">From {f.vhost}</StatePill>
+                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{`Used by ${f.used_here} ${f.used_here === 1 ? 'flow' : 'flows'} here`}</Text>
+                  </Group>
+                }
+                to={canEdit && f.name ? words.editTo : undefined}
+                params={{ [words.param]: f.id }}
+              />
+            ))}
+          </RowList>
+        </Stack>
       )}
 
       {totalPages > 1 && (
@@ -194,6 +235,16 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
               <List size="sm" spacing={4} icon={<ThemeIcon color="red" size={16} radius="xl"><IconAlertCircle size="0.8rem" /></ThemeIcon>}>
                 {runningUsers.map((wf) => <List.Item key={wf.id}>{wf.name}</List.Item>)}
               </List>
+            </Paper>
+          )}
+          {elsewhere > 0 && (
+            <Paper withBorder p="sm" bg="var(--mantine-color-orange-light)">
+              <Group gap="xs" wrap="nowrap" align="flex-start">
+                <IconAlertCircle size="1.1rem" color="var(--mantine-color-orange-6)" style={{ flex: 'none' }} />
+                <Text size="sm">
+                  {elsewhere === 1 ? 'A flow in another vhost also uses it.' : `${elsewhere} flows in other vhosts also use it.`} They would stop working too.
+                </Text>
+              </Group>
             </Paper>
           )}
           <Group justify="flex-end">

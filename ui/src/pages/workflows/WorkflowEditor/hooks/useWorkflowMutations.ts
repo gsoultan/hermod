@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { notifications } from '@mantine/notifications';
+import { type MovePlan } from '@/lib/vhostMove';
+import { moveSummary } from '../components/moveSummary';
 import { apiFetch } from '@/api';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkflowStore } from '../store/useWorkflowStore';
@@ -167,8 +169,17 @@ export function useWorkflowMutations(
       useWorkflowStore.setState({ persistedBaseline: sent });
       return res;
     },
-    onSuccess: (_data, vars) => {
-      notifications.show({ title: 'Success', message: 'Workflow saved successfully', color: 'green' });
+    onSuccess: async (data, vars) => {
+      // A save under another vhost says what happened to each connection.
+      const moved = await movedConnections(data);
+      if (moved) {
+        notifications.show({ title: `Moved to ${moved.to}`, message: moveSummary(moved), color: 'green', autoClose: 12_000 });
+        queryClient.invalidateQueries({ queryKey: ['sources'] });
+        queryClient.invalidateQueries({ queryKey: ['sinks'] });
+        queryClient.invalidateQueries({ queryKey: ['connection-usage'] });
+      } else {
+        notifications.show({ title: 'Success', message: 'Workflow saved successfully', color: 'green' });
+      }
       if (!isNew && active) {
         setWorkflowStatus('Restarting');
       }
@@ -438,4 +449,15 @@ export function useWorkflowMutations(
     handleSave,
     handleInlineSave
   };
+}
+
+/** The move report a save under another vhost answers with, if any. */
+async function movedConnections(res: unknown): Promise<MovePlan | null> {
+  if (!(res instanceof Response)) return null;
+  try {
+    const body = await res.clone().json();
+    return body?.vhost_move ?? null;
+  } catch {
+    return null;
+  }
 }

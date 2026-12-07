@@ -35,6 +35,7 @@ import (
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/storage/nodeclean"
 	"github.com/gsoultan/hermod/internal/workflow/redact"
+	"github.com/gsoultan/hermod/internal/workflow/vhostmove"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/security"
 
@@ -102,6 +103,7 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/transactions", h.inVHost(h.GetWorkflowTransactions))
 	mux.Handle("POST /api/workflows", h.EditorOnly(http.HandlerFunc(h.CreateWorkflow)))
 	mux.Handle("PUT /api/workflows/{id}", h.EditorOnly(h.inVHost(h.UpdateWorkflow)))
+	mux.Handle("POST /api/workflows/{id}/vhost-move", h.EditorOnly(h.inVHost(h.PlanVHostMove)))
 	mux.Handle("DELETE /api/workflows/{id}", h.EditorOnly(h.inVHost(h.DeleteWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/toggle", h.OperatorOnly(h.inVHost(h.ToggleWorkflow)))
 	mux.Handle("POST /api/workflows/{id}/drain", h.OperatorOnly(h.inVHost(h.DrainWorkflowDLQ)))
@@ -123,6 +125,7 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workflows/{id}/callers", h.inVHost(h.ListSubflowCallers))
 	mux.Handle("POST /api/workflows/{id}/rollback/{version}", h.EditorOnly(h.inVHost(h.RollbackWorkflow)))
 	mux.HandleFunc("GET /api/workflows/pii-stats", h.GetPIIStats)
+	mux.HandleFunc("GET /api/connections/usage", h.ConnectionUsage)
 	mux.Handle("POST /api/ai/analyze-error", h.EditorOnly(http.HandlerFunc(h.HandleAIAnalyzeError)))
 	mux.Handle("POST /api/ai/analyze-workflow/{id}", h.EditorOnly(h.inVHost(h.HandleAIAnalyzeWorkflow)))
 	mux.Handle("POST /api/ai/analyze-schema", h.EditorOnly(http.HandlerFunc(h.HandleAIAnalyzeSchema)))
@@ -1111,8 +1114,10 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 	// on every save — otherwise a workflow inside a full workspace could never
 	// be edited again.
 	prevWorkspaceID := ""
+	prevVHost, exists := "", false
 	if existing, err := h.Storage.GetWorkflow(r.Context(), id); err == nil {
 		prevWorkspaceID = existing.WorkspaceID
+		prevVHost, exists = existing.VHost, true
 	}
 	if err := h.checkWorkspaceAdmission(r.Context(), wf, prevWorkspaceID); err != nil {
 		h.writeAdmissionError(w, err)
@@ -1130,9 +1135,31 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// A workflow saved under another vhost takes the connections it uses from
+	// the old one along: see package vhostmove for the rules.
+	var moved *vhostmove.Done
+	if exists && vhostmove.NormalizeVHost(prevVHost) != vhostmove.NormalizeVHost(wf.VHost) {
+		var status int
+		var err error
+		if wf, moved, status, err = h.startVHostMove(r.Context(), wf, prevVHost); err != nil {
+			h.JsonError(w, err.Error(), status)
+			return
+		}
+	}
+
 	if err := h.Storage.UpdateWorkflow(r.Context(), wf); err != nil {
+		if undoErr := h.vhostMover().Undo(r.Context(), moved); undoErr != nil {
+			err = errors.Join(err, undoErr)
+		}
 		h.JsonError(w, "Failed to update workflow: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	var moveReport *vhostmove.Plan
+	if moved != nil {
+		report := h.vhostMover().Finish(r.Context(), moved, wf.ID)
+		moveReport = &report
+		h.RecordAuditLog(r, "INFO", fmt.Sprintf("Moved workflow %s from vhost %s to %s", wf.Name, report.From, report.To), "UPDATE", wf.ID, "", "", report)
 	}
 
 	// Create a new version
@@ -1148,6 +1175,13 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 	h.RecordAuditLog(r, "INFO", "Updated workflow "+wf.Name, "UPDATE", wf.ID, "", "", wf)
 
 	w.Header().Set("Content-Type", "application/json")
+	if moveReport != nil {
+		_ = json.NewEncoder(w).Encode(struct {
+			storage.Workflow
+			VHostMove *vhostmove.Plan `json:"vhost_move"`
+		}{wf, moveReport})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(wf)
 }
 

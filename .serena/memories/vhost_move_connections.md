@@ -1,0 +1,63 @@
+# Moving a workflow to another vhost takes its connections along
+
+Package `internal/workflow/vhostmove`; user doc `docs/vhost-move.md`.
+
+Before 2026-12, `PUT /api/workflows/{id}` with a new `vhost` rewrote the workflow
+row only. Sources and sinks carry their own `vhost`, so they stayed behind: not
+listed on the new vhost's Connections page, blank in its editor (the editor loads
+connections with `?vhost=`), counted "Not used" in the old one.
+
+## Rules (Planner.Plan)
+
+Connections a workflow names: source/sink node `RefID`, and a node's
+`storage.NodeConfigSourceKeys` (`sourceId`, `sourceID`: db_lookup, Execute SQL,
+ML train). Links followed: `batch_sql` `source_id`; `txgroup` `members`;
+`failover` `primary_id` + `fallback_ids`. Users of a connection = workflows whose
+closure (refs + links) contains it, in every vhost.
+
+Only connections in the vhost being left are planned. Per connection:
+UseExisting (same kind+type in the new vhost, configs equal after
+`Registry.ResolveSecrets` in each side's own vhost; delete old if unused) →
+Copy (used elsewhere) → Move (unused). Never copied/deduped: a source that is
+position-bound (`State` non-empty, or a CDC-capable type with
+`hermod.SourceUsesCDC`, which defaults to true) — moves if unused, else Keep;
+linked groups — all Move if none shared, else all Keep. Sub-flow calls are
+reported, never moved.
+
+Problems (refuse the save): a moved/copied connection whose references do not
+resolve in the new vhost; `Registry.CheckStepSecrets` on the workflow in the
+new vhost (otherwise it would fail to start).
+
+## Order (Mover)
+
+Apply (copy, move; undo on failure) → caller saves workflow (Undo on failure) →
+Finish deletes replaced old connections only if, re-read, still unused; a failed
+delete is a `Note`, not an error. Copies: name `<name> (<vhost>)` numbered if
+taken (`sources.name`/`sinks.name` are UNIQUE across all vhosts), `State`,
+`Status`, `WorkerID` cleared. Moves go through the Registry (`UpdateSource`/
+`UpdateSink`) so its connection cache is dropped.
+
+## API
+
+- `POST /api/workflows/{id}/vhost-move` `{vhost, nodes}` → plan, writes nothing.
+- `PUT /api/workflows/{id}` → response gains `vhost_move` (the carried-out plan).
+  Decoding it into a struct that embeds `storage.Workflow` does not work: its
+  `UnmarshalJSON` is promoted and swallows the other fields.
+- `GET /api/connections/usage?vhost=` → per-connection `{total, other_vhosts}`
+  for visible vhosts, plus `foreign`: other vhosts' connections this vhost's
+  workflows use (name hidden when the caller cannot use that vhost).
+
+## UI
+
+`VHostMovePlan.tsx` under "Virtual host" in Flow settings, shown when the
+vhost differs from the saved one (`savedVHostOf(persistedBaseline)`); the
+drawer gets `workflowId` as a prop (no router hook, so tests render it bare).
+Save notice: `moveSummary`. `WorkflowEditorPage` reads a step's connection by id
+when it is not in this vhost's lists. `ConnectionsList` uses the usage endpoint.
+
+Tests: `vhostmove/*_test.go`, `workflow_vhost_move_test.go` (SQLite
+reachability), `ui/src/__tests__/vhostMovePlan.test.tsx`, `connectionsList.test.tsx`.
+
+Not covered: other paths that write a workflow (import, promote, rollback,
+`ApplyWorkflowChange`) keep the vhost or have their own rules
+(`workflow_import_vhost_test.go`); only the PUT moves connections.

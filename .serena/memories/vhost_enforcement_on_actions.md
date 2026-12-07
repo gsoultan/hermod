@@ -39,7 +39,8 @@ add an allowlist entry to get past it.
 ## Still open
 
 Dashboard statistics and `/api/ws/dashboard` are instance-wide. A workflow may
-reference a source or sink of another vhost. `GET /api/sources` and
+reference a source or sink of another vhost (a shared CDC source after a move
+does so on purpose; see [vhost_move_connections](vhost_move_connections.md)). `GET /api/sources` and
 `/api/sinks` return credentials to any reader of the vhost.
 
 ## Webhook history

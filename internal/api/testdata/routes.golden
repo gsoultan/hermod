@@ -48,6 +48,7 @@ GET /api/config/secrets
 GET /api/config/state
 GET /api/config/status
 GET /api/config/storage
+GET /api/connections/usage
 GET /api/dashboard/history
 GET /api/dashboard/stats
 GET /api/dead-letters
@@ -325,6 +326,7 @@ POST /api/workflows/{id}/rollback/{version}
 POST /api/workflows/{id}/run
 POST /api/workflows/{id}/test
 POST /api/workflows/{id}/toggle
+POST /api/workflows/{id}/vhost-move
 POST /api/workspaces
 PUT /api/agents/{id}
 PUT /api/cdc-watch/settings

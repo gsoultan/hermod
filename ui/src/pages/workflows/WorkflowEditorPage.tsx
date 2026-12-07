@@ -134,6 +134,20 @@ function EditorInner() {
     } 
   });
 
+  // A step whose connection lives in another vhost (shared after a move) is
+  // not in this vhost's lists; read it by id so its settings still open.
+  const selectedRef = String(selectedNode?.data?.ref_id ?? '');
+  const selectedKind = selectedNode?.type === 'source' || selectedNode?.type === 'sink' ? selectedNode.type : null;
+  const inLists = selectedKind === 'source'
+    ? (sources?.data as Source[] | undefined)?.some((s: Source) => s.id === selectedRef)
+    : (sinks?.data as Sink[] | undefined)?.some((s: Sink) => s.id === selectedRef);
+  const { data: otherVHostConnection } = useQuery({
+    queryKey: [`${selectedKind}s`, 'by-id', selectedRef],
+    queryFn: async () => (await apiFetch(`${API_BASE}/${selectedKind}s/${encodeURIComponent(selectedRef)}`, { silent: true })).json(),
+    enabled: Boolean(selectedKind && selectedRef && selectedRef !== 'new' && (sources && sinks) && !inLists),
+    retry: false,
+  });
+
   const selectedNodeData = useMemo(() => {
     if (!selectedNode) return null;
     if (selectedNode.data.ref_id === 'new') {
@@ -144,13 +158,15 @@ function EditorInner() {
        return { vhost: vhost };
     }
     if (selectedNode.type === 'source') {
-      return (sources?.data as Source[])?.find((s: Source) => s.id === selectedNode?.data.ref_id);
+      return (sources?.data as Source[])?.find((s: Source) => s.id === selectedNode?.data.ref_id)
+        ?? (otherVHostConnection?.id === selectedNode?.data.ref_id ? otherVHostConnection : undefined);
     }
     if (selectedNode.type === 'sink') {
-      return (sinks?.data as Sink[])?.find((s: Sink) => s.id === selectedNode?.data.ref_id);
+      return (sinks?.data as Sink[])?.find((s: Sink) => s.id === selectedNode?.data.ref_id)
+        ?? (otherVHostConnection?.id === selectedNode?.data.ref_id ? otherVHostConnection : undefined);
     }
     return null;
-  }, [selectedNode?.id, selectedNode?.data?.ref_id, sources, sinks, vhost]);
+  }, [selectedNode?.id, selectedNode?.data?.ref_id, sources, sinks, vhost, otherVHostConnection]);
 
   const { data: vhosts } = useQuery({ 
     queryKey: ['vhosts'], 
@@ -452,6 +468,7 @@ function EditorInner() {
             // new node's data and dropped a plugin's id.
             onAddItem={(type, refId, label, subType, _icon, _color, extraData) => addStep(type, refId, label, subType, extraData)}
             sources={sources?.data || []}
+            workflowId={isNew ? undefined : id}
             sinks={sinks?.data || []}
           />
         </Flex>
