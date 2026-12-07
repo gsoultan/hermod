@@ -54,10 +54,10 @@ export function SimulationOverlay() {
         </defs>
       </svg>
 
-      <Panel position="top-center">
-        {/* max-content: a centred panel is offset by half the canvas, so it is
-            otherwise only given half the canvas's width and wrapped onto a second
-            row that covered the nodes beneath it. */}
+      {/* Top right, clear of Add step and Search steps at the top left: centred,
+          it slid under them and its title was cut off. max-content keeps it on
+          one row where there is room. */}
+      <Panel position="top-right">
         <Paper
           component="section"
           aria-label="Simulation result"

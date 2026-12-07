@@ -545,6 +545,13 @@
   bottom: 52px;
   z-index: 5;
 }
+/* The open Live logs panel is 250px tall: lift what sits along the bottom of
+   the canvas above it, rather than over its lines. */
+.hermod-canvas-bottom-left,
+.hermod-flow-canvas .react-flow__minimap { transition: bottom 0.2s ease; }
+.hermod-flow-canvas[data-logs-open] .hermod-canvas-bottom-left { bottom: 262px; }
+/* !important: the minimap sets bottom: 40 inline, clear of the folded bar. */
+.hermod-flow-canvas[data-logs-open] .react-flow__minimap { bottom: 250px !important; }
 @media (max-width: 47.99em) {
   /* Search spans the top of the canvas; Add step becomes a square button in
      its bottom-right corner, clear of the Live logs bar. */
@@ -913,3 +920,80 @@
 .hermod-search-steps .mantine-Button-inner { justify-content: flex-start; width: 100%; }
 .hermod-search-steps .mantine-Button-label { flex: 1; text-align: left; }
 .hermod-flow-title { line-height: 34px; }
+
+/*
+ * A flow page on a desktop: one 56px header row of back, name, tabs and
+ * actions, with the canvas edge to edge under it, as the redesign draws it.
+ * The header and the Tabs root step aside (display: contents) so their parts
+ * become cells of one grid; phones keep the stacked layout above.
+ */
+@media (min-width: 48em) {
+  .hermod-flow-page {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    grid-template-rows: 56px minmax(0, 1fr);
+    column-gap: 20px;
+    padding: 0;
+  }
+  .hermod-flow-page::before {
+    content: '';
+    grid-column: 1 / -1;
+    grid-row: 1;
+    border-bottom: 1px solid var(--hermod-line);
+    pointer-events: none;
+  }
+  .hermod-flow-page > .hermod-flow-header { display: contents; }
+  .hermod-flow-page > .hermod-flow-header > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    max-width: 380px;
+    padding-left: 16px;
+  }
+  .hermod-flow-page > .hermod-flow-header > :last-child {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    padding-right: 16px;
+  }
+  /* !important: the view sets display: flex inline on its Tabs root. */
+  .hermod-flow-page > .hermod-flow-tabs { display: contents !important; }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    --tab-border-color: transparent;
+  }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list::before { display: none; }
+  .hermod-flow-page > .hermod-flow-tabs .mantine-Tabs-tab {
+    flex: none;
+    height: 100%;
+    padding-inline: 10px;
+    font-size: var(--mantine-font-size-md);
+    color: var(--mantine-color-dimmed);
+  }
+  .hermod-flow-page > .hermod-flow-tabs .mantine-Tabs-tab[data-active] {
+    color: var(--mantine-color-text);
+    font-weight: 500;
+  }
+  .hermod-flow-page > .hermod-flow-canvas,
+  .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .hermod-flow-page .hermod-flow-title,
+  .hermod-flow-page .hermod-flow-name {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .hermod-flow-page .hermod-flow-title { line-height: 24px; }
+  .hermod-flow-page .hermod-flow-name { height: 26px; min-height: 26px; }
+  .hermod-flow-page .hermod-flow-meta { font-size: var(--mantine-font-size-xs); }
+}

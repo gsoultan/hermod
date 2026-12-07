@@ -14,3 +14,10 @@
   sub-page is a menu of the same pages, for when the sidebar is folded to its rail.
 - `HubPage` tabs are `hiddenFrom="sm"`: on desktop the sidebar replaces them; phones keep them.
 - The theme switch is no longer in the account menu (still in Spotlight).
+- Flow pages (view and editor), from sm up: `.hermod-flow-page` is a grid with one 56px header row
+  (back + name | tabs | actions) and the canvas edge to edge below. `FlowHeader` and the Tabs root
+  are `display: contents` there so their parts become grid cells; the Tabs root needs `!important`
+  because the view sets `display: flex` inline. Phones keep the stacked layout.
+- When Live logs is open (`logsOpened` in the store → `data-logs-open` on `.hermod-flow-canvas`),
+  the canvas controls and minimap move up above the 250px panel. The simulation result sits top
+  right, clear of Add step / Search steps.

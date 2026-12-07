@@ -121,6 +121,13 @@ test.describe('Test run simulation', () => {
       await expect(summary).toContainText('4 passed');
       await expect(summary).toContainText('1 not reached');
 
+      // The summary must not slide under Add step and Search steps: centred
+      // at the top of the canvas it did, and its title was cut off.
+      const sb = (await summary.boundingBox())!;
+      const tb = (await page.locator('.hermod-canvas-top').boundingBox())!;
+      const overlaps = sb.x < tb.x + tb.width && tb.x < sb.x + sb.width && sb.y < tb.y + tb.height && tb.y < sb.y + sb.height;
+      expect(overlaps, `summary ${JSON.stringify(sb)} vs canvas top ${JSON.stringify(tb)}`).toBe(false);
+
       // Settled: the ring and the path fade in over a short transition, and a
       // capture taken the moment the result lands shows the canvas before it.
       await page.screenshot({ path: testInfo.outputPath(`simulation-path-${scheme}.png`), animations: 'disabled' });
