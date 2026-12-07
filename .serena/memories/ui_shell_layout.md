@@ -1,0 +1,16 @@
+# UI shell layout (sidebar, top header, theme)
+
+- Theme tokens live in `ui/src/main.tsx`: neutral `gray`/`dark` scales, Tailwind's indigo as
+  primary (`primaryShade` light 6, dark 5), font sizes 12/13/14/16/18, headings weight 600.
+  `cssVariablesResolver` there sets body/text/default-border and two Hermod variables,
+  `--hermod-line` (soft region lines) and `--hermod-sidebar`. `index.css` maps them to Tailwind
+  names in `@theme inline` (`bg-sidebar`, `border-line`, …) and sets `--app-shell-border-color`.
+- `Layout.tsx`: AppShell `layout="alt"`; a 52px `AppShell.Header` (breadcrumb + `ThemeToggle`)
+  on every page except flow pages; no card around page content.
+- Flow pages have no top header: `FlowHeader` carries the `ThemeToggle` instead.
+- The open place's pages are listed under it in the sidebar from `nav.ts` `subNav()` (built from
+  `approvalsTabs`/`connectionsTabs`/`activityTabs`, so they cannot drift from the hub tabs);
+  `activeSubNav()` resolves the current one from `?tab=` or a nested legacy URL. The breadcrumb's
+  sub-page is a menu of the same pages, for when the sidebar is folded to its rail.
+- `HubPage` tabs are `hiddenFrom="sm"`: on desktop the sidebar replaces them; phones keep them.
+- The theme switch is no longer in the account menu (still in Spotlight).

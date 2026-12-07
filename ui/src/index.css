@@ -13,6 +13,19 @@
 @import 'tailwindcss/utilities.css' layer(tailwind-utilities);
 @import '@mantine/core/styles.layer.css';
 
+/*
+ * Tailwind names for the Mantine tokens, so a utility such as border-line or
+ * bg-sidebar follows the colour scheme the same way a Mantine prop does.
+ */
+@theme inline {
+  --color-body: var(--mantine-color-body);
+  --color-text: var(--mantine-color-text);
+  --color-dimmed: var(--mantine-color-dimmed);
+  --color-line: var(--hermod-line);
+  --color-sidebar: var(--hermod-sidebar);
+  --color-primary: var(--mantine-primary-color-filled);
+}
+
 @layer tailwind-base {
   body {
     -webkit-font-smoothing: antialiased;
@@ -208,11 +221,97 @@
 }
 
 [data-mantine-color-scheme='dark'] .mantine-Table-thead {
-  background-color: var(--mantine-color-dark-7);
+  background-color: var(--mantine-color-dark-6);
 }
 
 [data-mantine-color-scheme='dark'] .mantine-Table-th {
-  border-bottom: 1px solid var(--mantine-color-dark-4);
+  border-bottom: 1px solid var(--mantine-color-dark-5);
+}
+
+/*
+ * The shell: a sidebar, a slim top header and the page, separated by one soft
+ * line each rather than boxed into cards. --hermod-line and --hermod-sidebar
+ * come from the theme's CSS variables resolver (main.tsx).
+ */
+.mantine-AppShell-root {
+  --app-shell-border-color: var(--hermod-line);
+}
+
+.hermod-sidebar {
+  background: var(--hermod-sidebar);
+}
+
+.hermod-topbar {
+  background: var(--mantine-color-body);
+}
+
+.hermod-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+.hermod-crumb-current {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+
+.hermod-crumb-sep {
+  flex: none;
+  opacity: 0.6;
+}
+
+/* The open place's pages, indented under it with a hairline guide. */
+.hermod-subnav {
+  list-style: none;
+  margin: 2px 0 8px 21px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--hermod-line);
+}
+
+.hermod-subnav-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.hermod-subnav-link:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+.hermod-subnav-link[aria-current='page'] {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+  background: var(--mantine-color-default-hover);
+}
+
+.hermod-subnav-link:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.hermod-subnav-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  background: var(--mantine-color-red-filled);
 }
 
 /* Shared row pattern (components/rows): the list draws the outer border, rows draw dividers. */
@@ -527,8 +626,8 @@
   /* Clear of the handle, which sits half over the card's right edge. */
   padding: 0 22px 0 14px;
 }
-.hermod-step:hover { border-color: var(--mantine-color-gray-5); }
-[data-mantine-color-scheme='dark'] .hermod-step { box-shadow: none; }
+.hermod-step:hover { border-color: var(--mantine-color-gray-4); }
+[data-mantine-color-scheme='dark'] .hermod-step { box-shadow: none; background: var(--mantine-color-dark-6); }
 [data-mantine-color-scheme='dark'] .hermod-step:hover { border-color: var(--mantine-color-dark-3); }
 .hermod-step[data-selected] {
   border-color: var(--mantine-primary-color-filled);

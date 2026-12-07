@@ -209,3 +209,56 @@ export function settingsRows(role: Role): SettingsRow[] {
   rows.push({ key: 'about', label: 'About Hermod', detail: 'Version, copyright and license', to: '/about' })
   return rows
 }
+
+/** A page of the open place, listed under it in the sidebar. */
+export interface SubNavLink extends HubTab {
+  to: string
+  search: { tab: string }
+}
+
+/** What waits for you, for the counts beside the open place's pages. */
+export interface SubNavCounts {
+  waiting: { releases: number; held: number; requests: number }
+  errors: number
+}
+
+const HUB_PATH: Partial<Record<Section, string>> = {
+  approvals: '/approvals',
+  connections: '/connections',
+  activity: '/activity',
+}
+
+/**
+ * The open place's pages, for the sidebar: the same tabs its hub page has,
+ * each a link to its tab. Listing them where the place is chosen means a
+ * page such as Dead letters is found from the menu rather than behind a
+ * second row of tabs. A place without pages of its own lists nothing.
+ */
+export function subNav(section: Section | null, role: Role, counts: SubNavCounts): SubNavLink[] {
+  const to = section ? HUB_PATH[section] : undefined
+  if (!section || !to) return []
+  const tabs = section === 'approvals' ? approvalsTabs(counts.waiting)
+    : section === 'connections' ? connectionsTabs(role)
+    : activityTabs(role, counts.errors)
+  return tabs.map((t) => ({ ...t, to, search: { tab: t.value } }))
+}
+
+const SUB_PREFIXES: ReadonlyArray<[string, string]> = [
+  ['/sources', 'sources'], ['/sinks', 'sinks'], ['/agents', 'agents'], ['/marketplace', 'community'],
+  ['/logs', 'logs'], ['/dead-letters', 'dead-letters'], ['/health', 'health'], ['/audit-logs', 'audit'],
+  ['/lineage', 'lineage'], ['/compliance', 'compliance'], ['/ml', 'ml'], ['/ai', 'ai-budget'],
+]
+
+/**
+ * Which of the open place's pages a URL is on: the hub's ?tab=, its first
+ * page when none is named, or the page a nested URL such as /sources/new
+ * belongs to.
+ */
+export function activeSubNav(pathname: string, tab: unknown, links: SubNavLink[]): string | null {
+  if (links.length === 0) return null
+  if (pathname === links[0].to) {
+    return typeof tab === 'string' && links.some((l) => l.value === tab) ? tab : links[0].value
+  }
+  const hit = SUB_PREFIXES.find(([p]) => pathname === p || pathname.startsWith(p + '/'))
+  return hit && links.some((l) => l.value === hit[1]) ? hit[1] : null
+}

@@ -151,7 +151,7 @@ export const BaseNode = ({ id, type, color, icon: Icon, children, data, selected
     <Paper
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      radius="md"
+      radius="lg"
       className="hermod-step"
       data-selected={selected || undefined}
       style={{
