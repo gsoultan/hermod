@@ -75,7 +75,7 @@ require (
 	github.com/gsoultan/mimir-server v0.3.0
 	github.com/gsoultan/mimir-server-sdk v0.2.0
 	github.com/gsoultan/panmail-sdk v0.1.2
-	github.com/gsoultan/storm/v2 v2.1.4
+	github.com/gsoultan/storm/v2 v2.1.5
 	github.com/hamba/avro/v2 v2.31.0
 	github.com/hashicorp/vault/api v1.13.0
 	github.com/jhump/protoreflect v1.16.0
