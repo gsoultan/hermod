@@ -69,11 +69,11 @@ func seedVHostMove(t *testing.T, store storage.Storage) storage.Workflow {
 	return wf
 }
 
-func putWorkflow(t *testing.T, mux *http.ServeMux, wf storage.Workflow, ctx context.Context) *httptest.ResponseRecorder {
+func putWorkflow(t *testing.T, mux *http.ServeMux, wf storage.Workflow) *httptest.ResponseRecorder {
 	t.Helper()
 	body, _ := json.Marshal(wf)
 	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, httptest.NewRequestWithContext(ctx, "PUT", "/api/workflows/"+wf.ID, bytes.NewReader(body)))
+	mux.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), "PUT", "/api/workflows/"+wf.ID, bytes.NewReader(body)))
 	return rr
 }
 
@@ -83,7 +83,7 @@ func TestMovingAWorkflowTakesItsConnectionsAlong(t *testing.T) {
 	mux := handlerFor(store)
 
 	wf.VHost = "register"
-	rr := putWorkflow(t, mux, wf, t.Context())
+	rr := putWorkflow(t, mux, wf)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", rr.Code, rr.Body.String())
 	}
@@ -185,7 +185,7 @@ func TestSavingInTheSameVHostTouchesNoConnection(t *testing.T) {
 	store := newSQLiteStore(t, "vhostsame")
 	wf := seedVHostMove(t, store)
 	mux := handlerFor(store)
-	rr := putWorkflow(t, mux, wf, t.Context())
+	rr := putWorkflow(t, mux, wf)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", rr.Code, rr.Body.String())
 	}

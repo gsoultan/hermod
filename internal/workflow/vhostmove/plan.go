@@ -335,25 +335,7 @@ type candidate struct {
 // its own vhost. The same {{secret.DB_HOST}} can name different servers in two
 // vhosts, so comparing the text would be wrong both ways.
 func (p Planner) sameIn(ctx context.Context, idx *index, plan Plan, k key) (Ref, bool) {
-	var mine candidate
-	var others []candidate
-	if k.kind == KindSource {
-		s := idx.sources[k.id]
-		mine = candidate{typ: s.Type, config: s.Config}
-		for _, o := range idx.sources {
-			if NormalizeVHost(o.VHost) == plan.To && o.Type == s.Type && !linkingTypes[o.Type] && !positionBound(o) {
-				others = append(others, candidate{Ref{o.ID, o.Name, plan.To}, o.Type, o.Config})
-			}
-		}
-	} else {
-		s := idx.sinks[k.id]
-		mine = candidate{typ: s.Type, config: s.Config}
-		for _, o := range idx.sinks {
-			if NormalizeVHost(o.VHost) == plan.To && o.Type == s.Type && !linkingTypes[o.Type] {
-				others = append(others, candidate{Ref{o.ID, o.Name, plan.To}, o.Type, o.Config})
-			}
-		}
-	}
+	mine, others := idx.lookalikes(plan.To, k)
 	if linkingTypes[mine.typ] || len(others) == 0 {
 		return Ref{}, false
 	}
@@ -370,6 +352,28 @@ func (p Planner) sameIn(ctx context.Context, idx *index, plan Plan, k key) (Ref,
 		}
 	}
 	return Ref{}, false
+}
+
+// lookalikes is k itself and the connections in vhost to that could stand in
+// for it: same kind and type, neither linking nor holding a position.
+func (idx *index) lookalikes(to string, k key) (candidate, []candidate) {
+	var others []candidate
+	if k.kind == KindSource {
+		s := idx.sources[k.id]
+		for _, o := range idx.sources {
+			if NormalizeVHost(o.VHost) == to && o.Type == s.Type && !linkingTypes[o.Type] && !positionBound(o) {
+				others = append(others, candidate{Ref{o.ID, o.Name, to}, o.Type, o.Config})
+			}
+		}
+		return candidate{typ: s.Type, config: s.Config}, others
+	}
+	s := idx.sinks[k.id]
+	for _, o := range idx.sinks {
+		if NormalizeVHost(o.VHost) == to && o.Type == s.Type && !linkingTypes[o.Type] {
+			others = append(others, candidate{Ref{o.ID, o.Name, to}, o.Type, o.Config})
+		}
+	}
+	return candidate{typ: s.Type, config: s.Config}, others
 }
 
 // resolved is config with its references filled in for vhost. Without a

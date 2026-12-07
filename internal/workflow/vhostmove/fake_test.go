@@ -12,6 +12,7 @@ package vhostmove
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -104,7 +105,7 @@ func (f *fakeStore) CreateSource(_ context.Context, s storage.Source) error {
 	}
 	for _, o := range f.sources {
 		if o.Name == s.Name {
-			return fmt.Errorf("UNIQUE constraint failed: sources.name")
+			return errors.New("UNIQUE constraint failed: sources.name")
 		}
 	}
 	f.sources[s.ID] = s
@@ -119,7 +120,7 @@ func (f *fakeStore) CreateSink(_ context.Context, s storage.Sink) error {
 	}
 	for _, o := range f.sinks {
 		if o.Name == s.Name {
-			return fmt.Errorf("UNIQUE constraint failed: sinks.name")
+			return errors.New("UNIQUE constraint failed: sinks.name")
 		}
 	}
 	f.sinks[s.ID] = s

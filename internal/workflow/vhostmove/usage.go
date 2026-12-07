@@ -65,34 +65,44 @@ func ConnectionUsage(ctx context.Context, store Reader, vhost string, visible fu
 			if single && wfVHost == vhost && own != vhost {
 				here[k]++
 			}
-			if !visible(own) {
-				continue
+			if visible(own) {
+				u.count(k, wfVHost != own)
 			}
-			counts := u.Sinks
-			if k.kind == KindSource {
-				counts = u.Sources
-			}
-			c := counts[k.id]
-			c.Total++
-			if wfVHost != own {
-				c.OtherVHosts++
-			}
-			counts[k.id] = c
 		}
 	}
 	for k, n := range here {
-		f := Foreign{Kind: k.kind, ID: k.id, VHost: idx.vhostOf(k), UsedHere: n}
-		if visible(f.VHost) {
-			if k.kind == KindSource {
-				f.Name, f.Type = idx.sources[k.id].Name, idx.sources[k.id].Type
-			} else {
-				f.Name, f.Type = idx.sinks[k.id].Name, idx.sinks[k.id].Type
-			}
-		}
-		u.Foreign = append(u.Foreign, f)
+		u.Foreign = append(u.Foreign, idx.foreign(k, n, visible))
 	}
 	slices.SortFunc(u.Foreign, func(a, b Foreign) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.VHost, b.VHost), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
 	return u, nil
+}
+
+// count adds one workflow to k's row, noting whether it runs in another vhost.
+func (u Usage) count(k key, elsewhere bool) {
+	counts := u.Sinks
+	if k.kind == KindSource {
+		counts = u.Sources
+	}
+	c := counts[k.id]
+	c.Total++
+	if elsewhere {
+		c.OtherVHosts++
+	}
+	counts[k.id] = c
+}
+
+// foreign describes a connection of another vhost used n times here. Its name
+// and type are left out when the caller may not see that vhost.
+func (idx *index) foreign(k key, n int, visible func(vhost string) bool) Foreign {
+	f := Foreign{Kind: k.kind, ID: k.id, VHost: idx.vhostOf(k), UsedHere: n}
+	switch {
+	case !visible(f.VHost):
+	case k.kind == KindSource:
+		f.Name, f.Type = idx.sources[k.id].Name, idx.sources[k.id].Type
+	default:
+		f.Name, f.Type = idx.sinks[k.id].Name, idx.sinks[k.id].Type
+	}
+	return f
 }

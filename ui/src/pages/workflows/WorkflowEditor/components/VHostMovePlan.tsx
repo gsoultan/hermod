@@ -32,6 +32,9 @@ export function VHostMovePlan({ workflowId, savedVHost, vhost, nodes, onKeep }: 
   });
 
   const label = (id: string) => nodes.find((n) => n.id === id)?.label || id;
+  // The server names a step by its id ("step n3 reads ..."); show its label.
+  const worded = (message: string) => message.replace(/^step (\S+)/, (whole, id: string) =>
+    nodes.some((n) => n.id === id) ? label(id) : whole);
   const steps = nodes.filter((n) => n.type !== 'source' && n.type !== 'sink');
   const items = plan?.items ?? [];
   const problems = plan?.problems ?? [];
@@ -106,7 +109,7 @@ export function VHostMovePlan({ workflowId, savedVHost, vhost, nodes, onKeep }: 
       {problems.map((p, i) => (
         <Alert key={i} color="red" variant="light" icon={<IconAlertCircle size="1rem" />}
           title={p.kind === 'step_secret' ? `${plan!.to} is missing a secret a step reads` : `${plan!.to} is missing a secret ${p.subject ?? 'a connection'} reads`}>
-          <Text size="sm">{p.message}</Text>
+          <Text size="sm">{worded(p.message)}</Text>
           <Anchor href="/developer?tab=secrets" size="sm" fw={600}>Open {plan!.to}'s secrets</Anchor>
         </Alert>
       ))}

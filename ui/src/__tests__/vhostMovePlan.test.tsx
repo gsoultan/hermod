@@ -34,6 +34,7 @@ function renderPlan(onKeep = () => {}) {
           { id: 'n1', type: 'source', ref_id: 'cdc', label: 'Academic Postgres' },
           { id: 'n5', type: 'transformation', config: { sourceId: 'cdc' }, label: 'Look up student' },
           { id: 'n6', type: 'subflow', config: { subflow_id: 'norm' }, label: 'Call: Normalise address' },
+          { id: 'mask', type: 'transformation', config: { salt: '{{secret.EMAIL_SALT}}' }, label: 'Mask email' },
         ]} />
       </QueryClientProvider>
     </MantineProvider>,
@@ -54,7 +55,7 @@ describe('the move plan in Flow settings', () => {
     renderPlan()
     expect(await screen.findByText('Registrar MySQL')).toBeInTheDocument()
     expect(asked.vhost).toBe('Register')
-    expect(asked.nodes.map((n: any) => n.id)).toEqual(['n1', 'n5', 'n6'])
+    expect(asked.nodes.map((n: any) => n.id)).toEqual(['n1', 'n5', 'n6', 'mask'])
 
     expect(screen.getByText("Uses Register's")).toBeInTheDocument()
     expect(screen.getByText(/Register has Registrar DB with the same settings\. Nothing else uses this one, so it is deleted\./)).toBeInTheDocument()
@@ -77,6 +78,8 @@ describe('the move plan in Flow settings', () => {
     renderPlan()
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText(/EMAIL_SALT/)).toBeInTheDocument()
+    // The server names a step by its id, which the person never sees.
+    expect(within(alert).getByText(/^Mask email reads/)).toBeInTheDocument()
     expect(within(alert).getByRole('link', { name: "Open Register's secrets" })).toHaveAttribute('href', '/developer?tab=secrets')
   })
 
