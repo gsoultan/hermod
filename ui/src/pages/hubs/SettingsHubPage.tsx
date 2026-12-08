@@ -29,7 +29,7 @@ const ICONS: Record<string, typeof IconUser> = {
 export function SettingsHubPage() {
   const rows = settingsRows(getSessionRole());
   return (
-    <Box maw={880} mx="auto" w="100%">
+    <Box maw={880} w="100%">
       <PageHeader title="Settings" lede="Your workspace, the people in it, and how Hermod behaves." />
       {SETTINGS_GROUPS.map((group) => {
         const inGroup = rows.filter((r) => r.group === group);

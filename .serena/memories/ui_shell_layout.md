@@ -44,3 +44,12 @@
 - When Live logs is open (`logsOpened` in the store → `data-logs-open` on `.hermod-flow-canvas`),
   the canvas controls and minimap move up above the 250px panel. The simulation result sits top
   right, clear of Add step / Search steps.
+- The flow grid's last column must be plain `1fr`, and the canvas cell needs `min-width: 0`.
+  `minmax(max-content, 1fr)` lets a spanning item's max-content (long trace ids, log lines) widen
+  the column, which stretched Traces, Logs and Tuning to ~16,000px.
+- Every page except flow pages is framed by `.hermod-page` in Layout (max-width 1120px, centred), so
+  every h1 starts at the same left edge. Pages inside it do not set their own `mx="auto"`.
+- Tables with two flexible columns give both `maxWidth: 0` so they share the width and truncate.
+  The Flows table has no Route column: the route rides under the name (`.hermod-route-under`).
+- Form cards (My account) use `.hermod-form-row`: a 180px label column and the field, one column
+  on phones. Release notes Markdown is parsed by `pages/system/releaseNotes.ts`, never shown raw.

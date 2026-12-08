@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { apiFetch } from '@/api';
 import { getSessionRole } from '@/auth/session';
 import { PageHeader } from '@/components/rows';
+import { ReleaseNotes } from './ReleaseNotes';
 
 export type UpdateMode = 'automatic' | 'manual' | 'off';
 
@@ -192,7 +193,7 @@ export function UpdatesPage() {
                   </Group>
                   {status.latest.notes && (
                     <Spoiler maxHeight={96} showLabel="Show more" hideLabel="Show less">
-                      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{status.latest.notes}</Text>
+                      <ReleaseNotes notes={status.latest.notes} />
                     </Spoiler>
                   )}
                   {status.can_install ? (

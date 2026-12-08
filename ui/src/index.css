@@ -398,6 +398,9 @@
   .hermod-settings-tabs > .mantine-Tabs-list > .mantine-Tabs-tab { flex: none; }
 }
 
+/* The frame of every page but a flow's (Layout). */
+.hermod-page { max-width: 1120px; margin-inline: auto; width: 100%; }
+
 /* Flow pages, read only and editing, share one frame: a gutter, the header,
    the tabs and a canvas card. See FlowHeader and CanvasControls. */
 .hermod-flow-page {
@@ -532,6 +535,7 @@
   background: var(--mantine-color-green-7);
 }
 .hermod-dot[data-tone='warn'] { background: var(--mantine-color-orange-7); }
+.hermod-dot[data-tone='off'] { background: var(--mantine-color-gray-5); }
 /* A flow page is a column whose canvas takes the space left under the
    header and tabs. The page's height (the screen less the action bar on a
    phone) is set on the element, from FLOW_ACTIONS_HEIGHT in nav.ts. */
@@ -1005,8 +1009,13 @@
     min-width: 0;
   }
   .hermod-flow-page > .hermod-flow-notices:not(:empty) { padding: 0 16px 12px; }
+  /* min-width: 0 on everything that spans the row: a grid item's minimum is
+     its content otherwise, and a tab with a long unbroken line (a trace id,
+     a log message, a tuning table) widened the actions column to fit it,
+     pushing the header and the tab off the right edge of the screen. */
   .hermod-flow-page > .hermod-flow-canvas,
   .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas {
+    min-width: 0;
     grid-column: 1 / -1;
     grid-row: -2;
     margin: 0;
@@ -1030,7 +1039,7 @@
    rather than hide behind a sideways scroll. */
 @container hermod-flow (min-width: 1280px) {
   .hermod-flow-page {
-    grid-template-columns: minmax(180px, max-content) max-content minmax(max-content, 1fr);
+    grid-template-columns: minmax(180px, max-content) max-content 1fr;
     grid-template-rows: 56px auto minmax(0, 1fr);
     column-gap: 12px;
   }
@@ -1090,6 +1099,8 @@
 .hermod-table .hermod-name { font-weight: 500; color: var(--mantine-color-text); text-decoration: none; }
 .hermod-table .hermod-name:hover { text-decoration: underline; }
 .hermod-route { display: flex; align-items: center; gap: 6px; color: var(--mantine-color-dimmed); font-size: 13px; white-space: nowrap; min-width: 0; }
+.hermod-route-under { margin-top: 2px; font-size: 12.5px; }
+.hermod-route-under .hermod-logo { transform: scale(0.85); }
 .hermod-endpoint { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .hermod-logo {
   display: inline-grid;
@@ -1197,3 +1208,10 @@
    ancestor inside the scroller it escaped the clip and widened the page. */
 .hermod-table-card { position: relative; }
 .hermod-table-card .mantine-TableScrollContainer-scrollContainer { position: relative; }
+
+/* A card of label-and-field rows (My account). */
+.hermod-form-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--hermod-line); }
+.hermod-form-row-flat { padding: 14px 18px; }
+.hermod-form-label { font-size: var(--mantine-font-size-sm); font-weight: 500; }
+.hermod-form-foot { padding: 12px 18px; }
+@media (max-width: 47.99em) { .hermod-form-row { grid-template-columns: 1fr; gap: 6px; } }

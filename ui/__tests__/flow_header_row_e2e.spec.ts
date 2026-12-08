@@ -161,3 +161,23 @@ for (const [where, suffix] of [['view', ''], ['editor', '/edit']] as const) {
     expect(Math.abs((t.y + t.height / 2) - (n.y + n.height / 2)), 'name and tabs on one row').toBeLessThan(28);
   });
 }
+
+/**
+ * The actions column was sized to fit whatever spanned the row under it, so a
+ * tab with a long line (thirty trace ids, a log message) stretched the page
+ * thousands of pixels to the right and took the header's buttons with it.
+ */
+test('a tab with long lines does not widen the page', async ({ page }) => {
+  const traces = Array.from({ length: 12 }, (_, i) => ({
+    message_id: `cron_d30794b5-175d-446c-85d6-18b184c69c${String(i).padStart(2, '0')}`,
+    created_at: new Date(Date.now() - i * 60000).toISOString(),
+    error_count: 0,
+  }));
+  await page.route(/\/api\/workflows\/[^/]+\/traces\?/, (r) => r.fulfill({ json: traces }));
+  await page.goto(`/workflows/${workflowId}?tab=traces`);
+  await expect(page.getByText(traces[0].message_id)).toBeVisible({ timeout: 20000 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, 'the page is wider than the window').toBeLessThanOrEqual(0);
+  const edit = (await page.getByRole('link', { name: 'Edit flow' }).boundingBox())!;
+  expect(edit.x + edit.width).toBeLessThanOrEqual(1440);
+});

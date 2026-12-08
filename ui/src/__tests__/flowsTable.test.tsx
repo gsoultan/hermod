@@ -28,11 +28,17 @@ function renderTable(props: Partial<React.ComponentProps<typeof FlowsTable>> = {
 }
 
 describe('the flows table', () => {
-  it('has the columns of the design: name, route, status, throughput, last event', () => {
+  // The route had a column of its own, and a long route kept its whole width
+  // while the name shrank to "Mu…". It rides under the name now.
+  it('has name, status, throughput and last event columns, with the route under the name', () => {
     renderTable()
     const table = screen.getByRole('table', { name: 'Flows' })
     const head = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(head).toEqual(expect.arrayContaining(['Name', 'Route', 'Status', 'Throughput', 'Last event']))
+    expect(head).toEqual(expect.arrayContaining(['Name', 'Status', 'Throughput', 'Last event']))
+    expect(head).not.toContain('Route')
+    const nameCell = within(table).getByRole('link', { name: 'Orders to warehouse' }).closest('td')!
+    expect(within(nameCell).getByText('orders-db')).toBeInTheDocument()
+    expect(within(nameCell).getByText('Warehouse')).toBeInTheDocument()
   })
 
   it('shows one row per flow with its route by connection, its state, its rate and when it last moved', () => {
