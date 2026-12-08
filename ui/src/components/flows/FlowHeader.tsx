@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconChevronLeft } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { ThemeToggle } from '@/components/layout/ThemeToggle';
 
 interface FlowHeaderProps {
   back: { to: string; params?: Record<string, string>; label: string };
@@ -47,6 +48,7 @@ export function FlowHeader({ back, title, meta, actions, menu }: FlowHeaderProps
         </Group>
         <Group gap="xs" wrap="nowrap" style={{ flex: 'none' }}>
           {!phone && actions}
+          <ThemeToggle size="lg" />
           {menu}
         </Group>
       </Group>

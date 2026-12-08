@@ -26,6 +26,9 @@ export function HubPage({ title, lede, tabs, value, onChange, actions, children 
     <Stack gap={0}>
       <PageHeader title={title} lede={lede} actions={actions} />
       <Tabs value={current} onChange={(t) => t && onChange(t)} keepMounted={false}>
+        {/* From sm up the sidebar lists these pages under the open place, so the
+            row of tabs is only for phones, where the sidebar is not shown. */}
+        <Box hiddenFrom="sm">
         <ScrollArea type="never" scrollbars="x">
           <Tabs.List style={{ flexWrap: 'nowrap' }}>
             {tabs.map((t) => (
@@ -41,6 +44,7 @@ export function HubPage({ title, lede, tabs, value, onChange, actions, children 
             ))}
           </Tabs.List>
         </ScrollArea>
+        </Box>
         <Box pt="md">
           <Suspense fallback={<Center h={200}><Loader /></Center>}>
             {children}

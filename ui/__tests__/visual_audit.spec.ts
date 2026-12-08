@@ -29,7 +29,8 @@ const login = async (page: Page) => {
 
 /** Text wider than the box drawn around it, or spilling past the navbar edge. */
 const OVERFLOW_PROBE = `(() => {
-  const nav = document.querySelector('nav') || document.querySelector('.mantine-AppShell-navbar');
+  // The navbar itself: the top header's breadcrumb is a <nav> too, and comes first.
+  const nav = document.querySelector('.mantine-AppShell-navbar');
   if (!nav) return { error: 'no navbar' };
   const navR = nav.getBoundingClientRect();
   const clipped = [];
@@ -49,7 +50,8 @@ const OVERFLOW_PROBE = `(() => {
 
 /** How far each icon sits from the centre of the row that highlights it. */
 const SYMMETRY_PROBE = `(() => {
-  const nav = document.querySelector('nav') || document.querySelector('.mantine-AppShell-navbar');
+  // The navbar itself: the top header's breadcrumb is a <nav> too, and comes first.
+  const nav = document.querySelector('.mantine-AppShell-navbar');
   if (!nav) return { error: 'no navbar' };
   const out = [];
   for (const row of nav.querySelectorAll('.mantine-NavLink-root')) {
