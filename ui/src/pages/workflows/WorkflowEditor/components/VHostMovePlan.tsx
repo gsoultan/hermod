@@ -2,7 +2,10 @@ import { Alert, Anchor, Badge, Box, Button, Group, Loader, Paper, Stack, Text, T
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { IconAlertCircle, IconCloudUpload, IconDatabase, IconRoute, IconSquarePlus } from '@tabler/icons-react';
+import { useEffect } from 'react';
 import { actionColor, actionLabel, planReason, planVHostMove, type MovePlan } from '@/lib/vhostMove';
+import { VHostMoveSecrets } from './VHostMoveSecrets';
+import { useVHostMoveStore } from '../store/useVHostMoveStore';
 
 interface Props {
   workflowId: string;
@@ -31,13 +34,17 @@ export function VHostMovePlan({ workflowId, savedVHost, vhost, nodes, onKeep }: 
     retry: false,
   });
 
+  // Ticks to keep an old copy belong to one destination.
+  useEffect(() => { useVHostMoveStore.getState().reset(); }, [vhost]);
+
   const label = (id: string) => nodes.find((n) => n.id === id)?.label || id;
   // The server names a step by its id ("step n3 reads ..."); show its label.
   const worded = (message: string) => message.replace(/^step (\S+)/, (whole, id: string) =>
     nodes.some((n) => n.id === id) ? label(id) : whole);
   const steps = nodes.filter((n) => n.type !== 'source' && n.type !== 'sink');
   const items = plan?.items ?? [];
-  const problems = plan?.problems ?? [];
+  // A missing secret is fixed in its row in the secrets list.
+  const problems = (plan?.problems ?? []).filter((p) => p.kind !== 'missing_secret' || !plan?.secrets?.length);
   const subflows = plan?.subflows ?? [];
   const viaStep = items.filter((it) => (it.node_ids ?? []).some((id) => steps.some((s) => s.id === id)));
 
@@ -105,6 +112,8 @@ export function VHostMovePlan({ workflowId, savedVHost, vhost, nodes, onKeep }: 
           ))}
         </Paper>
       )}
+
+      {plan && <VHostMoveSecrets plan={plan} workflowId={workflowId} />}
 
       {problems.map((p, i) => (
         <Alert key={i} color="red" variant="light" icon={<IconAlertCircle size="1rem" />}

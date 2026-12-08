@@ -40,6 +40,30 @@ where it is.
 
 Connections in a third vhost, `default` included, are left alone.
 
+## What happens to each secret
+
+The secrets in question are the ones the flow will read from the new vhost: those in
+its steps, and in connections that are moved or copied. A connection that uses the
+new vhost's own, or stays shared in the old one, keeps reading its own vhost's
+secrets, so those are left alone. For each one:
+
+| Action | When | What the save does |
+| --- | --- | --- |
+| **Copied** | The new vhost lacks it, and something left in the old vhost still reads it. | Copies it. The old vhost keeps its copy. |
+| **Moves** | The new vhost lacks it, and nothing left in the old vhost reads it. | Copies it, then removes it from the old vhost once the flow is saved. |
+| **Already in the new vhost** | The new vhost has one with the same value. | Leaves the new vhost's alone. The old copy is removed if nothing there reads it. |
+| **The new vhost's value differs** | The new vhost has one with another value. | The same, so the flow uses the new vhost's value from now on. The row says so, since it may point at another server. |
+| **Global** | Neither vhost has it, but a global secret of that name does. | Nothing: it already works in every vhost. |
+| **Needs a value** | Neither vhost has it, there is no global one, and the reference has no fallback. | Nothing to copy. The save is refused until a value is added, which Flow settings takes in the row. |
+
+"Nothing reads it" counts every workflow, source and sink in the old vhost (the whole
+record is scanned), the vhost's ML models (`TokenSecret`), and `ML_CALLBACK_SECRET`,
+which Hermod itself reads. The old copy is removed only after the save, and only if a
+fresh check at that moment still finds nothing reading it; if the check fails, it is
+kept. A secret the new vhost gained between the plan and the save is never
+overwritten. Ticking **Keep a copy in &lt;old vhost&gt;** sends `?keep_secrets=A,B` with
+the save and keeps those. Values never reach the browser: the plan carries names only.
+
 ## Before the save
 
 As soon as the vhost changes, Flow settings lists each connection with its action
@@ -47,15 +71,18 @@ and reason, the steps that point at a connection, and the sub-flows that stay. T
 plan comes from `POST /api/workflows/{id}/vhost-move` with the editor's unsaved
 steps; asking changes nothing.
 
-The save is refused, with the reason shown there, when the new vhost lacks a secret
-that a moved or copied connection, or a step, reads.
+Flow settings also lists the secrets, problems first, with a field to add a value for
+one neither vhost has. The save is refused while one is missing. If the server still
+refuses it, for example because a secret was deleted after the plan was shown, a
+dialog lists the missing secrets one per row and nothing is changed.
 
 ## The save
 
 `PUT /api/workflows/{id}` plans again on the server (the editor's plan is never
-trusted), copies and moves connections, saves the workflow pointed at them, and then
-deletes the replaced ones. A failure before the workflow is saved undoes the copies
-and moves. A delete that fails afterwards is reported, not fatal. The response
+trusted), copies and moves connections, copies secrets, saves the workflow pointed at
+them, and then deletes the replaced connections and removes the old secrets that
+nothing reads. A failure before the workflow is saved undoes the copies and moves,
+secrets included. A delete that fails afterwards is reported, not fatal. The response
 carries the result as `vhost_move`, and the editor shows it.
 
 ## Afterwards
@@ -69,4 +96,5 @@ carries the result as `vhost_move`, and the editor shows it.
 
 Code: `internal/workflow/vhostmove` (plan, apply, usage),
 `internal/workflow/transport/http/workflow_vhost_move.go` (routes),
-`ui/src/lib/vhostMove.ts` and `VHostMovePlan.tsx`.
+`ui/src/lib/vhostMove.ts`, `VHostMovePlan.tsx`, `VHostMoveSecrets.tsx` and
+`MoveRefusedDialog.tsx`.

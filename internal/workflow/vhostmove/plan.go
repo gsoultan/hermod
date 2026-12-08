@@ -26,6 +26,11 @@ import (
 type Planner struct {
 	Store   Reader
 	Secrets Secrets
+	// Vault, when set, lets a move carry the secrets it needs: the plan
+	// decides each one (Plan.Secrets), and only a secret nothing answers
+	// refuses the move. Without it, any secret the new vhost cannot answer
+	// does.
+	Vault Vault
 }
 
 // NormalizeVHost is the vhost a record is in: an empty one is "default".
@@ -198,7 +203,13 @@ func (p Planner) Plan(ctx context.Context, wf storage.Workflow, from string) (Pl
 		plan.Items = append(plan.Items, p.decide(ctx, idx, plan, group, users, nodeIDs)...)
 	}
 	plan.Subflows = idx.subflowCalls(wf, plan)
-	plan.Problems = p.problems(ctx, idx, wf, plan)
+	if p.Vault == nil {
+		plan.Problems = p.problems(ctx, idx, wf, plan)
+		return plan, nil
+	}
+	if plan.Secrets, plan.Problems, err = p.secretPlan(ctx, idx, wf, plan); err != nil {
+		return plan, err
+	}
 	return plan, nil
 }
 

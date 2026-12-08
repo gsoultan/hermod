@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { notifications } from '@mantine/notifications';
-import { type MovePlan } from '@/lib/vhostMove';
+import { keepSecretsQuery, refusedMove, type MovePlan } from '@/lib/vhostMove';
+import { useVHostMoveStore } from '../store/useVHostMoveStore';
 import { moveSummary } from '../components/moveSummary';
 import { apiFetch } from '@/api';
 import { useShallow } from 'zustand/react/shallow';
@@ -160,10 +161,7 @@ export function useWorkflowMutations(
             method: 'POST',
             body: JSON.stringify(payload)
           })
-        : await apiFetch(`${API_BASE}/workflows/${id}`, {
-            method: 'PUT',
-            body: JSON.stringify(payload)
-          });
+        : await saveExisting(`${API_BASE}/workflows/${id}${keepSecretsQuery(useVHostMoveStore.getState().keep)}`, payload);
       // The server now holds what was sent, so a newer version arriving later
       // is measured against it rather than against the version first loaded.
       useWorkflowStore.setState({ persistedBaseline: sent });
@@ -173,6 +171,8 @@ export function useWorkflowMutations(
       // A save under another vhost says what happened to each connection.
       const moved = await movedConnections(data);
       if (moved) {
+        useVHostMoveStore.getState().reset();
+        queryClient.invalidateQueries({ queryKey: ['vhost-secrets'] });
         notifications.show({ title: `Moved to ${moved.to}`, message: moveSummary(moved), color: 'green', autoClose: 12_000 });
         queryClient.invalidateQueries({ queryKey: ['sources'] });
         queryClient.invalidateQueries({ queryKey: ['sinks'] });
@@ -452,6 +452,28 @@ export function useWorkflowMutations(
 }
 
 /** The move report a save under another vhost answers with, if any. */
+/**
+ * PUT of an existing flow. A move the server refuses for a list of reasons is
+ * shown as that list, one row each, instead of one long toast; any other
+ * failure is reported as apiFetch reports it.
+ */
+export async function saveExisting(url: string, payload: unknown): Promise<Response> {
+  try {
+    return await apiFetch(url, { method: 'PUT', body: JSON.stringify(payload), silent: true });
+  } catch (err) {
+    const plan = refusedMove(err);
+    if (plan) {
+      useVHostMoveStore.getState().setRefused(plan);
+    } else if (err instanceof Error && (err as { status?: number }).status) {
+      notifications.show({ title: 'Request Failed', message: err.message, color: 'red', autoClose: 5000 });
+    } else {
+      throw err;
+    }
+    (err as { notified?: boolean }).notified = true;
+    throw err;
+  }
+}
+
 async function movedConnections(res: unknown): Promise<MovePlan | null> {
   if (!(res instanceof Response)) return null;
   try {

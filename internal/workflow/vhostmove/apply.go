@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,14 @@ type Mover struct {
 	// ClosePools, when set, releases the database pools kept for a deleted
 	// source, which nothing could reach again.
 	ClosePools func(sourceID string)
+	// Vault holds each vhost's secrets. Required when the plan has secrets
+	// to copy (Planner.Vault).
+	Vault Vault
+	// ForgetSecret, when set, drops a cached secret value after it is
+	// written or removed, so the next message reads the store.
+	ForgetSecret func(vhost, name string)
+	// Actor is who the copied secrets are recorded as saved by.
+	Actor string
 }
 
 // Done is what Apply did, for Undo and Finish.
@@ -47,6 +56,8 @@ type Done struct {
 	plan    Plan
 	created []key
 	moved   []movedFrom
+	// secrets are the names copied into the new vhost.
+	secrets []string
 }
 
 type movedFrom struct {
@@ -68,21 +79,70 @@ func (m Mover) Apply(ctx context.Context, plan Plan, wf storage.Workflow) (stora
 		return wf, nil, fmt.Errorf("%w: %s", ErrProblems, strings.Join(msgs, "; "))
 	}
 	done := &Done{plan: plan}
-	done.plan.Items = make([]Item, len(plan.Items))
-	copy(done.plan.Items, plan.Items)
+	done.plan.Items = slices.Clone(plan.Items)
+	done.plan.Secrets = slices.Clone(plan.Secrets)
 	if !plan.Moving() {
 		return wf, done, nil
 	}
 
+	fail := func(err error) (storage.Workflow, *Done, error) {
+		if undoErr := m.Undo(ctx, done); undoErr != nil {
+			err = errors.Join(err, fmt.Errorf("undoing the move: %w", undoErr))
+		}
+		return wf, nil, err
+	}
 	for i := range done.plan.Items {
 		if err := m.carryOut(ctx, done, &done.plan.Items[i]); err != nil {
-			if undoErr := m.Undo(ctx, done); undoErr != nil {
-				err = errors.Join(err, fmt.Errorf("undoing the move: %w", undoErr))
-			}
-			return wf, nil, err
+			return fail(err)
+		}
+	}
+	for i := range done.plan.Secrets {
+		if err := m.copySecret(ctx, done, &done.plan.Secrets[i]); err != nil {
+			return fail(err)
 		}
 	}
 	return repoint(wf, done.plan.Items), done, nil
+}
+
+// copySecret writes the old vhost's value of a secret into the new vhost,
+// unless the new vhost has got one by the name since the plan: that one is
+// never overwritten.
+func (m Mover) copySecret(ctx context.Context, done *Done, s *Secret) error {
+	if s.Action != SecretCopy {
+		return nil
+	}
+	if m.Vault == nil {
+		return fmt.Errorf("secret %s: no secret store to copy it with", s.Name)
+	}
+	from, to := done.plan.From, done.plan.To
+	if _, has, err := held(ctx, m.Vault, to, s.Name); err != nil {
+		return err
+	} else if has {
+		s.Action = SecretDiffers
+		s.Note = fmt.Sprintf("%s saved its own %s after the plan; it was left as it is.", to, s.Name)
+		return nil
+	}
+	value, has, err := held(ctx, m.Vault, from, s.Name)
+	if err != nil {
+		return err
+	}
+	if !has {
+		return fmt.Errorf("secret %s is no longer in vhost %q, so it cannot be copied", s.Name, from)
+	}
+	err = m.Vault.PutVHostSecret(ctx, storage.VHostSecret{VHost: to, Name: s.Name, Value: value, UpdatedBy: m.Actor})
+	if err != nil {
+		return fmt.Errorf("copying secret %s into vhost %q: %w", s.Name, to, err)
+	}
+	done.secrets = append(done.secrets, s.Name)
+	s.Copied = true
+	m.forget(to, s.Name)
+	return nil
+}
+
+func (m Mover) forget(vhost, name string) {
+	if m.ForgetSecret != nil {
+		m.ForgetSecret(vhost, name)
+	}
 }
 
 func (m Mover) carryOut(ctx context.Context, done *Done, it *Item) error {
@@ -239,7 +299,17 @@ func (m Mover) Undo(ctx context.Context, done *Done) error {
 			errs = append(errs, fmt.Errorf("moving %s %s back to %q: %w", mv.k.kind, mv.k.id, mv.vhost, err))
 		}
 	}
-	done.created, done.moved = nil, nil
+	for _, name := range done.secrets {
+		err := m.Vault.DeleteVHostSecret(ctx, done.plan.To, name)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			errs = append(errs, fmt.Errorf("removing the copy of secret %s: %w", name, err))
+		}
+		m.forget(done.plan.To, name)
+	}
+	for i := range done.plan.Secrets {
+		done.plan.Secrets[i].Copied = false
+	}
+	done.created, done.moved, done.secrets = nil, nil, nil
 	return errors.Join(errs...)
 }
 
@@ -275,7 +345,50 @@ func (m Mover) Finish(ctx context.Context, done *Done, workflowID string) Plan {
 		}
 		it.Deleted = true
 	}
+	m.removeOldSecrets(ctx, done, workflowID)
 	return done.plan
+}
+
+// removeOldSecrets removes from the old vhost each secret the plan marked,
+// only if, read again now that the move is made, nothing there reads it.
+func (m Mover) removeOldSecrets(ctx context.Context, done *Done, workflowID string) {
+	var left map[string][]string
+	var checkErr error
+	for i := range done.plan.Secrets {
+		s := &done.plan.Secrets[i]
+		if !s.RemoveOld || s.Kept {
+			continue
+		}
+		if left == nil && checkErr == nil {
+			left, checkErr = m.readersNow(ctx, done.plan.From, workflowID)
+		}
+		switch {
+		case checkErr != nil:
+			s.Note = fmt.Sprintf("Kept in %s: could not check whether anything there reads it (%v).", done.plan.From, checkErr)
+		case len(left[s.Name]) > 0:
+			s.UsedBy = left[s.Name]
+			s.Note = fmt.Sprintf("Kept in %s: %s reads it now.", done.plan.From, strings.Join(left[s.Name], ", "))
+		default:
+			err := m.Vault.DeleteVHostSecret(ctx, done.plan.From, s.Name)
+			if err != nil && !errors.Is(err, storage.ErrNotFound) {
+				s.Note = fmt.Sprintf("Could not remove it from %s (%v); remove it from the vhost's secrets.", done.plan.From, err)
+				continue
+			}
+			s.Removed = true
+			m.forget(done.plan.From, s.Name)
+		}
+	}
+}
+
+func (m Mover) readersNow(ctx context.Context, vhost, workflowID string) (map[string][]string, error) {
+	if m.Vault == nil {
+		return nil, errors.New("no secret store")
+	}
+	idx, err := Planner{Store: m.Store}.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return readers(ctx, m.Store, idx, vhost, workflowID, nil)
 }
 
 func (m Mover) delete(ctx context.Context, k key) error {

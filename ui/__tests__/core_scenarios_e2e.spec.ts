@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { E2E_USER, E2E_PASS } from './support/auth';
+import { E2E_USER, E2E_PASS, apiRequest } from './support/auth';
 import { acceptConfirm } from './support/confirm';
 
 test.describe('Hermod Core Scenarios E2E', () => {
@@ -15,9 +15,15 @@ test.describe('Hermod Core Scenarios E2E', () => {
   });
 
   test('Dashboard should display stats', async ({ page }) => {
-    // Overview is the default page after login
-    // Home's strip and the platform panel under it.
-    await expect(page.getByRole('group', { name: 'At a glance' })).toBeVisible({ timeout: 15000 });
+    // Overview is the default page after login. An empty install (no flows,
+    // sources or sinks) shows "Get started" where the "At a glance" strip
+    // goes. This used to assume an earlier spec had left something behind,
+    // and failed whenever every spec before it cleaned up after itself.
+    const glance = page.getByRole('group', { name: 'At a glance' });
+    await expect(glance.or(page.getByRole('heading', { name: 'Get started' }))).toBeVisible({ timeout: 15000 });
+    const listed = await apiRequest(page, '/api/workflows?limit=1');
+    if ((JSON.parse(listed.body)?.total ?? 0) > 0) await expect(glance).toBeVisible();
+    // The platform panel is there either way.
     await expect(page.getByText(/Node Cluster/i).first()).toBeVisible();
     await expect(page.getByText(/Throughput/i).first()).toBeVisible();
   });
