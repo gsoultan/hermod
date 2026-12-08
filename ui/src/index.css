@@ -13,6 +13,19 @@
 @import 'tailwindcss/utilities.css' layer(tailwind-utilities);
 @import '@mantine/core/styles.layer.css';
 
+/*
+ * Tailwind names for the Mantine tokens, so a utility such as border-line or
+ * bg-sidebar follows the colour scheme the same way a Mantine prop does.
+ */
+@theme inline {
+  --color-body: var(--mantine-color-body);
+  --color-text: var(--mantine-color-text);
+  --color-dimmed: var(--mantine-color-dimmed);
+  --color-line: var(--hermod-line);
+  --color-sidebar: var(--hermod-sidebar);
+  --color-primary: var(--mantine-primary-color-filled);
+}
+
 @layer tailwind-base {
   body {
     -webkit-font-smoothing: antialiased;
@@ -208,11 +221,97 @@
 }
 
 [data-mantine-color-scheme='dark'] .mantine-Table-thead {
-  background-color: var(--mantine-color-dark-7);
+  background-color: var(--mantine-color-dark-6);
 }
 
 [data-mantine-color-scheme='dark'] .mantine-Table-th {
-  border-bottom: 1px solid var(--mantine-color-dark-4);
+  border-bottom: 1px solid var(--mantine-color-dark-5);
+}
+
+/*
+ * The shell: a sidebar, a slim top header and the page, separated by one soft
+ * line each rather than boxed into cards. --hermod-line and --hermod-sidebar
+ * come from the theme's CSS variables resolver (main.tsx).
+ */
+.mantine-AppShell-root {
+  --app-shell-border-color: var(--hermod-line);
+}
+
+.hermod-sidebar {
+  background: var(--hermod-sidebar);
+}
+
+.hermod-topbar {
+  background: var(--mantine-color-body);
+}
+
+.hermod-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+
+.hermod-crumb-current {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+
+.hermod-crumb-sep {
+  flex: none;
+  opacity: 0.6;
+}
+
+/* The open place's pages, indented under it with a hairline guide. */
+.hermod-subnav {
+  list-style: none;
+  margin: 2px 0 8px 21px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--hermod-line);
+}
+
+.hermod-subnav-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.hermod-subnav-link:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+.hermod-subnav-link[aria-current='page'] {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+  background: var(--mantine-color-default-hover);
+}
+
+.hermod-subnav-link:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.hermod-subnav-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  background: var(--mantine-color-red-filled);
 }
 
 /* Shared row pattern (components/rows): the list draws the outer border, rows draw dividers. */
@@ -446,6 +545,13 @@
   bottom: 52px;
   z-index: 5;
 }
+/* The open Live logs panel is 250px tall: lift what sits along the bottom of
+   the canvas above it, rather than over its lines. */
+.hermod-canvas-bottom-left,
+.hermod-flow-canvas .react-flow__minimap { transition: bottom 0.2s ease; }
+.hermod-flow-canvas[data-logs-open] .hermod-canvas-bottom-left { bottom: 262px; }
+/* !important: the minimap sets bottom: 40 inline, clear of the folded bar. */
+.hermod-flow-canvas[data-logs-open] .react-flow__minimap { bottom: 250px !important; }
 @media (max-width: 47.99em) {
   /* Search spans the top of the canvas; Add step becomes a square button in
      its bottom-right corner, clear of the Live logs bar. */
@@ -527,8 +633,8 @@
   /* Clear of the handle, which sits half over the card's right edge. */
   padding: 0 22px 0 14px;
 }
-.hermod-step:hover { border-color: var(--mantine-color-gray-5); }
-[data-mantine-color-scheme='dark'] .hermod-step { box-shadow: none; }
+.hermod-step:hover { border-color: var(--mantine-color-gray-4); }
+[data-mantine-color-scheme='dark'] .hermod-step { box-shadow: none; background: var(--mantine-color-dark-6); }
 [data-mantine-color-scheme='dark'] .hermod-step:hover { border-color: var(--mantine-color-dark-3); }
 .hermod-step[data-selected] {
   border-color: var(--mantine-primary-color-filled);
@@ -814,3 +920,123 @@
 .hermod-search-steps .mantine-Button-inner { justify-content: flex-start; width: 100%; }
 .hermod-search-steps .mantine-Button-label { flex: 1; text-align: left; }
 .hermod-flow-title { line-height: 34px; }
+
+/*
+ * A flow page on a desktop: one 56px header row of back, name, tabs and
+ * actions, with the canvas edge to edge under it, as the redesign draws it.
+ * The header and the Tabs root step aside (display: contents) so their parts
+ * become cells of one grid; phones keep the stacked layout above.
+ */
+@media (min-width: 48em) {
+  /* The flow page decides between one header row and two by its own width,
+     which the sidebar takes a share of, so it is a container query. */
+  :has(> .hermod-flow-page) { container: hermod-flow / inline-size; }
+  /* Narrower: the name and the actions on the first row, the tabs on a row of
+     their own under them, never squeezed. */
+  .hermod-flow-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 56px 40px minmax(0, 1fr);
+    column-gap: 20px;
+    padding: 0;
+  }
+  .hermod-flow-page::before {
+    content: '';
+    grid-column: 1 / -1;
+    grid-row: 1 / 3;
+    border-bottom: 1px solid var(--hermod-line);
+    pointer-events: none;
+  }
+  .hermod-flow-page > .hermod-flow-header { display: contents; }
+  .hermod-flow-page > .hermod-flow-header > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    min-width: 0;
+    padding-left: 16px;
+  }
+  .hermod-flow-page > .hermod-flow-header > :last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    padding-right: 16px;
+  }
+  /* !important: the view sets display: flex inline on its Tabs root. */
+  .hermod-flow-page > .hermod-flow-tabs { display: contents !important; }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-self: stretch;
+    flex-wrap: nowrap;
+    min-width: 0;
+    padding-inline: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    --tab-border-color: transparent;
+  }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list::before { display: none; }
+  .hermod-flow-page > .hermod-flow-tabs .mantine-Tabs-tab {
+    flex: none;
+    height: 100%;
+    padding-inline: 10px;
+    font-size: var(--mantine-font-size-md);
+    color: var(--mantine-color-dimmed);
+  }
+  .hermod-flow-page > .hermod-flow-tabs .mantine-Tabs-tab[data-active] {
+    color: var(--mantine-color-text);
+    font-weight: 500;
+  }
+  .hermod-flow-page > .hermod-flow-canvas,
+  .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .hermod-flow-page .hermod-flow-title,
+  .hermod-flow-page .hermod-flow-name {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .hermod-flow-page .hermod-flow-title { line-height: 24px; }
+  .hermod-flow-page .hermod-flow-name { height: 26px; min-height: 26px; }
+  .hermod-flow-page .hermod-flow-meta { font-size: var(--mantine-font-size-xs); }
+}
+
+/* Wide enough for the name, every tab and the actions on one row, as the design
+   draws it. The tabs keep their full width; the name is what gives way, cut off
+   with "…". 1300px holds the view's tabs and its widest actions with about 190px
+   left for the name. */
+@container hermod-flow (min-width: 1300px) {
+  .hermod-flow-page {
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    grid-template-rows: 56px minmax(0, 1fr);
+  }
+  .hermod-flow-page::before { grid-row: 1; }
+  .hermod-flow-page > .hermod-flow-header > :first-child { max-width: 380px; }
+  .hermod-flow-page > .hermod-flow-header > :last-child {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .hermod-flow-page > .hermod-flow-tabs > .mantine-Tabs-list {
+    grid-column: 2;
+    grid-row: 1;
+    padding-inline: 0;
+  }
+  .hermod-flow-page > .hermod-flow-canvas,
+  .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas { grid-row: 2; }
+}
+
+/* The simulation result sits top right on the canvas, and must never reach
+   left under Add step and Search steps (about 380px from the canvas's left
+   edge). It wraps onto a second line rather than grow past them, and on a
+   canvas too narrow for both side by side it drops below them. */
+.hermod-flow-canvas .react-flow { container: hermod-canvas / inline-size; }
+.hermod-sim-panel { max-width: calc(100% - 420px); }
+@container hermod-canvas (max-width: 760px) {
+  .hermod-sim-panel {
+    max-width: calc(100% - 30px);
+    top: 52px;
+  }
+}

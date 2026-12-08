@@ -12,6 +12,7 @@ import {
   legacyRedirect,
   sectionOf,
   settingsRows,
+  subNav,
 } from '@/components/layout/nav'
 
 describe('primary navigation', () => {
@@ -154,5 +155,35 @@ describe('approvals', () => {
       { value: 'releases', label: 'Releases', count: 3 },
       { value: 'held', label: 'Held messages', count: 0 },
     ])
+  })
+})
+
+describe('the open place\'s pages in the sidebar', () => {
+  const none = { waiting: { releases: 0, held: 0, requests: 0 }, errors: 0 }
+
+  it('lists Connections\' pages, each a link to its tab', () => {
+    expect(subNav('connections', 'Administrator', none).map((l) => [l.label, l.to, l.search.tab])).toEqual([
+      ['Sources', '/connections', 'sources'],
+      ['Sinks', '/connections', 'sinks'],
+      ['Agents', '/connections', 'agents'],
+      ['Community', '/connections', 'community'],
+    ])
+  })
+
+  it('lists Activity\'s pages for the role, with the errors that need fixing counted', () => {
+    const links = subNav('activity', 'Viewer', { ...none, errors: 2 })
+    expect(links.map((l) => l.label)).toEqual(['Errors', 'Logs', 'Dead letters', 'Mesh health', 'Lineage', 'Compliance', 'AI budget'])
+    expect(links[0].count).toBe(2)
+  })
+
+  it('lists the two kinds of approval with what waits in each', () => {
+    const links = subNav('approvals', 'Administrator', { ...none, waiting: { releases: 1, held: 3, requests: 1 } })
+    expect(links.map((l) => [l.label, l.count])).toEqual([['Releases', 2], ['Held messages', 3]])
+  })
+
+  it('has nothing to list for a place without pages of its own', () => {
+    expect(subNav('home', 'Administrator', none)).toEqual([])
+    expect(subNav('flows', 'Administrator', none)).toEqual([])
+    expect(subNav('settings', 'Administrator', none)).toEqual([])
   })
 })

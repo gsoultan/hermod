@@ -18,7 +18,11 @@ import { expectScrollsToEnd } from './support/scroll';
  * than to produce. The assertions measure the rendered scroll areas.
  */
 
-const STEPS = 26;
+// Longer than any of these screens can show at once. 26 used to be, until the
+// flow's tabs moved into its header row and gave the panel a row more height:
+// then 26 exactly fit at 1440x900, nothing overflowed, and there was no scroll
+// to check.
+const STEPS = 40;
 const SKIPPED = 7;
 const STARTED = Date.UTC(2026, 11, 3, 3, 4, 0);
 

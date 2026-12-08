@@ -27,6 +27,17 @@ describe('a hub page', () => {
     expect(onChange).toHaveBeenCalledWith('dead-letters')
   })
 
+  it('keeps its tabs for phones only: on wider screens the sidebar lists the pages', () => {
+    render(
+      <MantineProvider>
+        <HubPage title="Activity" tabs={tabs} value="logs" onChange={() => {}}>
+          <div />
+        </HubPage>
+      </MantineProvider>,
+    )
+    expect(screen.getByRole('tablist').closest('.mantine-hidden-from-sm')).not.toBeNull()
+  })
+
   it('falls back to the first tab when the URL names one that does not exist', () => {
     render(
       <MantineProvider>

@@ -55,14 +55,27 @@ describe('the sidebar', () => {
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
   })
 
-  it('has no header bar: search and the account live at the bottom of the sidebar', () => {
+  it('has a slim top header with where you are and the theme switch; search and the account stay in the sidebar', () => {
+    pathname = '/connections'
     renderLayout()
-    expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(/Connections/)
+    expect(within(header).getByRole('button', { name: /Switch to (dark|light) theme/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Search/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
   })
 
-  it('keeps the virtual host picker, theme and sign out inside the account menu', async () => {
+  it('lists the open place\'s pages under it in the sidebar, so nothing hides behind a second row of tabs', () => {
+    pathname = '/connections'
+    renderLayout()
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    const pages = within(nav).getByRole('list', { name: 'Connections pages' })
+    expect(within(pages).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Sources', 'Sinks', 'Agents', 'Community'])
+    // Home has no pages of its own, so nothing is listed under it.
+    expect(within(nav).queryByRole('list', { name: 'Home pages' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the virtual host picker and sign out inside the account menu', async () => {
     renderLayout()
     await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     expect(await screen.findByText(/gembit · Administrator/)).toBeInTheDocument()
@@ -70,7 +83,6 @@ describe('the sidebar', () => {
     // as the other menu tests in this suite do.
     expect(screen.getAllByLabelText('Virtual host').length).toBeGreaterThan(0)
     expect(screen.getByRole('menuitem', { name: /My account/, hidden: true })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /Switch to dark mode/, hidden: true })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: /Sign out/, hidden: true })).toBeInTheDocument()
   })
 
@@ -101,7 +113,7 @@ describe('the sidebar', () => {
     renderLayout()
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const active = within(nav).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page')
-    expect(active.map((a) => a.textContent?.trim())).toEqual(['Connections'])
+    expect(active.map((a) => a.textContent?.trim())).toEqual(['Connections', 'Sources'])
   })
 
   it('gives phones the same six places as bottom tabs', () => {

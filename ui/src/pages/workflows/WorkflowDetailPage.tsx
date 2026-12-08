@@ -461,7 +461,7 @@ export function WorkflowDetailPage() {
     >
         <FlowHeader
           back={{ to: '/workflows', label: 'Back to flows' }}
-          title={<Title order={1} className="hermod-flow-title">{workflow.name}</Title>}
+          title={<Title order={1} className="hermod-flow-title" title={workflow.name}>{workflow.name}</Title>}
           meta={(
             <>
               <StatePill tone={state.tone} fz="inherit">{state.label}</StatePill>

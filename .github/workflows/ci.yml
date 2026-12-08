@@ -487,7 +487,8 @@ jobs:
             ui/__tests__/expression_field_target_e2e.spec.ts \
             ui/__tests__/fuzzy_and_term_settings_e2e.spec.ts \
             ui/__tests__/vhost_secrets_e2e.spec.ts \
-            ui/__tests__/edge_flow_direction_e2e.spec.ts
+            ui/__tests__/edge_flow_direction_e2e.spec.ts \
+            ui/__tests__/flow_header_row_e2e.spec.ts
       - name: Stop Hermod
         if: always()
         run: ./scripts/dev.sh --stop

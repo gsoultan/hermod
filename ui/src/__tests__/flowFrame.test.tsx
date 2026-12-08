@@ -46,6 +46,14 @@ describe('the flow header', () => {
     expect(screen.queryByRole('region', { name: 'Flow actions' })).not.toBeInTheDocument()
   })
 
+  it('carries the theme switch, since a flow page has no top header of its own', async () => {
+    header()
+    const toggle = within(screen.getByRole('banner')).getByRole('button', { name: /Switch to (dark|light) theme/ })
+    const before = toggle.getAttribute('aria-label')
+    await userEvent.click(toggle)
+    expect(toggle.getAttribute('aria-label')).not.toBe(before)
+  })
+
   it('moves the actions to a bar along the bottom on a phone, and keeps ⋯ by the name', () => {
     asPhone()
     header()
