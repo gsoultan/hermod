@@ -223,9 +223,10 @@ export function secretCounts(secrets: MoveSecret[] = []): string[] {
 export function secretOutcomes(plan: MovePlan): string[] {
   const all = (plan.secrets ?? []).filter((s) => s.action !== 'global');
   const list = (f: (s: MoveSecret) => boolean) => all.filter(f).map((s) => s.name).join(', ');
-  // A copy whose old one was meant to go but was kept says why.
-  const stayed = all.filter((s) => s.copied && s.remove_old && !s.removed && !s.kept && s.note)
-    .map((s) => `${s.name} (${s.note})`).join(', ');
+  // An old copy that was due to go but stayed: ticked to keep, or kept for a
+  // reason the save found (said in brackets).
+  const stayed = all.filter((s) => s.remove_old && !s.removed && (s.kept || s.note))
+    .map((s) => (s.note && !s.kept ? `${s.name} (${s.note})` : s.name)).join(', ');
   return [
     [`Moved to ${plan.to}`, list((s) => !!s.copied && !!s.removed)],
     [`Copied to ${plan.to}`, list((s) => !!s.copied && !s.removed)],

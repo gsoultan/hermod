@@ -156,7 +156,7 @@ describe('the words', () => {
       'Copied to Register: POSTGRE_PASS, POSTGRE_USER, API_KEY',
       'Already in Register: POSTGRE_PORT, SMTP_FROM',
       'Removed from Academic: POSTGRE_PORT',
-      'Kept in Academic: API_KEY (Training records started reading it)',
+      'Kept in Academic: POSTGRE_PASS, API_KEY (Training records started reading it)',
     ])
   })
 })
