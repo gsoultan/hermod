@@ -28,6 +28,21 @@ Problems (refuse the save): a moved/copied connection whose references do not
 resolve in the new vhost; `Registry.CheckStepSecrets` on the workflow in the
 new vhost (otherwise it would fail to start).
 
+## Secrets (secrets.go, Planner.Vault)
+
+With `Planner.Vault` set (a `storage.VHostSecretStore`), secrets read by the
+moving parts (non-source/sink steps + Move/Copy item configs) are planned in
+`Plan.Secrets`: copy (to lacks it; `RemoveOld` when nothing left in from reads
+it), exists/differs (to has it; compared to from's value or the global one),
+global (`ResolveSecrets` with vhost ""), missing (required ref, nowhere →
+`missing_secret` problem). Without a Vault the legacy problems run. Readers in
+from: workflows/sources/sinks not leaving (whole record JSON-scanned), ML models'
+`TokenSecret`, and `ML_CALLBACK_SECRET` always. Apply copies (never overwrites a
+secret `to` gained meanwhile: marks differs + Note); Undo deletes copies; Finish
+removes `RemoveOld && !Kept` only after a fresh reader check (a failed check
+keeps it). `?keep_secrets=A,B` on the PUT → `Plan.KeepOld`. A refusal answers
+400 `{error, vhost_move}`. Values never leave the server.
+
 ## Order (Mover)
 
 Apply (copy, move; undo on failure) → caller saves workflow (Undo on failure) →
@@ -52,11 +67,16 @@ taken (`sources.name`/`sinks.name` are UNIQUE across all vhosts), `State`,
 `VHostMovePlan.tsx` under "Virtual host" in Flow settings, shown when the
 vhost differs from the saved one (`savedVHostOf(persistedBaseline)`); the
 drawer gets `workflowId` as a prop (no router hook, so tests render it bare).
-Save notice: `moveSummary`. `WorkflowEditorPage` reads a step's connection by id
+Save notice: `moveSummary` (+ `secretOutcomes`). Secrets section:
+`VHostMoveSecrets.tsx` (inline `saveVHostSecret` for a missing one, keep-a-copy
+tick into `useVHostMoveStore.keep`, reset on vhost change and after a save). A
+refused PUT (`saveExisting`, silent) fills `useVHostMoveStore.refused`, shown by
+`MoveRefusedDialog` in `WorkflowModals`. `WorkflowEditorPage` reads a step's connection by id
 when it is not in this vhost's lists. `ConnectionsList` uses the usage endpoint.
 
 Tests: `vhostmove/*_test.go`, `workflow_vhost_move_test.go` (SQLite
-reachability), `ui/src/__tests__/vhostMovePlan.test.tsx`, `connectionsList.test.tsx`.
+reachability), `vhostmove/secrets_test.go`,
+`ui/src/__tests__/vhostMovePlan.test.tsx`, `vhostMoveSecrets.test.tsx`, `connectionsList.test.tsx`.
 
 Not covered: other paths that write a workflow (import, promote, rollback,
 `ApplyWorkflowChange`) keep the vhost or have their own rules
