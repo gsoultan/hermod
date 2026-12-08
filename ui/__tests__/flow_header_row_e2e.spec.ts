@@ -139,3 +139,25 @@ for (const width of [1440, 1280, 1024]) {
     });
   }
 }
+
+/**
+ * The name was capped at 380px, and with the old "Promote to Production
+ * Server" and "Run with input" buttons a 1440 screen showed just "M…", with
+ * room to spare elsewhere in the row. A name of ordinary length is shown whole
+ * now, on the one header row.
+ */
+for (const [where, suffix] of [['view', ''], ['editor', '/edit']] as const) {
+  test(`the ${where} shows an ordinary flow name whole at 1440px`, async ({ page }) => {
+    const wf = JSON.parse((await apiRequest(page, `/api/workflows/${workflowId}`)).body);
+    wf.name = 'Mulford Replication Publisher Daily';
+    await apiRequest(page, `/api/workflows/${workflowId}`, { method: 'PUT', body: wf });
+    await page.goto(`/workflows/${workflowId}${suffix}`);
+    const name = page.locator('.hermod-flow-title, .hermod-flow-name').first();
+    await expect(name).toBeVisible({ timeout: 20000 });
+    const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    expect(cut, 'the name is cut off with "…"').toBe(false);
+    const n = (await name.boundingBox())!;
+    const t = (await page.getByRole('tablist').boundingBox())!;
+    expect(Math.abs((t.y + t.height / 2) - (n.y + n.height / 2)), 'name and tabs on one row').toBeLessThan(28);
+  });
+}

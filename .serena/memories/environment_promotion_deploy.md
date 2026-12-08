@@ -52,8 +52,11 @@ preview is Editor-visible, production's connections stay behind the
 admin-only matching route, which the dialog calls for admins) and
 `missing_envs` (`HERMOD_ENV_` + name, pkg/security/secrets/expand.go).
 `problems()` skips the "Connections matched" check when `unmatched` covers
-it. The flow page shows `PromoteStrip`/`usePromoteTarget` (link for the
-vhost, else the legacy every-vhost link; ready lane for how far behind).
+it. The flow page's header button is "Deploy" (`DeployButton`, aria "Deploy to
+<link>"; `usePromoteTarget`: link for the vhost, else the legacy every-vhost
+link; ready lane for how far behind). Its status is a tag on the button (new /
+N behind / waiting / undone, none when up to date) and the whole sentence in its
+tooltip (`deployStatus`); there is no separate strip box any more.
 
 **Secret values UI (ui SecretValues.tsx).** One component for both sides
 (`mode: 'send' | 'approve'`): up to `INLINE_SECRETS` (5) are inputs in place,
@@ -133,8 +136,8 @@ hidden it: the handler tests' admin has `VHosts: ["*"]` and flows sat in
 the preview (`Preview.Rules.Approval`, already `Rules.For(peer vhost)`), set in
 `Promote` and `sendGroup`; ui `sentByMeForAnother` uses it so the sender is not
 offered Approve (WaitingRow) nor counted in `waitingApprovals`.
-`usePromoteTarget` also reads the sent log: PromoteStrip says "vN waits for
-approval there" / "vN was undone there" instead of Up to date. Browser testing
+`usePromoteTarget` also reads the sent log: the Deploy tooltip says "vN waits for
+approval there" / "vN was undone there" instead of up to date. Browser testing
 of two instances needs different hostnames (localhost vs 127.0.0.1): the
 session cookie is host-only and the two would overwrite each other. Open UI
 proposals (P1-P9: single-admin dead end, matching step contradicts carrying,

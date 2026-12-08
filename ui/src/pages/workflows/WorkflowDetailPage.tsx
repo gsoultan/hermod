@@ -25,7 +25,7 @@ import { TraceListStatus, TraceOutcomeBanner } from './traces/TraceOutcome';
 import { 
   IconArrowLeft, IconRotateDot, IconChevronRight, IconClock, IconCopy, IconDots, IconEye, IconHistory, IconInfoCircle, IconPencil, IconRefresh, IconSearch, IconTimeline,
   IconPlayerPlay, IconFirstAidKit, IconShieldLock, IconTrash, IconChevronDown, IconSettings, IconEraser, IconRoute,
-  IconDownload, IconRocket
+  IconDownload
 } from '@tabler/icons-react';
 import { WorkflowDebugger } from './WorkflowDebugger';
 import { StatePill } from '@/components/rows';
@@ -57,7 +57,7 @@ import { DatabaseCards } from './tuning/DatabaseCards';
 import { useInsights } from '@/lib/insights';
 import { ReleaseDialog } from '../environments/ReleaseDialog';
 import { useInstance } from '@/lib/environments';
-import { PromoteStrip, usePromoteTarget } from '../environments/PromoteStrip';
+import { DeployButton, usePromoteTarget } from '../environments/DeployButton';
 import { useProposals } from '@/lib/proposals';
 import { connectWithReconnect } from '@/lib/reconnectingSocket';
 import { useFlowSchedule } from '@/lib/flowSchedule';
@@ -493,6 +493,13 @@ export function WorkflowDetailPage() {
                   <Menu.Dropdown>
                     <Menu.Item leftSection={<IconPlayerPlay size="1rem" />} onClick={() => { openTab('build'); handleTest(null); }}>Run simulation</Menu.Item>
                     <Menu.Item leftSection={<IconSettings size="1rem" />} onClick={() => { openTab('build'); useWorkflowStore.getState().setTestModalOpened(true); }}>Configure &amp; run…</Menu.Item>
+                    {/* Run with input sends a real message through the flow, so it is an editor's; it lives here to keep the header on one row. */}
+                    {canEdit && (
+                      <>
+                        <Menu.Divider />
+                        <Menu.Item leftSection={<IconPlayerPlay size="1rem" />} onClick={() => setRunInputOpened(true)}>Run with input…</Menu.Item>
+                      </>
+                    )}
                     {hasSimulation && (
                       <>
                         <Menu.Divider />
@@ -502,14 +509,6 @@ export function WorkflowDetailPage() {
                   </Menu.Dropdown>
                 </Menu>
               </Button.Group>
-              {canEdit && (
-                <Button variant="default" leftSection={<IconPlayerPlay size="1rem" />} onClick={() => setRunInputOpened(true)} aria-label="Run with input">
-                  {/* The label is a flex box, which drops a space at the edge of
-                      a text run, so it lives inside the span as a no-break space.
-                      The aria-label keeps the name whole, on a phone too. */}
-                  Run<span className="hermod-hide-phone">{'\u00a0'}with input</span>
-                </Button>
-              )}
               {canOperate && toggleButton}
               {canEdit && (
                 <>
@@ -517,9 +516,7 @@ export function WorkflowDetailPage() {
                     Edit flow
                   </Button>
                   {canPromote && (
-                    <Button variant="light" leftSection={<IconRocket size="1rem" />} onClick={() => setPromoteOpened(true)}>
-                      {promoteTarget.link ? `Promote to ${promoteTarget.link.name}` : 'Promote'}
-                    </Button>
+                    <DeployButton here={environment?.name || 'Here'} target={promoteTarget} onClick={() => setPromoteOpened(true)} />
                   )}
                 </>
               )}
@@ -543,41 +540,45 @@ export function WorkflowDetailPage() {
           ) : undefined}
         />
 
-        {canPromote && <PromoteStrip here={environment?.name || 'Here'} target={promoteTarget} />}
-
         <ComplianceReportModal workflowId={id} opened={complianceOpened} onClose={() => setComplianceOpened(false)} />
 
-        <ChangesMissingCard workflowId={id} canEdit={canEdit} />
+        {/* Every notice sits in one full-width band between the header and the
+            canvas. On a desktop the page is a grid of header, tabs and canvas,
+            and a card placed straight in it would fall into the next free cell:
+            the first column under the canvas. */}
+        <Box className="hermod-flow-notices">
+          <ChangesMissingCard workflowId={id} canEdit={canEdit} />
 
-        <PausedOnFailureCard
-          workflowId={id}
-          halt={(workflow as any)?.halt}
-          canOperate={canOperate}
-          nameOf={(ref) => connectionNames?.[ref]}
-        />
+          <PausedOnFailureCard
+            workflowId={id}
+            halt={(workflow as any)?.halt}
+            canOperate={canOperate}
+            nameOf={(ref) => connectionNames?.[ref]}
+          />
 
-        {pendingProposals > 0 && activeTab !== 'tuning' && (
-          <Alert
-            mt="md"
-            color="blue"
-            variant="light"
-            icon={<IconFirstAidKit size="1rem" />}
-            title={`${pendingProposals} self-healing fix${pendingProposals === 1 ? ' is' : 'es are'} waiting for review`}
-          >
-            <Group justify="space-between" wrap="wrap">
-              <Text size="sm">
-                Hermod noticed repeated failures and proposed settings changes. Nothing changes until an editor approves one.
-              </Text>
-              <Button size="xs" variant="light" onClick={() => openTab('tuning')}>
-                Review fixes
-              </Button>
-            </Group>
-          </Alert>
-        )}
+          {pendingProposals > 0 && activeTab !== 'tuning' && (
+            <Alert
+              mt="md"
+              color="blue"
+              variant="light"
+              icon={<IconFirstAidKit size="1rem" />}
+              title={`${pendingProposals} self-healing fix${pendingProposals === 1 ? ' is' : 'es are'} waiting for review`}
+            >
+              <Group justify="space-between" wrap="wrap">
+                <Text size="sm">
+                  Hermod noticed repeated failures and proposed settings changes. Nothing changes until an editor approves one.
+                </Text>
+                <Button size="xs" variant="light" onClick={() => openTab('tuning')}>
+                  Review fixes
+                </Button>
+              </Group>
+            </Alert>
+          )}
+        </Box>
 
         {canPromote && (
           <ReleaseDialog
-            title={`Promote ${workflow.name}`}
+            title={`Deploy ${workflow.name}`}
             items={[{ workflow_id: id, version: 0 }]}
             opened={promoteOpened}
             onClose={() => setPromoteOpened(false)}

@@ -425,10 +425,19 @@
 /* The editor's name reads as the title and shows a field only when pointed
    at or edited. */
 .hermod-flow-name {
+  /* An input is as wide as its size attribute (20 characters), not its text,
+     so the header's name column stopped there and cut the rest with room to
+     spare. field-sizing makes it the width of the name. */
+  field-sizing: content;
+  min-width: 12ch;
   height: 34px;
   min-height: 34px;
   padding: 0 8px !important;
-  margin-left: -9px;
+  /* Lines the text up with the meta line under it. A shift, not a negative
+     margin: a margin takes 9px off the width the header gives the name, and
+     its last letters were cut with "…". */
+  position: relative;
+  left: -9px;
   font-size: 22px;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -936,7 +945,7 @@
   .hermod-flow-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 56px 40px minmax(0, 1fr);
+    grid-template-rows: 56px 40px auto minmax(0, 1fr);
     column-gap: 20px;
     padding: 0;
   }
@@ -986,10 +995,20 @@
     color: var(--mantine-color-text);
     font-weight: 500;
   }
+  /* Notices (paused, changes missing, fixes to review) take a full-width band
+     between the header and the canvas; with none, the band has no height. A
+     child not given a cell lands in the next free one, under the canvas in
+     the first column, so every one of them goes in here. */
+  .hermod-flow-page > .hermod-flow-notices {
+    grid-column: 1 / -1;
+    grid-row: -3;
+    min-width: 0;
+  }
+  .hermod-flow-page > .hermod-flow-notices:not(:empty) { padding: 0 16px 12px; }
   .hermod-flow-page > .hermod-flow-canvas,
   .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas {
     grid-column: 1 / -1;
-    grid-row: 3;
+    grid-row: -2;
     margin: 0;
     border: 0;
     border-radius: 0;
@@ -1004,17 +1023,21 @@
   .hermod-flow-page .hermod-flow-meta { font-size: var(--mantine-font-size-xs); }
 }
 
-/* Wide enough for the name, every tab and the actions on one row, as the design
-   draws it. The tabs keep their full width; the name is what gives way, cut off
-   with "…". 1300px holds the view's tabs and its widest actions with about 190px
-   left for the name. */
-@container hermod-flow (min-width: 1300px) {
+/* One row when it fits: the name, the tabs and the actions, as the design
+   draws it. The tabs and actions keep their width and the name gets the rest,
+   at least 180px, cut with "…" only past 560px. 1280px holds the view's seven
+   tabs, its actions and that 180px; narrower, the tabs take a row of their own
+   rather than hide behind a sideways scroll. */
+@container hermod-flow (min-width: 1280px) {
   .hermod-flow-page {
-    grid-template-columns: minmax(0, max-content) max-content 1fr;
-    grid-template-rows: 56px minmax(0, 1fr);
+    grid-template-columns: minmax(180px, max-content) max-content minmax(max-content, 1fr);
+    grid-template-rows: 56px auto minmax(0, 1fr);
+    column-gap: 12px;
   }
   .hermod-flow-page::before { grid-row: 1; }
-  .hermod-flow-page > .hermod-flow-header > :first-child { max-width: 380px; }
+  /* The name takes what the tabs and actions leave, up to 560px, and is cut
+     with "…" only past that. A fixed cap cut it short with room to spare. */
+  .hermod-flow-page > .hermod-flow-header > :first-child { max-width: 560px; }
   .hermod-flow-page > .hermod-flow-header > :last-child {
     grid-column: 3;
     justify-self: end;
@@ -1024,8 +1047,7 @@
     grid-row: 1;
     padding-inline: 0;
   }
-  .hermod-flow-page > .hermod-flow-canvas,
-  .hermod-flow-page > .hermod-flow-tabs > .hermod-flow-canvas { grid-row: 2; }
+
 }
 
 /* The simulation result sits top right on the canvas, and must never reach

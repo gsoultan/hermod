@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
@@ -9,7 +9,7 @@ import { server, signInAs } from '../test/setupTests'
 import { ConfirmProvider } from '@/components/common/ConfirmProvider'
 import { ReleaseDialog } from '@/pages/environments/ReleaseDialog'
 import { EnvironmentsPage } from '@/pages/environments/EnvironmentsPage'
-import { PromoteStrip, usePromoteTarget } from '@/pages/environments/PromoteStrip'
+import { DeployButton, usePromoteTarget } from '@/pages/environments/DeployButton'
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({}),
@@ -353,11 +353,16 @@ describe('after sending for approval', () => {
   })
 })
 
-function Strip({ id, vhost }: { id: string; vhost: string }) {
-  return <PromoteStrip here="Staging" target={usePromoteTarget(id, vhost, true)} />
+function Deploy({ id, vhost }: { id: string; vhost: string }) {
+  return <DeployButton here="Staging" target={usePromoteTarget(id, vhost, true)} onClick={() => {}} />
 }
 
-describe('the flow page strip', () => {
+// The flow page used to carry this as a box of its own under the header. The
+// redesigned page is one grid, and the box fell into its first column under the
+// canvas: a 140px card in the bottom left corner with its words wrapping one by
+// one. The status now rides on the Deploy button: a short tag, and the whole
+// sentence when pointed at.
+describe('the flow page Deploy button', () => {
   beforeEach(() => {
     signInAs('Editor', 'ada')
     server.use(
@@ -373,14 +378,19 @@ describe('the flow page strip', () => {
     )
   })
 
-  it('shows how far behind the next environment is', async () => {
-    const { unmount } = wrap(<Strip id="wf-1" vhost="hr" />)
-    const strip = await screen.findByRole('region', { name: 'Staging and Production' })
-    expect(within(strip).getByText('last sent v12 · 2 versions to promote')).toBeInTheDocument()
+  it('says how far behind the next environment is', async () => {
+    const user = userEvent.setup()
+    const { unmount } = wrap(<Deploy id="wf-1" vhost="hr" />)
+    const button = await screen.findByRole('button', { name: 'Deploy to Production' })
+    await waitFor(() => expect(button).toHaveTextContent('Deploy2 behind'))
+    await user.hover(button)
+    expect(await screen.findByText('Staging (here) · v14 → Production: last sent v12, 2 versions to deploy')).toBeInTheDocument()
     unmount()
 
-    wrap(<Strip id="wf-2" vhost="hr" />)
-    expect(await screen.findByText('not there yet')).toBeInTheDocument()
+    wrap(<Deploy id="wf-2" vhost="hr" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Deploy to Production' })).toHaveTextContent('Deploynew'))
+    await user.hover(screen.getByRole('button', { name: 'Deploy to Production' }))
+    expect(await screen.findByText('Staging (here) · v3 → Production: not there yet')).toBeInTheDocument()
   })
 
   it('does not call a version up to date while it waits for approval or after it was undone', async () => {
@@ -389,24 +399,25 @@ describe('the flow page strip', () => {
         from_version: 5, sender: 'ada', start: true, auto_rollback: true, status, created_at: '2026-11-14T04:21:13Z' },
     ])))
     sentAs('pending')
-    const { unmount } = wrap(<Strip id="wf-7" vhost="hr" />)
-    expect(await screen.findByText('v5 waits for approval there')).toBeInTheDocument()
-    expect(screen.queryByText('Up to date')).not.toBeInTheDocument()
+    const { unmount } = wrap(<Deploy id="wf-7" vhost="hr" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Deploy to Production' })).toHaveTextContent('Deploywaiting'))
     unmount()
 
     sentAs('rolled_back')
-    wrap(<Strip id="wf-7" vhost="hr" />)
-    expect(await screen.findByText('v5 was undone there')).toBeInTheDocument()
-    expect(screen.queryByText('Up to date')).not.toBeInTheDocument()
+    wrap(<Deploy id="wf-7" vhost="hr" />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Deploy to Production' })).toHaveTextContent('Deployundone'))
   })
 
-  it('says up to date, and shows nothing where no environment is connected', async () => {
-    const { unmount } = wrap(<Strip id="wf-7" vhost="hr" />)
-    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+  it('carries no tag when up to date, and is plain Deploy where no environment is connected', async () => {
+    const user = userEvent.setup()
+    const { unmount } = wrap(<Deploy id="wf-7" vhost="hr" />)
+    const button = await screen.findByRole('button', { name: 'Deploy to Production' })
+    await user.hover(button)
+    expect(await screen.findByText('Staging (here) → Production: up to date')).toBeInTheDocument()
+    expect(button).toHaveTextContent(/^Deploy$/)
     unmount()
-    const { container } = wrap(<Strip id="wf-7" vhost="marketing" />)
-    await waitFor(() => expect(screen.queryByText('Up to date')).not.toBeInTheDocument())
-    expect(container.querySelector('section')).toBeNull()
+    wrap(<Deploy id="wf-7" vhost="marketing" />)
+    expect(await screen.findByRole('button', { name: 'Deploy' })).toHaveTextContent(/^Deploy$/)
   })
 })
 

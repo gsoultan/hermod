@@ -238,19 +238,22 @@ test('D3: Connections: same name matches, the rest come with the first release; 
   await expect(dialog).toBeHidden();
 });
 
-/** The strip under the flow's header: here and its version, then production and where it stands there. */
+/** Where the flow stands in production, as the Deploy button says it when pointed at: here and its version, then production and where it stands there. */
 async function strip() {
   await staging.page.goto(staging.url(`/workflows/${flow.id}`));
-  const s = staging.page.getByRole('region', { name: 'Staging and Production' });
-  await expect(s).toBeVisible({ timeout: 20000 });
+  const button = staging.page.getByRole('button', { name: 'Deploy to Production' });
+  await expect(button).toBeVisible({ timeout: 20000 });
+  await button.hover();
+  const s = staging.page.getByRole('tooltip');
+  await expect(s).toBeVisible();
   return s;
 }
 
 async function openPromote() {
   const page = staging.page;
   await page.goto(staging.url(`/workflows/${flow.id}`));
-  await page.getByRole('button', { name: 'Promote to Production' }).click();
-  const dialog = page.getByRole('dialog', { name: `Promote ${flow.name}` });
+  await page.getByRole('button', { name: 'Deploy to Production' }).click();
+  const dialog = page.getByRole('dialog', { name: `Deploy ${flow.name}` });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/^Ready( to send)?\./)).toBeVisible({ timeout: 20000 });
   return dialog;
@@ -266,7 +269,7 @@ async function send(dialog: ReturnType<Page['getByRole']>, label = 'Send for app
   await dialog.getByRole('button', { name: 'Close' }).click();
 }
 
-test('D4+D5: the strip says "not there yet"; the setup admin promotes from hr, carrying two connections and typing CRM_KEY', async () => {
+test('D4+D5: the Deploy button says "not there yet"; the setup admin promotes from hr, carrying two connections and typing CRM_KEY', async () => {
   await expect(await strip()).toContainText('not there yet');
 
   const checked = staging.page.waitForResponse((r) => r.url().endsWith('/api/environments/releases/preview'));
@@ -383,7 +386,7 @@ test('D7: production approves: the sender cannot, another admin fills the secret
   expect(secrets, 'a secret value was listed').not.toContain('crm-key-for-production');
 
   // Staging sees it is there.
-  await expect(await strip()).toContainText('Up to date');
+  await expect(await strip()).toContainText('up to date');
   // Give WELCOME_TOKEN a value in production, so later versions start.
   await prod.api('PUT', `/api/vhosts/${VHOST}/secrets/WELCOME_TOKEN`, { value: 'welcome-for-production' });
 });
@@ -391,7 +394,7 @@ test('D7: production approves: the sender cannot, another admin fills the secret
 test('D6b: with any_admin and decisions allowed from staging, the sender approves from staging and it goes live', async () => {
   await setApproval('Any administrator approves, the sender included');
   await editFlow((wf) => { wf.nodes[0].config = { ...(wf.nodes[0].config ?? {}), label: 'New signups' }; });
-  await expect(await strip()).toContainText('last sent v1 · 1 version to promote');
+  await expect(await strip()).toContainText('last sent v1, 1 version to deploy');
   const dialog = await openPromote();
   await expect(dialog.getByText(/An administrator approves it for Production\./)).toBeVisible();
   await expect(dialog.getByText('now runs v1')).toBeVisible();
@@ -405,7 +408,7 @@ test('D6b: with any_admin and decisions allowed from staging, the sender approve
   await approve.click();
   await staging.page.getByRole('dialog', { name: `Approve ${flow.name}` }).getByRole('button', { name: 'Approve and go live' }).click();
   await expect(staging.page.getByText(`${flow.name} is live in Production.`)).toBeVisible({ timeout: 30000 });
-  await expect(await strip()).toContainText('Up to date');
+  await expect(await strip()).toContainText('up to date');
   await expect.poll(async () => (await prod.api('GET', `/api/workflows/${flow.id}`)).active, { timeout: 30000 }).toBe(true);
   await setApproval('An administrator other than the sender approves');
 });
