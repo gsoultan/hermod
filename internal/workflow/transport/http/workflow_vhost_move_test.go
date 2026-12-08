@@ -234,3 +234,124 @@ func TestConnectionUsageEndpoint(t *testing.T) {
 		t.Error("counted a connection in a vhost the editor cannot use")
 	}
 }
+
+// seedSecrets has the moving flow read two academic secrets: one through the
+// source that moves, one through the sink that is copied because Course
+// catalog keeps using it.
+func seedSecrets(t *testing.T, store storage.Storage) (storage.Workflow, storage.VHostSecretStore) {
+	t.Helper()
+	wf := seedVHostMove(t, store)
+	ctx := t.Context()
+	api, _ := store.GetSource(ctx, "api")
+	api.Config = hermod.StringMap{"url": "https://students", "token": "{{secret.API_TOKEN}}"}
+	if err := store.UpdateSource(ctx, api); err != nil {
+		t.Fatal(err)
+	}
+	kafka, _ := store.GetSink(ctx, "kafka")
+	kafka.Config = hermod.StringMap{"brokers": "{{secret.KAFKA_BROKERS}}"}
+	if err := store.UpdateSink(ctx, kafka); err != nil {
+		t.Fatal(err)
+	}
+	vault, ok := store.(storage.VHostSecretStore)
+	if !ok {
+		t.Fatal("the SQL store holds no vhost secrets")
+	}
+	for name, value := range map[string]string{"API_TOKEN": "t0ken", "KAFKA_BROKERS": "k:9092"} {
+		if err := vault.PutVHostSecret(ctx, storage.VHostSecret{VHost: "academic", Name: name, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return wf, vault
+}
+
+func hasSecret(t *testing.T, vault storage.VHostSecretStore, vhost, name string) bool {
+	t.Helper()
+	_, err := vault.GetVHostSecret(t.Context(), vhost, name)
+	return err == nil
+}
+
+// A move into a vhost without the secrets the flow reads used to be refused
+// with every unresolved reference in one long message. Now the save copies
+// them, and removes from academic the one nothing there reads any more.
+func TestMovingAWorkflowTakesItsSecretsAlong(t *testing.T) {
+	store := newSQLiteStore(t, "vhostsecrets")
+	wf, vault := seedSecrets(t, store)
+	mux := handlerFor(store)
+
+	wf.VHost = "register"
+	rr := putWorkflow(t, mux, wf)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		VHostMove *vhostmove.Plan `json:"vhost_move"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil || resp.VHostMove == nil {
+		t.Fatalf("no move report: %v %s", err, rr.Body.String())
+	}
+	if len(resp.VHostMove.Secrets) != 2 {
+		t.Errorf("secrets in the report: %+v", resp.VHostMove.Secrets)
+	}
+	if strings.Contains(rr.Body.String(), "t0ken") || strings.Contains(rr.Body.String(), "k:9092") {
+		t.Fatal("the response carries a secret's value")
+	}
+	for _, name := range []string{"API_TOKEN", "KAFKA_BROKERS"} {
+		if !hasSecret(t, vault, "register", name) {
+			t.Errorf("register has no %s", name)
+		}
+	}
+	if hasSecret(t, vault, "academic", "API_TOKEN") {
+		t.Error("academic kept API_TOKEN, which nothing there reads now")
+	}
+	if !hasSecret(t, vault, "academic", "KAFKA_BROKERS") {
+		t.Error("academic lost KAFKA_BROKERS, which Course catalog's sink still reads")
+	}
+}
+
+func TestKeepSecretsLeavesTheOldCopy(t *testing.T) {
+	store := newSQLiteStore(t, "vhostkeep")
+	wf, vault := seedSecrets(t, store)
+	mux := handlerFor(store)
+
+	wf.VHost = "register"
+	body, _ := json.Marshal(wf)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), "PUT", "/api/workflows/"+wf.ID+"?keep_secrets=API_TOKEN", bytes.NewReader(body)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rr.Code, rr.Body.String())
+	}
+	if !hasSecret(t, vault, "academic", "API_TOKEN") || !hasSecret(t, vault, "register", "API_TOKEN") {
+		t.Error("keep_secrets=API_TOKEN did not leave a copy in both vhosts")
+	}
+}
+
+// A secret no vhost has stops the save before anything is written, and the
+// refusal is a list the editor can show, not one run-on sentence.
+func TestAMissingSecretRefusesTheMoveWithAList(t *testing.T) {
+	store := newSQLiteStore(t, "vhostmissing")
+	wf, vault := seedSecrets(t, store)
+	mux := handlerFor(store)
+
+	wf.VHost = "register"
+	wf.Nodes = append(wf.Nodes, storage.WorkflowNode{ID: "n9", Type: "transformation", Config: map[string]any{"label": "Mask email", "salt": "{{secret.EMAIL_SALT}}"}})
+	rr := putWorkflow(t, mux, wf)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("PUT = %d %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		Error     string          `json:"error"`
+		VHostMove *vhostmove.Plan `json:"vhost_move"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil || resp.VHostMove == nil || resp.Error == "" {
+		t.Fatalf("refusal without the plan: %v %s", err, rr.Body.String())
+	}
+	if len(resp.VHostMove.Problems) != 1 || resp.VHostMove.Problems[0].Subject != "EMAIL_SALT" {
+		t.Errorf("problems = %+v", resp.VHostMove.Problems)
+	}
+	if hasSecret(t, vault, "register", "API_TOKEN") {
+		t.Error("a refused move copied a secret")
+	}
+	if s, _ := store.GetSource(t.Context(), "api"); s.VHost != "academic" {
+		t.Error("a refused move moved a connection")
+	}
+}

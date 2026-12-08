@@ -11,6 +11,7 @@
 package http
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/workflow/vhostmove"
@@ -29,35 +31,85 @@ func (h *WorkflowHandler) vhostPlanner() vhostmove.Planner {
 	if h.Registry != nil {
 		p.Secrets = h.Registry
 	}
+	// A backend that holds vhost secrets lets the move carry them.
+	if vault, ok := h.Storage.(storage.VHostSecretStore); ok {
+		p.Vault = vault
+	}
 	return p
 }
 
-func (h *WorkflowHandler) vhostMover() vhostmove.Mover {
+func (h *WorkflowHandler) vhostMover(ctx context.Context) vhostmove.Mover {
 	m := vhostmove.Mover{Store: h.Storage, Updater: h.Storage, NewID: func() string { return uuid.New().String() }}
+	if vault, ok := h.Storage.(storage.VHostSecretStore); ok {
+		m.Vault = vault
+	}
+	if user, _ := ctx.Value(handlers.UserContextKey).(*storage.User); user != nil {
+		m.Actor = user.Username
+	}
 	if h.Registry != nil {
 		// The registry drops its cached copy of a connection it updates.
 		m.Updater = h.Registry
 		m.ClosePools = h.Registry.CloseSourcePools
+		m.ForgetSecret = h.Registry.InvalidateVHostSecret
 	}
 	return m
+}
+
+// moveRefused is a move the plan refuses: the reason, and the plan, so the
+// editor can list each problem rather than show one long message.
+type moveRefused struct {
+	plan vhostmove.Plan
+}
+
+func (e *moveRefused) Error() string {
+	names := make([]string, 0, len(e.plan.Problems))
+	for _, p := range e.plan.Problems {
+		names = append(names, cmp.Or(p.Subject, p.Message))
+	}
+	return fmt.Sprintf("cannot move this workflow to vhost %s yet: %s", e.plan.To, strings.Join(names, ", "))
+}
+
+// writeMoveError answers a failed move: a refusal with its plan, anything
+// else as a plain error.
+func (h *WorkflowHandler) writeMoveError(w http.ResponseWriter, err error, status int) {
+	var refused *moveRefused
+	if !errors.As(err, &refused) {
+		h.JsonError(w, err.Error(), status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error     string         `json:"error"`
+		VHostMove vhostmove.Plan `json:"vhost_move"`
+	}{refused.Error(), refused.plan})
+}
+
+// keepSecrets reads ?keep_secrets=A,B: the secrets whose old copy the person
+// asked to keep. A name that is not a valid secret name is dropped.
+func keepSecrets(r *http.Request) []string {
+	var out []string
+	for name := range strings.SplitSeq(r.URL.Query().Get("keep_secrets"), ",") {
+		if name = strings.TrimSpace(name); storage.ValidVHostSecretName(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // startVHostMove plans and carries out, up to the save, the move of wf's
 // connections out of vhost from. It returns wf pointed at its connections in
 // the new vhost, and an HTTP status for a refusal.
-func (h *WorkflowHandler) startVHostMove(ctx context.Context, wf storage.Workflow, from string) (storage.Workflow, *vhostmove.Done, int, error) {
+func (h *WorkflowHandler) startVHostMove(ctx context.Context, wf storage.Workflow, from string, keep []string) (storage.Workflow, *vhostmove.Done, int, error) {
 	plan, err := h.vhostPlanner().Plan(ctx, wf, from)
 	if err != nil {
 		return wf, nil, http.StatusInternalServerError, fmt.Errorf("cannot plan the move to vhost %s: %w", wf.VHost, err)
 	}
 	if len(plan.Problems) > 0 {
-		msgs := make([]string, 0, len(plan.Problems))
-		for _, p := range plan.Problems {
-			msgs = append(msgs, p.Message)
-		}
-		return wf, nil, http.StatusBadRequest, fmt.Errorf("cannot move this workflow to vhost %s yet: %s", plan.To, strings.Join(msgs, " "))
+		return wf, nil, http.StatusBadRequest, &moveRefused{plan: plan}
 	}
-	moved, done, err := h.vhostMover().Apply(ctx, plan, wf)
+	plan.KeepOld(keep)
+	moved, done, err := h.vhostMover(ctx).Apply(ctx, plan, wf)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, vhostmove.ErrProblems) {

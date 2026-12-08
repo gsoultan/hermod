@@ -1141,14 +1141,14 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 	if exists && vhostmove.NormalizeVHost(prevVHost) != vhostmove.NormalizeVHost(wf.VHost) {
 		var status int
 		var err error
-		if wf, moved, status, err = h.startVHostMove(r.Context(), wf, prevVHost); err != nil {
-			h.JsonError(w, err.Error(), status)
+		if wf, moved, status, err = h.startVHostMove(r.Context(), wf, prevVHost, keepSecrets(r)); err != nil {
+			h.writeMoveError(w, err, status)
 			return
 		}
 	}
 
 	if err := h.Storage.UpdateWorkflow(r.Context(), wf); err != nil {
-		if undoErr := h.vhostMover().Undo(r.Context(), moved); undoErr != nil {
+		if undoErr := h.vhostMover(r.Context()).Undo(r.Context(), moved); undoErr != nil {
 			err = errors.Join(err, undoErr)
 		}
 		h.JsonError(w, "Failed to update workflow: "+err.Error(), http.StatusInternalServerError)
@@ -1157,7 +1157,7 @@ func (h *WorkflowHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request)
 
 	var moveReport *vhostmove.Plan
 	if moved != nil {
-		report := h.vhostMover().Finish(r.Context(), moved, wf.ID)
+		report := h.vhostMover(r.Context()).Finish(r.Context(), moved, wf.ID)
 		moveReport = &report
 		h.RecordAuditLog(r, "INFO", fmt.Sprintf("Moved workflow %s from vhost %s to %s", wf.Name, report.From, report.To), "UPDATE", wf.ID, "", "", report)
 	}
