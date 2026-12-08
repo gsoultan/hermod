@@ -43,7 +43,6 @@ const flows = [
   { id: 'wf3', name: 'Nightly export', active: false, status: 'stopped', vhost: 'prod' },
 ]
 
-let toggled: string[] = []
 let bootstrapped = 0
 
 function renderHome() {
@@ -60,14 +59,16 @@ function renderHome() {
 }
 
 beforeEach(() => {
-  toggled = []
   bootstrapped = 0
   streamStats = stats
   signInAs('Administrator', 'gembit')
   server.use(
     http.get('/api/vhosts', () => HttpResponse.json({ data: [] })),
     http.get('/api/workflows', () => HttpResponse.json({ data: flows, total: flows.length })),
-    http.post('/api/workflows/:id/toggle', ({ params }) => { toggled.push(String(params.id)); return HttpResponse.json({}) }),
+    http.get('/api/dashboard/history', () => HttpResponse.json([
+      { avg_latency_ms: 10, total_lag: 0, total_errors: 0, throughput: 1100 },
+      { avg_latency_ms: 12, total_lag: 40, total_errors: 1, throughput: 1184 },
+    ])),
     http.get('/api/approvals', () => HttpResponse.json({ data: [{ id: 'a1' }], total: 1 })),
     http.get('/api/dead-letters/stats', () => HttpResponse.json({ queued: 42, last_24h: 42 })),
     http.get('/api/logs', () => HttpResponse.json({ data: [] })),
@@ -100,8 +101,8 @@ describe('Home', () => {
   it('greets by name and says how the platform is doing in one line', async () => {
     renderHome()
     expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, gembit' })).toBeInTheDocument()
-    expect(screen.getByText('2 of 3 flows running · 1,184 messages a second')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Live')
+    expect(screen.getByText('3 flows · 2 running · 1,184 events/s')).toBeInTheDocument()
+    // Live is the top bar's now, on every page, not Home's alone.
   })
 
   it('lists what needs you, each with the one button that deals with it', async () => {
@@ -113,6 +114,23 @@ describe('Home', () => {
     expect(within(list).getByRole('link', { name: 'Retry them' })).toHaveAttribute('href', '/activity?tab=dead-letters')
     expect(within(list).getByText('1 message held for your approval')).toBeInTheDocument()
     expect(within(list).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/approvals?tab=held')
+    expect(screen.getByText('3 items')).toBeInTheDocument()
+  })
+
+  // The design's strip under the greeting: four figures, each with its trend.
+  it('shows throughput, latency, consumer lag and dead letters at a glance', async () => {
+    server.use(http.get('/api/workflows', () => HttpResponse.json({ data: [
+      ...flows, { id: 'wf4', name: 'Sensors to TimescaleDB', active: true, status: 'running', total_lag: 4100 },
+    ], total: 4 })))
+    streamStats = { ...stats, total_lag: 4100 }
+    renderHome()
+    const glance = await screen.findByRole('group', { name: 'At a glance' })
+    const stat = (label: string) => within(glance).getByText(label).closest('.hermod-stat') as HTMLElement
+    expect(stat('Throughput')).toHaveTextContent('1,184/s')
+    expect(stat('Average latency')).toHaveTextContent('12ms')
+    expect(stat('Consumer lag')).toHaveTextContent('4,100waiting')
+    expect(await within(stat('Consumer lag')).findByText('Sensors to TimescaleDB')).toBeInTheDocument()
+    expect(stat('Dead letters, 24 h')).toHaveTextContent('42')
   })
 
   // Asked Dec 2026: "on home if I see the errors, what is the UI?" One row
@@ -159,30 +177,33 @@ describe('Home', () => {
     expect(screen.queryByRole('list', { name: 'Needs you' })).not.toBeInTheDocument()
   })
 
-  it('shows your flows with a switch each and a way to the full list', async () => {
+  // Home shows the first flows as the table Flows uses; switching one on or
+  // off is on Flows, where the whole list is.
+  it('shows the first flows as a table and a way to the full list', async () => {
     renderHome()
-    const list = await screen.findByRole('list', { name: 'Your flows' })
-    expect(within(list).getByRole('link', { name: /Orders to warehouse/ })).toHaveAttribute('href', '/workflows/wf1')
-    await userEvent.click(within(list).getByRole('switch', { name: 'Turn on Nightly export' }))
-    await waitFor(() => expect(toggled).toEqual(['wf3']))
-    expect(screen.getByRole('link', { name: 'See all 3 flows' })).toHaveAttribute('href', '/workflows')
+    const table = await screen.findByRole('table', { name: 'Flows' })
+    expect(await within(table).findByRole('link', { name: 'Orders to warehouse' })).toHaveAttribute('href', '/workflows/wf1')
+    expect(within(table).getAllByRole('row')).toHaveLength(4)
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View all 3 flows' })).toHaveAttribute('href', '/workflows')
     expect(screen.getByRole('link', { name: 'New flow' })).toHaveAttribute('href', '/workflows/new')
   })
 
-  it('gives a Viewer no switches and no New flow', async () => {
+  it('gives a Viewer no New flow', async () => {
     signInAs('Viewer', 'vee')
     renderHome()
-    await screen.findByRole('list', { name: 'Your flows' })
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    await screen.findByRole('table', { name: 'Flows' })
     expect(screen.queryByRole('link', { name: 'New flow' })).not.toBeInTheDocument()
   })
 
   it('keeps the platform metrics under the flows', async () => {
     renderHome()
     expect(await screen.findByText('Platform')).toBeInTheDocument()
-    expect(screen.getByText('Throughput')).toBeInTheDocument()
     expect(screen.getByText('Circuit Breakers')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Lineage/ })).toBeInTheDocument()
+    // Throughput, latency and lag are not repeated here: the strip has them.
+    expect(screen.queryByText('Avg Latency')).not.toBeInTheDocument()
+    // Lineage moved up to the page's header, beside New flow.
+    expect(screen.getAllByRole('button', { name: /Lineage/ })).toHaveLength(1)
   })
 
   it('turns into the three-step start when nothing exists yet, with a sample to load', async () => {
@@ -201,6 +222,6 @@ describe('Home', () => {
     ])
     await userEvent.click(screen.getByRole('button', { name: 'Load a sample' }))
     await waitFor(() => expect(bootstrapped).toBe(1))
-    expect(screen.queryByRole('list', { name: 'Your flows' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Flows' })).not.toBeInTheDocument()
   })
 })

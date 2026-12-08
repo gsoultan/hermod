@@ -20,7 +20,8 @@ vi.mock('@/hooks/useLiveStatuses', () => ({
 vi.mock('@/context/VHostContext', () => ({ useVHost: () => ({ selectedVHost: 'all' }) }))
 
 const sources = [
-  { id: 's1', name: 'orders-db', type: 'postgresql', vhost: 'prod', active: true, status: 'running', worker_id: 'w1', workspace_id: 'ws1' },
+  { id: 's1', name: 'orders-db', type: 'postgresql', vhost: 'prod', active: true, status: 'running', worker_id: 'w1', workspace_id: 'ws1',
+    config: { connection_string: 'postgres://app:s3cret@10.0.4.21:5432/orders' } },
   { id: 's2', name: 'clicks', type: 'kafka', vhost: 'prod', active: true },
 ]
 let deleted: string[] = []
@@ -50,19 +51,29 @@ beforeEach(() => {
 })
 
 describe('the connections list', () => {
-  it('is one row per connection: name, what and where, state, ⋯, into its settings', async () => {
+  // The design's table: name with its type's mark, type, address, used by,
+  // status, ⋯; the row opens its settings.
+  it('is a table of connections: name, type, address, used by, status, ⋯', async () => {
     renderList()
     await screen.findByText('orders-db')
-    const list = screen.getByRole('list', { name: 'Sources' })
-    const rows = within(list).getAllByRole('listitem')
+    const table = screen.getByRole('table', { name: 'Sources' })
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(['Name', 'Type', 'Address', 'Used by', 'Status']),
+    )
+    const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
-    expect(within(rows[0]).getByText('orders-db')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('postgresql · prod · worker-eu · Sales ops')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('Online')).toBeInTheDocument()
+    const first = within(rows[0])
+    expect(first.getByText('PG')).toBeInTheDocument()
+    expect(first.getByText('PostgreSQL')).toBeInTheDocument()
+    expect(first.getByText('10.0.4.21:5432')).toBeInTheDocument()
+    expect(rows[0]).not.toHaveTextContent('s3cret')
+    expect(first.getByText('prod · worker-eu · Sales ops')).toBeInTheDocument()
+    expect(first.getByText('Online')).toBeInTheDocument()
+    expect(first.getByText('1 flow')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Kafka')).toBeInTheDocument()
     expect(within(rows[1]).getByText('Offline')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('Used by 1 flow')).toBeInTheDocument()
     expect(within(rows[1]).getByText('Not used')).toBeInTheDocument()
-    expect(within(rows[0]).getByRole('link', { name: /orders-db/ })).toHaveAttribute('href', '/sources/s1/edit')
+    expect(first.getByRole('link', { name: 'orders-db' })).toHaveAttribute('href', '/sources/s1/edit')
     expect(screen.getByRole('searchbox', { name: 'Search sources' })).toBeInTheDocument()
     expect(screen.getAllByLabelText('Filter by workspace').length).toBeGreaterThan(0)
   })
@@ -80,7 +91,7 @@ describe('the connections list', () => {
     }])))
     renderList()
     await screen.findByText('orders-db')
-    const rows = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem')
+    const rows = within(screen.getByRole('table', { name: 'Sources' })).getAllByRole('row').slice(1)
     expect(await within(rows[0]).findByText('2 change logs nobody reads')).toBeInTheDocument()
     expect(within(rows[1]).queryByText(/change log/)).toBeNull()
   })
@@ -118,13 +129,13 @@ describe('the connections list', () => {
     })))
     renderList()
     await screen.findByText('orders-db')
-    const rows = within(screen.getByRole('list', { name: 'Sources' })).getAllByRole('listitem')
-    expect(await within(rows[0]).findByText('Used by 3 flows · 2 in other vhosts')).toBeInTheDocument()
+    const rows = within(screen.getByRole('table', { name: 'Sources' })).getAllByRole('row').slice(1)
+    expect(await within(rows[0]).findByText('3 flows · 2 in other vhosts')).toBeInTheDocument()
 
-    const shared = await screen.findByRole('list', { name: 'Sources from other vhosts' })
+    const shared = await screen.findByRole('table', { name: 'Sources from other vhosts' })
     expect(within(shared).getByText('Academic Postgres')).toBeInTheDocument()
     expect(within(shared).getByText('From Academic')).toBeInTheDocument()
-    expect(within(shared).getByText('Used by 1 flow here')).toBeInTheDocument()
+    expect(within(shared).getByText('1 flow here')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'More for orders-db' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete', hidden: true }))

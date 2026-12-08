@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ActionIcon, Button, Group, List, Menu, Modal, Pagination, Paper, Select, Stack, Text, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Box, Button, Group, List, Menu, Modal, Pagination, Paper, Select, Stack, Table, Text, ThemeIcon, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { IconAlertCircle, IconDatabaseImport, IconDots, IconEdit, IconExternalLink, IconFolder, IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconDots, IconEdit, IconFolder, IconTrash } from '@tabler/icons-react';
 import { apiFetch } from '@/api';
 import { getSessionRole } from '@/auth/session';
 import { canEditRole } from '@/auth/roles';
@@ -11,29 +11,32 @@ import { useVHost } from '@/context/VHostContext';
 import { useLiveStatuses } from '@/hooks/useLiveStatuses';
 import { LiveStatusIndicator } from '@/components/common/LiveStatusIndicator';
 import { useWorkspaceFilterOptions, useWorkspaces } from '@/components/common/WorkspaceSelect';
-import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows';
+import { EmptyState, FilterBar, StatePill } from '@/components/rows';
+import { LinkRow, TableCard } from '@/components/table/TableCard';
+import { ConnectionLogo } from './ConnectionLogo';
+import { typeLook } from './connectionTypes';
 import type { Sink, Source, Worker, Workflow } from '@/types';
 import { cdcBadge, cdcWatchList, entryFor } from '@/lib/cdcWatch';
 import { connectionUsage } from '@/lib/vhostMove';
-import { connectionDetail, connectionState, liveStatusFor, type ConnectionKind } from './connectionModel';
+import { connectionAddress, connectionState, liveStatusFor, type ConnectionKind } from './connectionModel';
 
 const PAGE_SIZE = 30;
 
-const WORDS: Record<ConnectionKind, { plural: string; Plural: string; icon: typeof IconDatabaseImport; newTo: string; editTo: string; param: string; lede: string }> = {
+const WORDS: Record<ConnectionKind, { plural: string; Plural: string; newTo: string; editTo: string; param: string; lede: string }> = {
   source: {
-    plural: 'sources', Plural: 'Sources', icon: IconDatabaseImport, newTo: '/sources/new', editTo: '/sources/$sourceId/edit', param: 'sourceId',
+    plural: 'sources', Plural: 'Sources', newTo: '/sources/new', editTo: '/sources/$sourceId/edit', param: 'sourceId',
     lede: 'A source is where data comes from: a database whose changes Hermod captures, a queue, an API.',
   },
   sink: {
-    plural: 'sinks', Plural: 'Sinks', icon: IconExternalLink, newTo: '/sinks/new', editTo: '/sinks/$sinkId/edit', param: 'sinkId',
+    plural: 'sinks', Plural: 'Sinks', newTo: '/sinks/new', editTo: '/sinks/$sinkId/edit', param: 'sinkId',
     lede: 'A sink is where data goes: a warehouse, a queue, a webhook, a file.',
   },
 };
 
-/** "Used by 3 flows", "Used by 1 flow", "Not used", "Used by 2 flows · 1 in another vhost". */
+/** "3 flows", "1 flow", "Not used", "2 flows · 1 in another vhost": the Used by column. */
 export function usedBy(count: number, otherVHosts = 0): string {
   if (count === 0) return 'Not used';
-  const base = `Used by ${count} ${count === 1 ? 'flow' : 'flows'}`;
+  const base = `${count} ${count === 1 ? 'flow' : 'flows'}`;
   if (otherVHosts === 0) return base;
   return `${base} · ${otherVHosts} in ${otherVHosts === 1 ? 'another vhost' : 'other vhosts'}`;
 }
@@ -41,10 +44,10 @@ export function usedBy(count: number, otherVHosts = 0): string {
 type Connection = (Source | Sink) & { worker_id?: string; workspace_id?: string; status?: string; active?: boolean };
 
 /**
- * Sources and sinks as one list: a row per connection with its name, what and
- * where it is, its live state and ⋯ (Edit, Delete). The two pages were the
- * same seven-column table twice; the only differences are the endpoint, the
- * icon and the words, which live in WORDS above.
+ * Sources and sinks as one table: a row per connection with its name and its
+ * type's mark, its type, where it is, the flows that use it, its live state
+ * and ⋯ (Edit, Delete). The two pages differ only in the endpoint and the
+ * words, which live in WORDS above.
  */
 export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
   const words = WORDS[kind];
@@ -152,66 +155,105 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
           />
         </Paper>
       ) : (
-        <RowList aria-label={words.Plural}>
+        <TableCard
+          label={words.Plural}
+          minWidth={820}
+          head={(
+            <Table.Tr>
+              <Table.Th w="28%">Name</Table.Th>
+              <Table.Th>Type</Table.Th>
+              <Table.Th>Address</Table.Th>
+              <Table.Th>Used by</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th w={44}><VisuallyHidden>More</VisuallyHidden></Table.Th>
+            </Table.Tr>
+          )}
+        >
           {items.map((item) => {
             const live = liveStatusFor(liveStatuses, kind, item.id);
             const state = connectionState(item, live);
             const cdcState = kind === 'source' ? cdcBadge(entryFor(cdc, item.id)) : null;
-            return (
-              <Row
-                key={item.id}
-                icon={words.icon}
-                iconTone={state.tone === 'err' ? 'err' : 'default'}
-                title={item.name}
-                detail={connectionDetail(item, workerName(item.worker_id), workspaceName(item.workspace_id))}
-                state={
-                  <Group gap="md" wrap="nowrap">
-                    <StatePill tone={state.tone}>{state.label}</StatePill>
-                    {cdcState && <StatePill tone={cdcState.tone}>{cdcState.label}</StatePill>}
-                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{usedBy(countOf(item.id).total, countOf(item.id).other_vhosts)}</Text>
+            const sub = [selectedVHost === 'all' ? item.vhost || 'default' : null, workerName(item.worker_id), workspaceName(item.workspace_id)].filter(Boolean).join(' · ');
+            const use = countOf(item.id);
+            const cells = (
+              <>
+                <Table.Td style={{ maxWidth: 0 }}>
+                  <Group gap={10} wrap="nowrap">
+                    <ConnectionLogo type={item.type} />
+                    <Box style={{ minWidth: 0 }}>
+                      {canEdit ? (
+                        <Text component={Link} to={words.editTo} params={{ [words.param]: item.id } as never} className="hermod-name" truncate="end" display="block" title={item.name}>{item.name}</Text>
+                      ) : (
+                        <Text className="hermod-name" truncate="end" title={item.name}>{item.name}</Text>
+                      )}
+                      {sub && <Text className="hermod-sub" truncate="end">{sub}</Text>}
+                    </Box>
                   </Group>
-                }
-                to={canEdit ? words.editTo : undefined}
-                params={{ [words.param]: item.id }}
-                action={canEdit ? (
-                  <Menu position="bottom-end" withArrow shadow="md">
-                    <Menu.Target>
-                      <ActionIcon aria-label={`More for ${item.name}`} variant="subtle" color="gray"><IconDots size="1rem" /></ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Item component={Link} to={words.editTo} params={{ [words.param]: item.id } as any} leftSection={<IconEdit size="1rem" />}>Edit</Menu.Item>
-                      <Menu.Item color="red" leftSection={<IconTrash size="1rem" />} onClick={() => setToDelete(item)}>Delete</Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
-                ) : undefined}
-              />
+                </Table.Td>
+                <Table.Td className="hermod-sub">{typeLook(item.type).label}</Table.Td>
+                <Table.Td className="hermod-mono hermod-sub" style={{ maxWidth: 240 }}><Text inherit truncate="end">{connectionAddress(item)}</Text></Table.Td>
+                <Table.Td className="hermod-sub">{usedBy(use.total, use.other_vhosts)}</Table.Td>
+                <Table.Td>
+                  <StatePill tone={state.tone} quiet>{state.label}</StatePill>
+                  {cdcState && <Text className="hermod-sub" c={cdcState.tone === 'err' ? 'red.6' : cdcState.tone === 'warn' ? 'orange.6' : undefined}>{cdcState.label}</Text>}
+                </Table.Td>
+                <Table.Td>
+                  {canEdit && (
+                    <Menu position="bottom-end" withArrow shadow="md">
+                      <Menu.Target>
+                        <ActionIcon aria-label={`More for ${item.name}`} variant="subtle" color="gray"><IconDots size="1rem" /></ActionIcon>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item component={Link} to={words.editTo} params={{ [words.param]: item.id } as any} leftSection={<IconEdit size="1rem" />}>Edit</Menu.Item>
+                        <Menu.Item color="red" leftSection={<IconTrash size="1rem" />} onClick={() => setToDelete(item)}>Delete</Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
+                  )}
+                </Table.Td>
+              </>
             );
+            return canEdit
+              ? <LinkRow key={item.id} to={words.editTo} params={{ [words.param]: item.id }}>{cells}</LinkRow>
+              : <Table.Tr key={item.id}>{cells}</Table.Tr>;
           })}
-        </RowList>
+        </TableCard>
       )}
 
       {foreign.length > 0 && (
         <Stack gap="xs" mt="lg">
-          <Text size="sm" fw={600}>From other vhosts</Text>
+          <div className="hermod-section" style={{ margin: 0 }}><h2>From other vhosts</h2></div>
           <Text size="xs" c="dimmed">Flows here use these {words.plural}, which live in another vhost and are shared with it.</Text>
-          <RowList aria-label={`${words.Plural} from other vhosts`}>
-            {foreign.map((f) => (
-              <Row
-                key={f.id}
-                icon={words.icon}
-                title={f.name || `A ${kind} in ${f.vhost}`}
-                detail={[f.type, `lives in ${f.vhost}`].filter(Boolean).join(' · ')}
-                state={
-                  <Group gap="md" wrap="nowrap">
-                    <StatePill tone="warn">From {f.vhost}</StatePill>
-                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>{`Used by ${f.used_here} ${f.used_here === 1 ? 'flow' : 'flows'} here`}</Text>
-                  </Group>
-                }
-                to={canEdit && f.name ? words.editTo : undefined}
-                params={{ [words.param]: f.id }}
-              />
-            ))}
-          </RowList>
+          <TableCard
+            label={`${words.Plural} from other vhosts`}
+            minWidth={640}
+            head={(
+              <Table.Tr>
+                <Table.Th w="34%">Name</Table.Th>
+                <Table.Th>Type</Table.Th>
+                <Table.Th>Lives in</Table.Th>
+                <Table.Th>Used by</Table.Th>
+              </Table.Tr>
+            )}
+          >
+            {foreign.map((f) => {
+              const cells = (
+                <>
+                  <Table.Td style={{ maxWidth: 0 }}>
+                    <Group gap={10} wrap="nowrap">
+                      <ConnectionLogo type={f.type ?? ''} />
+                      <Text className="hermod-name" truncate="end">{f.name || `A ${kind} in ${f.vhost}`}</Text>
+                    </Group>
+                  </Table.Td>
+                  <Table.Td className="hermod-sub">{f.type ? typeLook(f.type).label : '—'}</Table.Td>
+                  <Table.Td><StatePill tone="warn" quiet>From {f.vhost}</StatePill></Table.Td>
+                  <Table.Td className="hermod-sub">{`${f.used_here} ${f.used_here === 1 ? 'flow' : 'flows'} here`}</Table.Td>
+                </>
+              );
+              return canEdit && f.name
+                ? <LinkRow key={f.id} to={words.editTo} params={{ [words.param]: f.id }}>{cells}</LinkRow>
+                : <Table.Tr key={f.id}>{cells}</Table.Tr>;
+            })}
+          </TableCard>
         </Stack>
       )}
 

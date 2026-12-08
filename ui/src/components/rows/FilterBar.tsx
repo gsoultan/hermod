@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 interface FilterBarProps {
   search?: { value: string; onChange: (value: string) => void; placeholder: string };
-  filter?: { value: string; onChange: (value: string) => void; options: { value: string; label: string }[] };
+  filter?: { value: string; onChange: (value: string) => void; options: { value: string; label: ReactNode }[]; label?: string };
   /** Anything else, such as a workspace picker, goes after the two. */
   children?: ReactNode;
 }
@@ -21,14 +21,15 @@ export function FilterBar({ search, filter, children }: FilterBarProps) {
           value={search.value}
           onChange={(e) => search.onChange(e.currentTarget.value)}
           leftSection={<IconSearch size="1rem" stroke={1.5} />}
-          style={{ flex: '1 1 240px', maxWidth: 520 }}
+          style={{ flex: '0 1 280px', minWidth: 200 }}
         />
       )}
       {filter && (
         <SegmentedControl
+          aria-label={filter.label}
           value={filter.value}
           onChange={filter.onChange}
-          data={filter.options}
+          data={filter.options as { value: string; label: string }[]}
           radius="md"
         />
       )}

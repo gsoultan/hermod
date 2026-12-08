@@ -56,24 +56,31 @@ beforeEach(() => {
 })
 
 describe('the activity feed', () => {
-  it('is one row per event: what it is about by name, what happened, and the one thing to do', async () => {
+  // The design's log table: time, level, what it is about, message.
+  it('is a table of events: time, level, what it is about by name, message, and the one thing to do', async () => {
     renderFeed()
-    const list = await screen.findByRole('list', { name: 'Activity' })
-    await within(list).findByText('Billing sync')
-    const rows = within(list).getAllByRole('listitem')
+    const table = await screen.findByRole('table', { name: 'Activity' })
+    await within(table).findByText('Billing sync')
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(['Time', 'Level', 'Flow', 'Message']),
+    )
+    const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(3)
+    expect(within(rows[0]).getByText('ERROR')).toBeInTheDocument()
     expect(within(rows[0]).getByText('Sink timed out after 30s')).toBeInTheDocument()
     expect(within(rows[0]).getByRole('link', { name: 'Open flow' })).toHaveAttribute('href', '/workflows/wf1?tab=logs')
+    expect(within(rows[1]).getByText('INFO')).toBeInTheDocument()
     expect(within(rows[1]).getByText('New customers to CRM')).toBeInTheDocument()
     expect(within(rows[1]).getByText('Workflow started · by gembit')).toBeInTheDocument()
     expect(within(rows[1]).queryByRole('link', { name: 'Open flow' })).not.toBeInTheDocument()
+    expect(within(rows[2]).getByText('WARN')).toBeInTheDocument()
     expect(within(rows[2]).getByText('crm-api')).toBeInTheDocument()
   })
 
   it('asks the endpoint for problems or warnings only', async () => {
     renderFeed()
     await screen.findByText('Billing sync')
-    await userEvent.click(screen.getByText('Problems'))
+    await userEvent.click(screen.getByText('Errors'))
     await vi.waitFor(() => expect(requested.at(-1)).toContain('level=ERROR'))
     await userEvent.click(screen.getByText('Warnings'))
     await vi.waitFor(() => expect(requested.at(-1)).toContain('level=WARN'))

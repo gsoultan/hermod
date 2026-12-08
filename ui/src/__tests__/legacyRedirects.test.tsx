@@ -63,7 +63,8 @@ describe('retired URLs', () => {
   it('shows every role the Settings list, and only administrators the platform tabs', async () => {
     signInAs('Viewer')
     renderApp('/settings?tab=security')
-    expect(await screen.findByRole('list', { name: 'Settings' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Platform' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/settings')
   })
 })

@@ -1,14 +1,9 @@
 import {
   IconActivity,
   IconAlertCircle,
-  IconArrowsExchange,
   IconBolt,
-  IconClockHour4,
-  IconGitBranch,
   IconPlugConnected,
   IconServer,
-  IconSitemap,
-  IconStack2,
   IconWaveSine,
 } from '@tabler/icons-react';
 import {
@@ -25,18 +20,16 @@ import {
   ThemeIcon,
   Tooltip,
 } from '@mantine/core';
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api';
 import { StatCard } from '@/components/system/StatCard';
 import { ClusterResourceCards } from '@/components/system/ClusterResourceCards';
 import { useNavigate } from '@tanstack/react-router';
 import { formatDateTime } from '@/utils/dateUtils';
-import { DataLineageModal } from '@/components/modals/DataLineageModal';
 import { useVHost } from '@/context/VHostContext';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { DashboardStats, StreamState } from '@/hooks/useDashboardStream';
-import { formatCount, formatLatency, formatPercent, formatUptime } from '@/utils/metricFormat';
+import { formatCount, formatPercent, formatUptime } from '@/utils/metricFormat';
 
 function ThroughputChart({ data }: { data: number[] }) {
   // One point cannot be drawn as a line, and dividing by (length - 1) to place
@@ -145,7 +138,6 @@ interface PlatformPanelProps {
 export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
   const navigate = useNavigate();
   const { selectedVHost } = useVHost();
-  const [lineageOpened, setLineageOpened] = useState(false);
 
   const mps = series.length > 0 ? series[series.length - 1] : stats.throughput;
 
@@ -161,51 +153,8 @@ export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
   // Surfaced rather than logged to the console: an empty events panel and a
   // broken events panel look identical, and only one needs attention.
   const logsError = logsErr ? (logsErr instanceof Error ? logsErr.message : 'Could not load recent events') : null;
-  const pipelineCards = (
-    <Grid grow gap="sm">
-      <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-        <StatCard
-          title="Active Pipelines"
-          value={`${stats.active_workflows} / ${stats.total_workflows}`}
-          icon={IconGitBranch}
-          color="blue"
-          description={
-            stats.failed_workflows > 0
-              ? `${stats.failed_workflows} failed`
-              : 'Currently running workflows'
-          }
-        />
-      </Grid.Col>
-      <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-        <StatCard
-          title="Throughput"
-          value={`${mps >= 10 ? Math.round(mps) : Number(mps.toFixed(1))} msg/s`}
-          icon={IconArrowsExchange}
-          color="green"
-          description={`${formatCount(stats.total_processed)} processed in total`}
-        />
-      </Grid.Col>
-      <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-        <StatCard
-          title="Avg Latency"
-          value={formatLatency(stats.avg_latency_ms)}
-          icon={IconClockHour4}
-          color="violet"
-          description="End-to-end, across running engines"
-        />
-      </Grid.Col>
-      <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-        <StatCard
-          title="Consumer Lag"
-          value={formatCount(stats.total_lag)}
-          icon={IconStack2}
-          color={stats.total_lag > 0 ? 'orange' : 'teal'}
-          description="Messages waiting at the source"
-        />
-      </Grid.Col>
-    </Grid>
-  );
-
+  // Throughput, latency and lag are Home's strip at the top; the flow count
+  // is its first line. What is left here is the platform's own health.
   const healthCards = (
     <Grid grow gap="sm">
       <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
@@ -253,14 +202,9 @@ export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
 
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="center">
-        <Text fw={700}>Platform</Text>
-        <Tooltip label="Data lineage across every flow">
-          <Button variant="subtle" size="xs" leftSection={<IconSitemap size="1rem" />} onClick={() => setLineageOpened(true)}>
-            Lineage
-          </Button>
-        </Tooltip>
-      </Group>
+      <div className="hermod-section" style={{ margin: 0 }}>
+        <h2>Platform</h2>
+      </div>
 
       {/* A failed stats request used to render as a dashboard of zeros, which
           reads as "healthy and idle" — the most dangerous wrong answer here. */}
@@ -272,7 +216,6 @@ export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
 
       <Box>
         <Grid gap="md">
-          <Grid.Col span={12}>{pipelineCards}</Grid.Col>
           <Grid.Col span={12}>{healthCards}</Grid.Col>
           {/* What the platform is running on. Third row, not first: the
               pipeline is what the reader came for, and the machines under it
@@ -408,7 +351,6 @@ export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
         </Grid>
       </Box>
 
-      <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
     </Stack>
   );
 }

@@ -84,7 +84,7 @@ describe('the Approvals page', () => {
     search = { tab: 'held' }
     wrap()
     expect(await screen.findByText(/An Approval step in a running flow holds each message/)).toBeInTheDocument()
-    const list = await screen.findByRole('list', { name: 'Approvals' })
+    const list = await screen.findByRole('table', { name: 'Held messages' })
     expect(await within(list).findByText('Billing sync')).toBeInTheDocument()
   })
 
@@ -93,7 +93,7 @@ describe('the Approvals page', () => {
     const user = userEvent.setup()
     wrap()
     await user.click(await screen.findByRole('tab', { name: /Held messages/ }))
-    expect(await screen.findByRole('list', { name: 'Approvals' })).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Held messages' })).toBeInTheDocument()
   })
 
   it('tells an editor who approves releases instead of an empty list', async () => {

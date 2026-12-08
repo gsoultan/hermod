@@ -200,9 +200,9 @@ test.describe('workflow editor: node forms and simulation', () => {
   });
 });
 
-/** A flow's row in the Flows list: rows, not table cells, since the list redesign. */
+/** A flow's row in the Flows table. */
 function flowRow(page: Page, name: string) {
-  return page.getByRole('list', { name: 'Flows' }).getByRole('listitem').filter({ hasText: name });
+  return page.getByRole('table', { name: 'Flows' }).getByRole('row').filter({ hasText: name });
 }
 
 test.describe('workflow lifecycle from the list', () => {

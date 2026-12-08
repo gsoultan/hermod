@@ -61,16 +61,17 @@ beforeEach(() => {
 })
 
 describe('Flows', () => {
-  it('is a list of rows: name, from → to, workspace, state, a switch and an arrow', async () => {
+  it('is a table: name, route, workspace, state, a switch and an arrow', async () => {
     renderPage()
-    const list = await screen.findByRole('list', { name: 'Flows' })
-    const row = within(list).getAllByRole('listitem')[0]
+    const list = await screen.findByRole('table', { name: 'Flows' })
+    const row = within(list).getAllByRole('row').slice(1)[0]
     expect(within(row).getByRole('link', { name: /Orders to warehouse/ })).toHaveAttribute('href', '/workflows/wf1')
-    expect(within(row).getByText(/orders-db → snowflake/)).toBeInTheDocument()
+    expect(within(row).getByText('orders-db')).toBeInTheDocument()
+    expect(within(row).getByText('snowflake')).toBeInTheDocument()
     expect(within(row).getByText('Sales ops')).toBeInTheDocument()
     expect(within(row).getByText('Running')).toBeInTheDocument()
     expect(within(row).getByRole('switch', { name: 'Turn off Orders to warehouse' })).toBeChecked()
-    const third = within(list).getAllByRole('listitem')[2]
+    const third = within(list).getAllByRole('row').slice(1)[2]
     expect(within(third).getByText(/worker-eu/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Flows' })).toBeInTheDocument()
   })
@@ -81,20 +82,20 @@ describe('Flows', () => {
     await waitFor(() => expect(calls).toEqual(['toggle wf3']))
   })
 
-  it('has one filter: All, Running, Problems, Off', async () => {
+  it('has one filter: All, Running, Needs attention, Off, each with its count', async () => {
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Problems' }))
-    const rows = within(screen.getByRole('list', { name: 'Flows' })).getAllByRole('listitem')
+    await screen.findByRole('table', { name: 'Flows' })
+    await userEvent.click(screen.getByRole('radio', { name: /^Needs attention/ }))
+    const rows = within(screen.getByRole('table', { name: 'Flows' })).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(1)
     expect(within(rows[0]).getByText('Payments to ledger')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('radio', { name: 'Off' }))
-    expect(within(screen.getByRole('list', { name: 'Flows' })).getAllByRole('listitem')).toHaveLength(1)
+    await userEvent.click(screen.getByRole('radio', { name: /^Off/ }))
+    expect(within(screen.getByRole('table', { name: 'Flows' })).getAllByRole('row').slice(1)).toHaveLength(1)
   })
 
   it('keeps Describe it, Templates and Import under New flow ▾', async () => {
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
+    await screen.findByRole('table', { name: 'Flows' })
     expect(screen.getByRole('link', { name: 'New flow' })).toHaveAttribute('href', '/workflows/new')
     await userEvent.click(screen.getByRole('button', { name: 'More ways to make a flow' }))
     expect(await screen.findByRole('menuitem', { name: /Describe it/, hidden: true })).toBeInTheDocument()
@@ -104,7 +105,7 @@ describe('Flows', () => {
 
   it('keeps the per-flow actions behind ⋯: Edit flow, Clone, Export JSON, Delete', async () => {
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
+    await screen.findByRole('table', { name: 'Flows' })
     await userEvent.click(screen.getByRole('button', { name: 'More for Nightly export' }))
     expect(await screen.findByRole('menuitem', { name: /Edit flow/, hidden: true })).toHaveAttribute('href', '/workflows/wf3/edit')
     expect(screen.getByRole('menuitem', { name: /Export JSON/, hidden: true })).toBeInTheDocument()
@@ -114,7 +115,7 @@ describe('Flows', () => {
 
   it('selecting rows shows the bulk bar: Move to workspace, Turn on, Turn off, Export JSON, Delete', async () => {
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
+    await screen.findByRole('table', { name: 'Flows' })
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select Orders to warehouse' }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select Nightly export' }))
     const bar = screen.getByRole('region', { name: '2 selected' })
@@ -133,7 +134,7 @@ describe('Flows', () => {
 
   it('deleting asks first', async () => {
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
+    await screen.findByRole('table', { name: 'Flows' })
     await userEvent.click(screen.getByRole('button', { name: 'More for Nightly export' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Delete/, hidden: true }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
@@ -143,7 +144,7 @@ describe('Flows', () => {
   it('gives a Viewer no switches, no checkboxes and no New flow', async () => {
     signInAs('Viewer', 'vee')
     renderPage()
-    await screen.findByRole('list', { name: 'Flows' })
+    await screen.findByRole('table', { name: 'Flows' })
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'New flow' })).not.toBeInTheDocument()

@@ -56,8 +56,8 @@ describe('Flows list as an Operator', () => {
       </MantineProvider>,
     )
 
-    await screen.findByRole('list', { name: 'Flows' })
-    const row = screen.getByRole('listitem')
+    await screen.findByRole('table', { name: 'Flows' })
+    const row = screen.getAllByRole('row')[1]
     fireEvent.click(within(row).getByRole('switch', { name: 'Turn on Orders' }))
     await waitFor(() => expect(within(row).getByText('On')).toBeInTheDocument())
 

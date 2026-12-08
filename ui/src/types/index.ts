@@ -43,6 +43,11 @@ export interface Workflow {
   on_failure?: 'dead_letter' | 'leave_on_source' | 'pause';
   /** Set while the flow is paused on a message that failed for good. */
   halt?: WorkflowHalt;
+  /** Messages the flow has processed since it was made, as its engine last reported. */
+  total_processed?: number;
+  total_errors?: number;
+  /** Messages waiting at the source when its engine last reported. */
+  total_lag?: number;
 }
 
 export interface Worker {

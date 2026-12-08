@@ -27,7 +27,9 @@ describe('a hub page', () => {
     expect(onChange).toHaveBeenCalledWith('dead-letters')
   })
 
-  it('keeps its tabs for phones only: on wider screens the sidebar lists the pages', () => {
+  // The design draws the tabs under the title on every screen, the sidebar's
+  // list of the same pages notwithstanding: they say where you are on the page.
+  it('shows its tabs on every screen, in the design\'s underlined row', () => {
     render(
       <MantineProvider>
         <HubPage title="Activity" tabs={tabs} value="logs" onChange={() => {}}>
@@ -35,7 +37,9 @@ describe('a hub page', () => {
         </HubPage>
       </MantineProvider>,
     )
-    expect(screen.getByRole('tablist').closest('.mantine-hidden-from-sm')).not.toBeNull()
+    const list = screen.getByRole('tablist')
+    expect(list.closest('.mantine-hidden-from-sm')).toBeNull()
+    expect(list.closest('.hermod-tabs')).not.toBeNull()
   })
 
   it('falls back to the first tab when the URL names one that does not exist', () => {

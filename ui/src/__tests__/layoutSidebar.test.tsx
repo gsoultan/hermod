@@ -46,23 +46,42 @@ beforeEach(() => {
 })
 
 describe('the sidebar', () => {
-  it('offers the six places and nothing else at the top level', () => {
+  // The design: five places at the top, Settings on its own at the bottom.
+  it('offers the six places and nothing else at the top level, Settings at the bottom', () => {
     renderLayout()
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const labels = within(nav).getAllByRole('link').map((a) => a.textContent?.trim())
-    expect(labels).toEqual(['Home', 'Approvals', 'Flows', 'Connections', 'Activity', 'Settings'])
+    expect(labels).toEqual(['Home', 'Approvals', 'Flows', 'Connections', 'Activity'])
+    const bottom = screen.getByRole('navigation', { name: 'Settings and account' })
+    expect(within(bottom).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
     expect(screen.queryByText('Main Menu')).not.toBeInTheDocument()
     expect(screen.queryByText('Administration')).not.toBeInTheDocument()
   })
 
-  it('has a slim top header with where you are and the theme switch; search and the account stay in the sidebar', () => {
+  // The design's top bar: where you are, then Live, the theme and the bell.
+  it('has a slim top header with where you are, whether it is live, the theme switch and the bell', async () => {
     pathname = '/connections'
     renderLayout()
     const header = screen.getByRole('banner')
     expect(within(header).getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(/Connections/)
+    expect(within(header).getByRole('status')).toHaveTextContent(/Live|Connecting|Reconnecting/)
     expect(within(header).getByRole('button', { name: /Switch to (dark|light) theme/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Search/ })).toBeInTheDocument()
+    expect(within(header).getByRole('link', { name: /need fixing|Nothing needs fixing/ })).toHaveAttribute('href', '/activity')
     expect(screen.getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
+  })
+
+  // The design puts the search box at the top of the sidebar, under the
+  // workspace, and says which environment this is under the name.
+  it('opens with the workspace and its environment, then search, then the places', async () => {
+    server.use(http.get('/api/environments/self', () => HttpResponse.json({ role: 'staging' })))
+    renderLayout()
+    const sidebar = screen.getByRole('navigation', { name: 'Main' }).closest('nav')!.parentElement!.closest('.hermod-sidebar') as HTMLElement
+    expect(await within(sidebar).findByText('Staging')).toBeInTheDocument()
+    // An administrator gets there to change it, as the old header badge did.
+    expect(within(sidebar).getByRole('link', { name: 'Staging' })).toHaveAttribute('href', '/environments')
+    const search = within(sidebar).getByRole('button', { name: /^Search/ })
+    const nav = within(sidebar).getByRole('navigation', { name: 'Main' })
+    expect(search.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('lists the open place\'s pages under it in the sidebar, so nothing hides behind a second row of tabs', () => {

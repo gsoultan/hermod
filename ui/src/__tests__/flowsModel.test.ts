@@ -20,8 +20,8 @@ describe('fromTo', () => {
 })
 
 describe('the one filter', () => {
-  it('offers All, Running, Problems, Off', () => {
-    expect(FLOW_FILTERS.map((f) => f.label)).toEqual(['All', 'Running', 'Problems', 'Off'])
+  it('offers All, Running, Needs attention, Off', () => {
+    expect(FLOW_FILTERS.map((f) => f.label)).toEqual(['All', 'Running', 'Needs attention', 'Off'])
   })
   it('sorts a flow into one of them by its switch and its state', () => {
     const running = wf({})

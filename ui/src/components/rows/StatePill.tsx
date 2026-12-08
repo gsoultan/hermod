@@ -14,23 +14,26 @@ const COLOR: Record<Tone, string> = {
 interface StatePillProps extends BoxProps {
   tone: Tone;
   children: ReactNode;
+  /** In a table: regular weight and muted words, only a failure in red; the dot keeps its colour. */
+  quiet?: boolean;
 }
 
 /**
  * A dot and a few words. State colour is used for state only: green runs,
  * red fails, orange needs a look, grey is off.
  */
-export function StatePill({ tone, children, ...rest }: StatePillProps) {
+export function StatePill({ tone, children, quiet, ...rest }: StatePillProps) {
+  const text = quiet && tone !== 'err' ? 'var(--mantine-color-text)' : COLOR[tone];
   return (
     <Box
       component="span"
       data-tone={tone}
-      fz="sm"
-      fw={600}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: COLOR[tone], whiteSpace: 'nowrap' }}
+      fz={quiet ? 13 : 'sm'}
+      fw={quiet ? 400 : 600}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: quiet ? 7 : 6, color: text, whiteSpace: 'nowrap' }}
       {...rest}
     >
-      <Box component="i" aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: 'currentColor', flex: 'none' }} />
+      <Box component="i" aria-hidden style={{ width: quiet ? 7 : 8, height: quiet ? 7 : 8, borderRadius: '50%', background: COLOR[tone], flex: 'none' }} />
       {children}
     </Box>
   );
