@@ -1210,8 +1210,8 @@
 .hermod-table-card .mantine-TableScrollContainer-scrollContainer { position: relative; }
 
 /* A card of label-and-field rows (My account). */
-.hermod-form-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--hermod-line); }
-.hermod-form-row-flat { padding: 14px 18px; }
-.hermod-form-label { font-size: var(--mantine-font-size-sm); font-weight: 500; }
-.hermod-form-foot { padding: 12px 18px; }
-@media (max-width: 47.99em) { .hermod-form-row { grid-template-columns: 1fr; gap: 6px; } }
+.hermod-account-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--hermod-line); }
+.hermod-account-row-flat { padding: 14px 18px; }
+.hermod-account-label { font-size: var(--mantine-font-size-sm); font-weight: 500; }
+.hermod-account-foot { padding: 12px 18px; }
+@media (max-width: 47.99em) { .hermod-account-row { grid-template-columns: 1fr; gap: 6px; } }

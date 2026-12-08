@@ -206,22 +206,22 @@ export function ProfilePage() {
       <section aria-labelledby="account-profile">
         <div className="hermod-section"><h2 id="account-profile">Profile</h2></div>
         <Paper withBorder radius={10} component="form" onSubmit={handleUpdateProfile}>
-          <div className="hermod-form-row">
-            <Text className="hermod-form-label">Username</Text>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Username</Text>
             <Box>
               <Text size="sm" ff="monospace">{user.username}</Text>
               <Text size="xs" c="dimmed">Cannot be changed</Text>
             </Box>
           </div>
-          <div className="hermod-form-row">
-            <Text component="label" htmlFor="account-full-name" className="hermod-form-label">Full name</Text>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-full-name" className="hermod-account-label">Full name</Text>
             <TextInput id="account-full-name" placeholder="Your full name" value={fullName} onChange={(e) => setFullName(e.currentTarget.value)} />
           </div>
-          <div className="hermod-form-row">
-            <Text component="label" htmlFor="account-email" className="hermod-form-label">Email address</Text>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-email" className="hermod-account-label">Email address</Text>
             <TextInput id="account-email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.currentTarget.value)} />
           </div>
-          <Group justify="flex-end" className="hermod-form-foot">
+          <Group justify="flex-end" className="hermod-account-foot">
             <Button type="submit" loading={updateProfileMutation.isPending}>Save changes</Button>
           </Group>
         </Paper>
@@ -230,12 +230,12 @@ export function ProfilePage() {
       <section aria-labelledby="account-access">
         <div className="hermod-section"><h2 id="account-access">Access</h2></div>
         <Paper withBorder radius={10}>
-          <div className="hermod-form-row">
-            <Text className="hermod-form-label">Role</Text>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Role</Text>
             <Text size="sm">{user.role}</Text>
           </div>
-          <div className="hermod-form-row">
-            <Text className="hermod-form-label">Virtual hosts</Text>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Virtual hosts</Text>
             <Text size="sm">{vhosts}</Text>
           </div>
         </Paper>
@@ -244,8 +244,8 @@ export function ProfilePage() {
       <section aria-labelledby="account-password">
         <div className="hermod-section"><h2 id="account-password">Password</h2></div>
         <Paper withBorder radius={10} component="form" onSubmit={handleChangePassword}>
-          <div className="hermod-form-row">
-            <Text component="label" htmlFor="account-new-password" className="hermod-form-label">New password</Text>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-new-password" className="hermod-account-label">New password</Text>
             <Group gap="xs" wrap="nowrap" align="flex-start">
               <PasswordInput
                 id="account-new-password"
@@ -263,11 +263,11 @@ export function ProfilePage() {
               </Button>
             </Group>
           </div>
-          <div className="hermod-form-row">
-            <Text component="label" htmlFor="account-confirm-password" className="hermod-form-label">Confirm it</Text>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-confirm-password" className="hermod-account-label">Confirm it</Text>
             <PasswordInput id="account-confirm-password" placeholder="The same password again" value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
           </div>
-          <Group justify="flex-end" className="hermod-form-foot">
+          <Group justify="flex-end" className="hermod-account-foot">
             <Button type="submit" variant="default" loading={changePasswordMutation.isPending}>Change password</Button>
           </Group>
         </Paper>
@@ -276,7 +276,7 @@ export function ProfilePage() {
       <section aria-labelledby="account-2fa">
         <div className="hermod-section"><h2 id="account-2fa">Two-factor sign-in</h2></div>
         <Paper withBorder radius={10}>
-          <Group justify="space-between" wrap="nowrap" className="hermod-form-row-flat">
+          <Group justify="space-between" wrap="nowrap" className="hermod-account-row-flat">
             <Box>
               <Group gap={8}>
                 <Box component="i" aria-hidden className="hermod-dot" data-tone={user.two_factor_enabled ? 'ok' : 'off'} />
