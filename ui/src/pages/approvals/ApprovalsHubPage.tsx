@@ -7,10 +7,13 @@ import { HubPage } from '@/components/layout/HubPage'
 import { approvalsTabs } from '@/components/layout/nav'
 import { EmptyState } from '@/components/rows'
 import { useWaitingApprovals } from '@/lib/approvals'
-import { groupByRelease, releaseStatus, useLinks, usePromotions, useRenames, useSent, useVHostRequests, waitingRenames } from '@/lib/environments'
+import {
+  groupByRelease, releaseStatus, useConnectRequests, useLinks, usePromotions, useRenames, useSent, useVHostRequests, waitingRenames,
+} from '@/lib/environments'
 import { ReleaseCard } from '@/pages/environments/EnvironmentsPage'
 import { WaitingRow } from '@/pages/environments/SentReleases'
 import { VHostRequests } from '@/pages/environments/EnvironmentsTab'
+import { ConnectRequests } from '@/pages/environments/ConnectRequests'
 import { RenameRequests } from '@/pages/environments/RenameRequests'
 import { useHubTab } from '@/pages/hubs/useHubTab'
 
@@ -56,12 +59,13 @@ function Releases() {
   const { data: links } = useLinks(isAdmin)
   const { data: requests } = useVHostRequests(isAdmin)
   const { data: renames } = useRenames(isAdmin)
+  const { data: asks } = useConnectRequests(isAdmin)
 
   // Kept on screen while it goes live, so approving does not make it vanish mid-deploy.
   const here = groupByRelease(received ?? []).filter((ps) => ['pending', 'deploying'].includes(releaseStatus(ps)))
   const deciding = new Set((links ?? []).filter((l) => l.decide).map((l) => l.id))
   const there = groupByRelease(sent ?? []).filter((ps) => releaseStatus(ps) === 'pending' && deciding.has(ps[0].peer_id))
-  const nothing = here.length === 0 && there.length === 0 && (requests ?? []).length === 0 && waitingRenames(renames).length === 0
+  const nothing = here.length === 0 && there.length === 0 && (requests ?? []).length === 0 && (asks ?? []).length === 0 && waitingRenames(renames).length === 0
 
   return (
     <Stack gap="lg">
@@ -75,6 +79,7 @@ function Releases() {
         </Paper>
       ) : (
         <>
+          <ConnectRequests />
           <VHostRequests />
           <RenameRequests />
           {here.length > 0 && (

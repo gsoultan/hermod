@@ -5,6 +5,7 @@ import { IconAlertCircle, IconCloudUpload, IconDatabase, IconRoute, IconSquarePl
 import { useEffect } from 'react';
 import { actionColor, actionLabel, planReason, planVHostMove, type MovePlan } from '@/lib/vhostMove';
 import { VHostMoveSecrets } from './VHostMoveSecrets';
+import { VHostMovePromotion } from './VHostMovePromotion';
 import { useVHostMoveStore } from '../store/useVHostMoveStore';
 
 interface Props {
@@ -114,6 +115,8 @@ export function VHostMovePlan({ workflowId, savedVHost, vhost, nodes, onKeep }: 
       )}
 
       {plan && <VHostMoveSecrets plan={plan} workflowId={workflowId} />}
+
+      <VHostMovePromotion workflowId={workflowId} savedVHost={savedVHost} vhost={vhost} />
 
       {problems.map((p, i) => (
         <Alert key={i} color="red" variant="light" icon={<IconAlertCircle size="1rem" />}
