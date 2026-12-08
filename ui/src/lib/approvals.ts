@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
 import { getSessionRole, getSessionUser } from '@/auth/session'
 import {
-  environmentKeys, groupByRelease, listLinks, listPromotions, listSent, listVHostRequests, getRules, releaseStatus, sentByMeForAnother,
+  environmentKeys, groupByRelease, listConnectRequests, listLinks, listPromotions, listSent, listVHostRequests, getRules, releaseStatus, sentByMeForAnother,
   type Link, type Promotion, type Rules,
 } from '@/lib/environments'
 
@@ -21,7 +21,9 @@ import {
  *    approves it and that one message carries on.
  *
  * A connected environment asking to add a virtual host is counted with the
- * releases: it is the same administrator, on the same connection.
+ * releases: it is the same administrator, on the same connection. So is
+ * someone here asking an administrator to connect a vhost that promotes
+ * nowhere.
  */
 
 export interface Waiting {
@@ -45,6 +47,8 @@ export interface WaitingInput {
   links: Link[]
   rules?: Rules
   vhostRequests: number
+  /** Requests from people here to connect a vhost that promotes nowhere. */
+  connectRequests?: number
 }
 
 const isAdmin = (role: WaitingInput['role']) => role === 'Administrator'
@@ -66,7 +70,7 @@ export function waitingApprovals(w: WaitingInput): Waiting {
     const deciding = new Set(list<Link>(w.links).filter((l) => l.decide).map((l) => l.id))
     releases += groupByRelease(list<Promotion>(w.sent))
       .filter((ps) => releaseStatus(ps) === 'pending' && deciding.has(ps[0].peer_id) && !sentByMeForAnother(ps[0], w.username)).length
-    requests = w.vhostRequests
+    requests = w.vhostRequests + (w.connectRequests ?? 0)
   }
   return { releases, held, requests, total: releases + held + requests }
 }
@@ -104,6 +108,13 @@ export function useWaitingApprovals(): Waiting {
     ...opts,
   })
 
+  const asks = useQuery({
+    queryKey: environmentKeys.connectRequests,
+    queryFn: ({ signal }) => listConnectRequests(signal),
+    enabled: admin,
+    ...opts,
+  })
+
   return waitingApprovals({
     role,
     username,
@@ -113,5 +124,6 @@ export function useWaitingApprovals(): Waiting {
     links: links.data ?? [],
     rules: rules.data,
     vhostRequests: Array.isArray(requests.data) ? requests.data.length : 0,
+    connectRequests: Array.isArray(asks.data) ? asks.data.length : 0,
   })
 }
