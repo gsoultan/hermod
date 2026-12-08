@@ -77,6 +77,8 @@ describe('the sidebar', () => {
     renderLayout()
     const sidebar = screen.getByRole('navigation', { name: 'Main' }).closest('nav')!.parentElement!.closest('.hermod-sidebar') as HTMLElement
     expect(await within(sidebar).findByText('Staging')).toBeInTheDocument()
+    // An administrator gets there to change it, as the old header badge did.
+    expect(within(sidebar).getByRole('link', { name: 'Staging' })).toHaveAttribute('href', '/environments')
     const search = within(sidebar).getByRole('button', { name: /^Search/ })
     const nav = within(sidebar).getByRole('navigation', { name: 'Main' })
     expect(search.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

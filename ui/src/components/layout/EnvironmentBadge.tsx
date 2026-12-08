@@ -40,9 +40,12 @@ export function EnvironmentLine({ fallback }: { fallback?: string }) {
       {data.name || roleLabel[role]}
     </Text>
   )
+  // An administrator can change it from here, as from the old header badge.
   return (
     <Tooltip label={`This is the ${roleLabel[role].toLowerCase()} instance`} position="right" withArrow>
-      {line}
+      {getSessionRole() === 'Administrator'
+        ? <Link to="/environments" search={{ tab: 'setup' } as any} style={{ textDecoration: 'none', display: 'block' }}>{line}</Link>
+        : line}
     </Tooltip>
   )
 }
