@@ -198,7 +198,7 @@ func (h *Handler) NewPairingCode(w http.ResponseWriter, r *http.Request) {
 		// Decide lets the linked instance's administrators decide what it sends.
 		Decide bool `json:"decide"`
 	}
-	if r.ContentLength != 0 && !h.DecodeJSONBody(w, r, maxSmallBody, &in, "") {
+	if !h.DecodeOptionalJSONBody(w, r, maxSmallBody, &in, "") {
 		return
 	}
 	var opts []environment.PairingOption
@@ -380,7 +380,7 @@ func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 		Secrets     map[string]string `json:"secrets"`
 		StartAnyway bool              `json:"start_anyway"`
 	}
-	if r.ContentLength != 0 && !h.DecodeJSONBody(w, r, maxCheckBody, &in, "") {
+	if !h.DecodeOptionalJSONBody(w, r, maxCheckBody, &in, "") {
 		return
 	}
 	p, err := h.svc.ApproveWithOptions(r.Context(), r.PathValue("id"), username(r),
@@ -410,7 +410,7 @@ func (h *Handler) Reject(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 && !h.DecodeJSONBody(w, r, maxSmallBody, &in, "") {
+	if !h.DecodeOptionalJSONBody(w, r, maxSmallBody, &in, "") {
 		return
 	}
 	p, err := h.svc.Reject(r.Context(), r.PathValue("id"), username(r), in.Reason)
@@ -757,7 +757,7 @@ func (h *Handler) decideSent(action string) http.HandlerFunc {
 			Reason      string `json:"reason"`
 			StartAnyway bool   `json:"start_anyway"`
 		}
-		if r.ContentLength != 0 && !h.DecodeJSONBody(w, r, maxSmallBody, &in, "") {
+		if !h.DecodeOptionalJSONBody(w, r, maxSmallBody, &in, "") {
 			return
 		}
 		p, err := h.svc.DecideSentWith(r.Context(), r.PathValue("id"), action, username(r), in.Reason, in.StartAnyway)

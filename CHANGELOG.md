@@ -7,6 +7,15 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — approving a release behind Cloudflare Tunnel
+
+- **Approving a release showed "Not done: EOF" when Hermod sits behind Cloudflare Tunnel.** The
+  approve request has no body, and cloudflared forwards an empty body without its length, which
+  Hermod read as a body to decode; it answered 400 with the decoder's bare "EOF". Approve, reject
+  and rollback, here or from the sending server, and vhost rename decisions now take an empty body
+  whatever its length says. A source snapshot behind the tunnel no longer drops the tables asked
+  for. An endpoint that needs a body and gets none now says so instead of "EOF".
+
 ### Fixed — MySQL and MariaDB as the platform database
 
 - **Hermod would not start with MySQL or MariaDB as its own database.** The first table it
