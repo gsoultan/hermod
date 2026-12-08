@@ -11,6 +11,7 @@
 /iclock/
 /metrics
 DELETE /api/agents/{id}
+DELETE /api/environments/connect-requests/{id}
 DELETE /api/environments/links/{id}
 DELETE /api/environments/peer/self
 DELETE /api/environments/peers/{id}
@@ -55,6 +56,7 @@ GET /api/dead-letters
 GET /api/dead-letters/export
 GET /api/dead-letters/stats
 GET /api/dead-letters/{id}
+GET /api/environments/connect-requests
 GET /api/environments/links
 GET /api/environments/links/{id}/matching
 GET /api/environments/peer/connections
@@ -195,6 +197,7 @@ POST /api/dead-letters/discard
 POST /api/dead-letters/replay
 POST /api/dead-letters/{id}/check
 POST /api/dead-letters/{id}/replay
+POST /api/environments/connect-requests
 POST /api/environments/connections/{kind}/{id}/secret
 POST /api/environments/links
 POST /api/environments/links/{id}/preview

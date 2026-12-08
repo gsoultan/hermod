@@ -7,6 +7,21 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Changed — a flow whose vhost promotes nowhere is no longer a dead end
+
+- **Promote said "Nothing is connected for Osiris … An administrator connects it under Settings ›
+  Environments › Setup" and stopped there.** A route belongs to a vhost, not to a flow, so a flow
+  moved to a new vhost has none until that vhost is connected. The dialog now says "Osiris doesn't
+  promote anywhere yet" and offers the way out: an administrator gets **Connect Osiris to
+  Production**, which opens **Add vhosts** with Osiris ticked; anyone else gets **Ask an
+  administrator**, a request shown with **Connect** and **Dismiss** on the Approvals page and
+  counted in its badge. It also lists the secrets the flow reads, so the values production will
+  need are no surprise once the vhost is connected.
+- **Moving a flow to another vhost said nothing about promotion.** Flow settings now shows a
+  **Promotion** row before the save: where the new vhost promotes, or that it promotes nowhere
+  (with **Connect** for an administrator), and, when the flow is already live on production in
+  the old vhost, that production will refuse a send from the new one until that copy moves too.
+
 ### Fixed — MySQL and MariaDB as the platform database
 
 - **Hermod would not start with MySQL or MariaDB as its own database.** The first table it

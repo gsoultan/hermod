@@ -74,9 +74,19 @@ refused PUT (`saveExisting`, silent) fills `useVHostMoveStore.refused`, shown by
 `MoveRefusedDialog` in `WorkflowModals`. `WorkflowEditorPage` reads a step's connection by id
 when it is not in this vhost's lists. `ConnectionsList` uses the usage endpoint.
 
+Promotion row: `VHostMovePromotion.tsx`, inside `VHostMovePlan`, UI-only (no
+server plan field). Routes are per vhost (`linkForVHost`: own link, else the
+legacy every-vhost link), so a move never carries one. It reads `/links` and
+`/sent`: "Stops here" when the new vhost has no route (admin: Connect via
+`viaForNewVHost` → `AddVHostsDialog preselect`), and "Already on X, in <old
+target>" when a `deployed` promotion went through the old link and the new
+route's target vhost differs — production matches by workflow id
+(`admit`, receive.go) and refuses a send from a peer scoped to another vhost.
+A warning only; the save is never blocked by it.
+
 Tests: `vhostmove/*_test.go`, `workflow_vhost_move_test.go` (SQLite
 reachability), `vhostmove/secrets_test.go`,
-`ui/src/__tests__/vhostMovePlan.test.tsx`, `vhostMoveSecrets.test.tsx`, `connectionsList.test.tsx`.
+`ui/src/__tests__/vhostMovePlan.test.tsx`, `vhostMoveSecrets.test.tsx`, `vhostMovePromotion.test.tsx`, `connectionsList.test.tsx`.
 
 Not covered: other paths that write a workflow (import, promote, rollback,
 `ApplyWorkflowChange`) keep the vhost or have their own rules

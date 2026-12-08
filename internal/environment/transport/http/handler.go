@@ -97,6 +97,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/environments/releases/preview", h.EditorOnly(h.PreviewRelease))
 	mux.Handle("POST /api/environments/releases", h.EditorOnly(h.SendRelease))
 	mux.Handle("POST /api/environments/connections/{kind}/{id}/secret", h.EditorOnly(h.MoveToSecret))
+	mux.Handle("GET /api/environments/connect-requests", h.EditorOnly(h.ListConnectRequests))
+	mux.Handle("POST /api/environments/connect-requests", h.EditorOnly(h.RequestConnect))
+	mux.Handle("DELETE /api/environments/connect-requests/{id}", h.AdminOnly(h.DismissConnectRequest))
 
 	h.registerPeerRoutes(mux)
 }
@@ -325,6 +328,47 @@ func (h *Handler) DeclineVHostRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.RecordAuditLog(r, "INFO", "Declined a linked environment's vhost", "DELETE", "", "", "", map[string]any{"request": r.PathValue("id")})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// RequestConnect asks an administrator to connect the vhost a workflow the
+// caller may promote is in.
+func (h *Handler) RequestConnect(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	if !h.DecodeJSONBody(w, r, maxSmallBody, &in, "") {
+		return
+	}
+	req, err := h.svc.RequestConnect(r.Context(), in.WorkflowID, username(r), func(vhost string) bool { return h.MayUseVHost(r, vhost) })
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.RecordAuditLog(r, "INFO", "Asked an administrator to connect vhost "+req.VHost, "CREATE", "", "", "", req)
+	writeJSON(w, http.StatusCreated, req)
+}
+
+// ListConnectRequests lists the open requests in vhosts the caller may use.
+func (h *Handler) ListConnectRequests(w http.ResponseWriter, r *http.Request) {
+	reqs, err := h.svc.ConnectRequests(r.Context())
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	reqs = slices.DeleteFunc(reqs, func(c environment.ConnectRequest) bool { return !h.MayUseVHost(r, c.VHost) })
+	if reqs == nil {
+		reqs = []environment.ConnectRequest{}
+	}
+	writeJSON(w, http.StatusOK, reqs)
+}
+
+func (h *Handler) DismissConnectRequest(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DismissConnectRequest(r.Context(), r.PathValue("id")); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	h.RecordAuditLog(r, "INFO", "Dismissed a request to connect a vhost", "DELETE", "", "", "", map[string]any{"request": r.PathValue("id")})
 	w.WriteHeader(http.StatusNoContent)
 }
 

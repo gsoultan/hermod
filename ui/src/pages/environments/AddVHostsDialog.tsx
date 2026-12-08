@@ -10,6 +10,8 @@ interface AddVHostsDialogProps {
   via: Link | null
   /** The vhosts here that already promote somewhere. */
   taken: string[]
+  /** A vhost to tick when it opens, as when it is opened to connect one flow's vhost. */
+  preselect?: string
 }
 
 /**
@@ -17,18 +19,19 @@ interface AddVHostsDialogProps {
  * code: the server either connects each at once, or holds it until an
  * administrator there allows it.
  */
-export function AddVHostsDialog({ opened, onClose, via, taken }: AddVHostsDialogProps) {
+export function AddVHostsDialog({ opened, onClose, via, taken, preselect }: AddVHostsDialogProps) {
   return (
     <Modal opened={opened && !!via} onClose={onClose} title={via ? `Add vhosts to ${via.name}` : ''} size="lg">
-      {opened && via && <AddForm via={via} taken={taken} onClose={onClose} />}
+      {opened && via && <AddForm via={via} taken={taken} preselect={preselect} onClose={onClose} />}
     </Modal>
   )
 }
 
-function AddForm({ via, taken, onClose }: { via: Link; taken: string[]; onClose: () => void }) {
+function AddForm({ via, taken, preselect, onClose }: { via: Link; taken: string[]; preselect?: string; onClose: () => void }) {
   const queryClient = useQueryClient()
   const { data: names, isLoading } = useVHostNames()
-  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [picked, setPicked] = useState<Record<string, string>>(
+    preselect && !taken.includes(preselect) ? { [preselect]: preselect } : {})
   const free = (names ?? []).filter((n) => !taken.includes(n))
   const routes = Object.entries(picked).map(([vhost, there]) => ({ vhost, target_vhost: there.trim() || vhost }))
   const problem = routes.map((r) => vhostNameProblem(r.target_vhost)).find(Boolean)
