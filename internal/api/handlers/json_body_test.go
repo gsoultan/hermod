@@ -20,8 +20,8 @@ import (
 
 // chunked is a request as a proxy such as Cloudflare Tunnel forwards it: the
 // length unknown (-1), whatever the browser sent.
-func chunked(body string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "/", io.NopCloser(strings.NewReader(body)))
+func chunked(t *testing.T, body string) *http.Request {
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", io.NopCloser(strings.NewReader(body)))
 	r.ContentLength = -1
 	return r
 }
@@ -45,7 +45,7 @@ func TestDecodeOptionalJSONBodyTakesAnEmptyBodyOfUnknownLength(t *testing.T) {
 				Reason string `json:"reason"`
 			}
 			w := httptest.NewRecorder()
-			ok := h.DecodeOptionalJSONBody(w, chunked(tc.body), 1<<10, &in, "")
+			ok := h.DecodeOptionalJSONBody(w, chunked(t, tc.body), 1<<10, &in, "")
 			if ok != tc.ok || in.Reason != tc.want {
 				t.Fatalf("ok = %v, reason = %q; want %v, %q (%d %s)", ok, in.Reason, tc.ok, tc.want, w.Code, w.Body)
 			}
@@ -60,7 +60,7 @@ func TestDecodeOptionalJSONBodyTakesAnEmptyBodyOfUnknownLength(t *testing.T) {
 func TestDecodeJSONBodyNamesAMissingBody(t *testing.T) {
 	w := httptest.NewRecorder()
 	var in struct{}
-	if (&Handler{}).DecodeJSONBody(w, chunked(""), 1<<10, &in, "") {
+	if (&Handler{}).DecodeJSONBody(w, chunked(t, ""), 1<<10, &in, "") {
 		t.Fatal("an empty body was accepted")
 	}
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "no body") {
