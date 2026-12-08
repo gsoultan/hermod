@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EMPTY_STATS } from '@/hooks/useDashboardStream'
-import { attentionItems, greeting, isFirstRun, statusLine, topProblems } from '@/pages/home/homeModel'
+import { attentionItems, greeting, isFirstRun, statusLine, topProblems, versusAverage, downsample, worstLag } from '@/pages/home/homeModel'
 import type { WorkflowError } from '@/lib/workflowErrors'
 
 const NONE = { releases: 0, held: 0, requests: 0, total: 0 }
@@ -19,10 +19,41 @@ describe('greeting', () => {
 })
 
 describe('status line', () => {
-  it('says how many flows run and how fast, in words', () => {
-    expect(statusLine({ ...EMPTY_STATS, active_workflows: 18, total_workflows: 21 }, 1184.4)).toBe('18 of 21 flows running · 1,184 messages a second')
-    expect(statusLine({ ...EMPTY_STATS, active_workflows: 1, total_workflows: 1 }, 0.4)).toBe('1 of 1 flows running · 0.4 messages a second')
-    expect(statusLine({ ...EMPTY_STATS, active_workflows: 0, total_workflows: 3 }, 0)).toBe('0 of 3 flows running · nothing moving')
+  // The design's line: how many flows, how many run, how fast, figures only.
+  it('says how many flows there are, how many run and how fast', () => {
+    expect(statusLine({ ...EMPTY_STATS, active_workflows: 18, total_workflows: 21 }, 1184.4)).toBe('21 flows · 18 running · 1,184 events/s')
+    expect(statusLine({ ...EMPTY_STATS, active_workflows: 1, total_workflows: 1 }, 0.4)).toBe('1 flow · 1 running · 0.4 events/s')
+    expect(statusLine({ ...EMPTY_STATS, active_workflows: 0, total_workflows: 3 }, 0)).toBe('3 flows · 0 running · nothing moving')
+  })
+})
+
+describe('trend', () => {
+  it('thins an hour of samples to a sparkline, averaging each bucket', () => {
+    expect(downsample([1, 3, 5, 7, 9, 11], 3)).toEqual([2, 6, 10])
+    expect(downsample([1, 2], 30)).toEqual([1, 2])
+  })
+
+  it('compares a reading with its hour, and says steady when it is close', () => {
+    expect(versusAverage(112, [100, 100, 100])).toEqual({ text: '+12% vs the last hour', tone: 'up' })
+    expect(versusAverage(50, [100, 100])).toEqual({ text: '−50% vs the last hour', tone: 'down' })
+    expect(versusAverage(101, [100, 100])).toEqual({ text: 'steady', tone: 'flat' })
+    // Nothing moving now is said by the figure itself; −100% would only shout it.
+    expect(versusAverage(0, [100, 100])).toBeNull()
+    expect(versusAverage(10, [])).toBeNull()
+    expect(versusAverage(10, [0, 0])).toBeNull()
+  })
+})
+
+describe('worst lag', () => {
+  it('names the running flow furthest behind, or nothing when none is', () => {
+    const flows = [
+      { id: 'a', name: 'Orders', active: true, total_lag: 12 },
+      { id: 'b', name: 'Sensors', active: true, total_lag: 4100 },
+      { id: 'c', name: 'Paused one', active: false, total_lag: 9999 },
+    ]
+    expect(worstLag(flows as never)).toEqual({ name: 'Sensors', lag: 4100 })
+    expect(worstLag([{ id: 'a', name: 'Orders', active: true, total_lag: 0 }] as never)).toBeNull()
+    expect(worstLag([])).toBeNull()
   })
 })
 

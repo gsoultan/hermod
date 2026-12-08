@@ -68,8 +68,8 @@ describe('Workflows: toggle happy path', () => {
     )
 
     // Wait for initial list
-    await screen.findByRole('list', { name: 'Flows' })
-    const row = screen.getByRole('listitem')
+    await screen.findByRole('table', { name: 'Flows' })
+    const row = screen.getAllByRole('row')[1]
     expect(within(row).getByText('Off')).toBeInTheDocument()
 
     // Click the Start workflow toggle

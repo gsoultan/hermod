@@ -43,3 +43,45 @@ export function connectionState(saved: Saved, live: string | null): { tone: Tone
 export function connectionDetail(saved: Saved, workerName?: string | null, workspaceName?: string | null): string {
   return [saved.type, saved.vhost || 'default', workerName, workspaceName].filter(Boolean).join(' · ');
 }
+
+/** Host and port of a URL-like string, never its user, password, path or query. */
+function hostOf(raw: string): string | null {
+  const s = raw.trim();
+  // Go's MySQL DSN: user:pass@tcp(host:port)/db
+  const tcp = /@[a-z]+\(([^)]+)\)/i.exec(s);
+  if (tcp) return tcp[1];
+  try {
+    const u = new URL(s.includes('://') ? s : `x://${s}`);
+    return u.host || null;
+  } catch {
+    // key=value DSN: host=db port=5432 password=...
+    const host = /(?:^|\s)host=([^\s]+)/.exec(s)?.[1];
+    const port = /(?:^|\s)port=(\d+)/.exec(s)?.[1];
+    return host ? (port ? `${host}:${port}` : host) : null;
+  }
+}
+
+/**
+ * Where a connection points, in one short line for a list: host and port, a
+ * URL's host, brokers, a bucket, or the agent it runs through. Read from the
+ * config without ever showing a credential: a connection string's password
+ * stays out, so does a URL's user, path and query.
+ */
+export function connectionAddress(saved: { type: string; config?: Record<string, any> }, agentName?: string | null): string {
+  const c = saved.config ?? {};
+  if (agentName) return `agent · ${agentName}`;
+  if (c.host) return c.port ? `${c.host}:${c.port}` : String(c.host);
+  for (const key of ['connection_string', 'dsn', 'uri', 'url', 'endpoint', 'addr', 'address']) {
+    if (typeof c[key] === 'string' && c[key]) {
+      const host = hostOf(c[key]);
+      if (host) return host;
+    }
+  }
+  if (c.brokers) {
+    const list = Array.isArray(c.brokers) ? c.brokers : String(c.brokers).split(',');
+    return list.map((b: string) => b.trim()).filter(Boolean).join(', ');
+  }
+  if (c.bucket) return `s3://${c.bucket}`;
+  if (typeof c.path === 'string' && c.path) return c.path;
+  return '—';
+}

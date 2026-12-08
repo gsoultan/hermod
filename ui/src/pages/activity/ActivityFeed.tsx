@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
-  ActionIcon, Badge, Box, Button, Code, Divider, Group, Menu, Modal, Pagination, Paper, Popover, ScrollArea, Select, Stack, Text, TextInput,
+  ActionIcon, Badge, Box, Button, Code, Divider, Group, Menu, Modal, Pagination, Paper, Popover, ScrollArea, Select, Stack, Table, Text, TextInput, VisuallyHidden,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
-import { IconActivity, IconAlertTriangle, IconCircleCheck, IconDots, IconFilter, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconDots, IconFilter, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { apiFetch } from '@/api';
 import { useConfirm } from '@/components/common/ConfirmProvider';
-import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows';
+import { EmptyState, FilterBar } from '@/components/rows';
+import { TableCard } from '@/components/table/TableCard';
 import { formatDateTime } from '@/utils/dateUtils';
-import { FEED_PAGE_SIZE, feedParams, knownFlow, logDetail, logTitle, logTone, type FeedView, type Names } from './activityModel';
+import { FEED_PAGE_SIZE, feedParams, knownFlow, logDetail, logTitle, type FeedView, type Names } from './activityModel';
 
 const LEVEL_COLOR: Record<string, string> = { ERROR: 'red', WARN: 'yellow', INFO: 'blue', DEBUG: 'gray' };
 
@@ -19,7 +20,7 @@ function shortTime(ts: string): { label: string; full: string } {
   if (Number.isNaN(d.getTime())) return { label: '', full: '' };
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   return { label: sameDay ? time : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`, full: formatDateTime(ts) };
 }
 
@@ -46,9 +47,9 @@ function useNames(): Names {
 }
 
 /**
- * Activity, newest first: one row per log entry, named after the flow or
- * connection it is about, with what happened under it. Problems and
- * Warnings narrow it to errors or warnings; the flow, level and action
+ * Activity, newest first: a table of log entries, each with its time, its
+ * level, the flow or connection it is about and what happened. Errors and
+ * Warnings narrow it to one level; the flow, level and action
  * filters of the old table are behind Filters. A row opens the whole entry.
  */
 export function ActivityFeed() {
@@ -106,8 +107,8 @@ export function ActivityFeed() {
           value: view,
           onChange: (v) => reset(() => setView(v as FeedView)),
           options: [
-            { value: 'everything', label: 'Everything' },
-            { value: 'problems', label: 'Problems' },
+            { value: 'everything', label: 'All levels' },
+            { value: 'problems', label: 'Errors' },
             { value: 'warnings', label: 'Warnings' },
           ],
         }}
@@ -161,29 +162,43 @@ export function ActivityFeed() {
           />
         </Paper>
       ) : (
-        <RowList aria-label="Activity">
+        <TableCard
+          label="Activity"
+          minWidth={760}
+          head={(
+            <Table.Tr>
+              <Table.Th w={130}>Time</Table.Th>
+              <Table.Th w={76}>Level</Table.Th>
+              <Table.Th w={220}>Flow</Table.Th>
+              <Table.Th>Message</Table.Th>
+              <Table.Th w={110}><VisuallyHidden>Open</VisuallyHidden></Table.Th>
+            </Table.Tr>
+          )}
+        >
           {logs.map((log) => {
-            const tone = logTone(log);
             const time = shortTime(log.timestamp);
+            const level = String(log.level || 'INFO').toUpperCase();
             return (
-              <Row
+              <Table.Tr
                 key={log.id ?? `${log.timestamp}-${log.message}`}
-                lead={<Text size="xs" c="dimmed" w={64} title={time.full} style={{ fontVariantNumeric: 'tabular-nums' }}>{time.label}</Text>}
-                icon={tone === 'err' || tone === 'warn' ? IconAlertTriangle : tone === 'ok' ? IconCircleCheck : IconActivity}
-                iconTone={tone === 'err' ? 'err' : 'default'}
-                title={logTitle(log, names)}
-                detail={logDetail(log)}
-                state={tone === 'warn' ? <StatePill tone="warn">Warning</StatePill> : undefined}
-                onOpen={() => setSelected(log)}
-                action={tone === 'err' && knownFlow(log, names) ? (
-                  <Button component={Link} to="/workflows/$id" params={{ id: log.workflow_id } as any} search={{ tab: 'logs' } as any} size="xs" variant="default">
-                    Open flow
-                  </Button>
-                ) : undefined}
-              />
+                className="hermod-link-row"
+                onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) setSelected(log); }}
+              >
+                <Table.Td className="hermod-mono hermod-sub" title={time.full} style={{ whiteSpace: 'nowrap' }}>{time.label}</Table.Td>
+                <Table.Td><span className="hermod-level" data-level={level.toLowerCase()}>{level}</span></Table.Td>
+                <Table.Td style={{ maxWidth: 0 }}><Text inherit truncate="end">{logTitle(log, names)}</Text></Table.Td>
+                <Table.Td className="hermod-sub" style={{ maxWidth: 0 }}><Text inherit truncate="end" title={logDetail(log)}>{logDetail(log)}</Text></Table.Td>
+                <Table.Td>
+                  {level === 'ERROR' && knownFlow(log, names) && (
+                    <Button component={Link} to="/workflows/$id" params={{ id: log.workflow_id } as any} search={{ tab: 'logs' } as any} size="xs" variant="default">
+                      Open flow
+                    </Button>
+                  )}
+                </Table.Td>
+              </Table.Tr>
             );
           })}
-        </RowList>
+        </TableCard>
       )}
 
       {totalPages > 1 && (

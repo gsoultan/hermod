@@ -19,11 +19,43 @@ export function greeting(now: Date, username?: string | null): string {
 const perSecond = (mps: number) => {
   if (mps <= 0) return 'nothing moving';
   const n = mps >= 10 ? Math.round(mps) : Number(mps.toFixed(1));
-  return `${n.toLocaleString('en-US')} messages a second`;
+  return `${n.toLocaleString('en-US')} events/s`;
 };
 
+/** The line under the greeting: how many flows, how many run, how fast. */
 export function statusLine(stats: DashboardStats, mps: number): string {
-  return `${stats.active_workflows} of ${stats.total_workflows} flows running · ${perSecond(mps)}`;
+  const total = stats.total_workflows;
+  return `${total.toLocaleString('en-US')} ${total === 1 ? 'flow' : 'flows'} · ${stats.active_workflows.toLocaleString('en-US')} running · ${perSecond(mps)}`;
+}
+
+/** At most `n` points, each the average of its share of the readings. */
+export function downsample(points: number[], n: number): number[] {
+  if (points.length <= n) return points;
+  const size = points.length / n;
+  return Array.from({ length: n }, (_, i) => {
+    const part = points.slice(Math.round(i * size), Math.round((i + 1) * size));
+    return part.reduce((a, b) => a + b, 0) / part.length;
+  });
+}
+
+/** A reading against its hour's average; within 3% reads as steady. */
+export function versusAverage(current: number, hour: number[]): { text: string; tone: 'up' | 'down' | 'flat' } | null {
+  if (hour.length === 0 || current <= 0) return null;
+  const avg = hour.reduce((a, b) => a + b, 0) / hour.length;
+  if (avg <= 0) return null;
+  const pct = Math.round(((current - avg) / avg) * 100);
+  if (Math.abs(pct) < 3) return { text: 'steady', tone: 'flat' };
+  return pct > 0 ? { text: `+${pct}% vs the last hour`, tone: 'up' } : { text: `−${-pct}% vs the last hour`, tone: 'down' };
+}
+
+/** The running flow with the most messages waiting at its source, if any wait. */
+export function worstLag(workflows: Workflow[]): { name: string; lag: number } | null {
+  let worst: { name: string; lag: number } | null = null;
+  for (const f of workflows) {
+    const lag = f.total_lag ?? 0;
+    if (f.active && lag > 0 && (!worst || lag > worst.lag)) worst = { name: f.name, lag };
+  }
+  return worst;
 }
 
 export interface AttentionItem {

@@ -23,3 +23,16 @@ export function useConnectionNames(vhost: string | undefined, enabled = true): R
     return names;
   }, [sources, sinks]);
 }
+
+/** Connections by id with their type, for drawing a flow's route with each end's mark. */
+export function useConnectionIndex(vhost: string | undefined, enabled = true): Record<string, { name: string; type?: string }> {
+  const { data: sources } = useQuery({ queryKey: ['sources', vhost], queryFn: () => list('sources', vhost), enabled });
+  const { data: sinks } = useQuery({ queryKey: ['sinks', vhost], queryFn: () => list('sinks', vhost), enabled });
+  return useMemo(() => {
+    const index: Record<string, { name: string; type?: string }> = {};
+    for (const c of [...((sources as any)?.data || []), ...((sinks as any)?.data || [])]) {
+      if (c?.id && c.name) index[c.id] = { name: c.name, type: c.type };
+    }
+    return index;
+  }, [sources, sinks]);
+}

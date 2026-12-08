@@ -187,26 +187,31 @@ export interface SettingsRow {
   detail: string
   to: string
   search?: Record<string, string>
+  /** The heading it is listed under: Workspace, Platform or You. */
+  group: SettingsGroup
 }
+
+export const SETTINGS_GROUPS = ['Workspace', 'Platform', 'You'] as const
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 
 export function settingsRows(role: Role): SettingsRow[] {
   const rows: SettingsRow[] = []
   if (isAdmin(role)) {
     rows.push(
-      { key: 'workspace', label: 'Workspace', detail: 'Virtual hosts, workers, platform and governance', to: '/settings', search: { tab: 'vhosts' } },
-      { key: 'people', label: 'People', detail: 'Who can sign in and what they may do', to: '/users' },
-      { key: 'notifications', label: 'Notifications', detail: 'Alerts, channels and quiet hours', to: '/settings', search: { tab: 'observability' } },
-      { key: 'security', label: 'Security', detail: 'Sessions, passwords and access policy', to: '/settings', search: { tab: 'security' } },
-      { key: 'updates', label: 'Updates', detail: 'New releases, and whether they install by themselves', to: '/updates' },
+      { key: 'workspace', group: 'Workspace', label: 'Workspace', detail: 'Virtual hosts, workers, platform and governance', to: '/settings', search: { tab: 'vhosts' } },
+      { key: 'people', group: 'Workspace', label: 'People', detail: 'Who can sign in and what they may do', to: '/users' },
+      { key: 'notifications', group: 'Workspace', label: 'Notifications', detail: 'Alerts, channels and quiet hours', to: '/settings', search: { tab: 'observability' } },
+      { key: 'security', group: 'Workspace', label: 'Security', detail: 'Sessions, passwords and access policy', to: '/settings', search: { tab: 'security' } },
     )
   }
-  rows.push({ key: 'environments', label: 'Environments', detail: 'Connect servers, promote flows and approve what arrives', to: '/environments' })
-  rows.push({ key: 'developer', label: 'Developer', detail: 'Schema registry, secrets, API and MCP', to: '/developer' })
+  rows.push({ key: 'environments', group: 'Platform', label: 'Environments', detail: 'Connect servers, promote flows and approve what arrives', to: '/environments' })
+  rows.push({ key: 'developer', group: 'Platform', label: 'Developer', detail: 'Schema registry, secrets, API and MCP', to: '/developer' })
   if (isAdmin(role)) {
-    rows.push({ key: 'audit', label: 'Audit log', detail: 'Who changed what, and when', to: '/activity', search: { tab: 'audit' } })
+    rows.push({ key: 'updates', group: 'Platform', label: 'Updates', detail: 'New releases, and whether they install by themselves', to: '/updates' })
+    rows.push({ key: 'audit', group: 'Platform', label: 'Audit log', detail: 'Who changed what, and when', to: '/activity', search: { tab: 'audit' } })
   }
-  rows.push({ key: 'account', label: 'My account', detail: 'Your profile, password and theme', to: '/profile' })
-  rows.push({ key: 'about', label: 'About Hermod', detail: 'Version, copyright and license', to: '/about' })
+  rows.push({ key: 'account', group: 'You', label: 'My account', detail: 'Your profile, password and theme', to: '/profile' })
+  rows.push({ key: 'about', group: 'You', label: 'About Hermod', detail: 'Version, copyright and license', to: '/about' })
   return rows
 }
 

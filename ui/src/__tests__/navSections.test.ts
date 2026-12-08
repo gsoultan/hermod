@@ -142,7 +142,11 @@ describe('hub tabs follow the role', () => {
     expect(viewer).toEqual(['Environments', 'Developer', 'My account', 'About Hermod'])
     expect(settingsRows('Editor').map((r) => r.label)).toEqual(['Environments', 'Developer', 'My account', 'About Hermod'])
     expect(settingsRows('Administrator').map((r) => r.label)).toEqual([
-      'Workspace', 'People', 'Notifications', 'Security', 'Updates', 'Environments', 'Developer', 'Audit log', 'My account', 'About Hermod',
+      'Workspace', 'People', 'Notifications', 'Security', 'Environments', 'Developer', 'Updates', 'Audit log', 'My account', 'About Hermod',
+    ])
+    // The design's three groups, in its order.
+    expect(settingsRows('Administrator').map((r) => r.group)).toEqual([
+      'Workspace', 'Workspace', 'Workspace', 'Workspace', 'Platform', 'Platform', 'Platform', 'Platform', 'You', 'You',
     ])
     expect(settingsRows('Administrator').find((r) => r.label === 'Updates')?.to).toBe('/updates')
     expect(settingsRows('Viewer').at(-1)?.to).toBe('/about')

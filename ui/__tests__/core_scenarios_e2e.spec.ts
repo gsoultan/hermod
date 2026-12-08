@@ -16,7 +16,8 @@ test.describe('Hermod Core Scenarios E2E', () => {
 
   test('Dashboard should display stats', async ({ page }) => {
     // Overview is the default page after login
-    await expect(page.getByText(/Active Pipelines/i).first()).toBeVisible({ timeout: 15000 });
+    // Home's strip and the platform panel under it.
+    await expect(page.getByRole('group', { name: 'At a glance' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/Node Cluster/i).first()).toBeVisible();
     await expect(page.getByText(/Throughput/i).first()).toBeVisible();
   });
@@ -26,7 +27,7 @@ test.describe('Hermod Core Scenarios E2E', () => {
     const fullName = `Test User ${username}`;
     
     // 1. Navigate to Users: the sidebar has five places, People sits under Settings.
-    await page.getByRole('navigation', { name: 'Main' }).getByText('Settings', { exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings and account' }).getByText('Settings', { exact: true }).click();
     await page.waitForURL(/\/settings/);
     await page.getByText('People', { exact: true }).click();
     await page.waitForURL(/\/users/);
@@ -79,9 +80,9 @@ test.describe('Hermod Core Scenarios E2E', () => {
     const description = 'Test VHost Description';
 
     // 1. Navigate to VHosts: Settings › Workspace opens the Virtual hosts tab.
-    await page.getByRole('navigation', { name: 'Main' }).getByText('Settings', { exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings and account' }).getByText('Settings', { exact: true }).click();
     await page.waitForURL(/\/settings/);
-    await page.getByText('Workspace', { exact: true }).click();
+    await page.getByRole('link', { name: /^Workspace/ }).click();
     await page.waitForURL(/tab=vhosts/);
 
     // 2. Add VHost
@@ -114,7 +115,7 @@ test.describe('Hermod Core Scenarios E2E', () => {
     await page.getByTitle('Account').click();
     await page.getByRole('menuitem', { name: /^Settings$/ }).click();
     await page.waitForURL(/\/settings/);
-    await page.getByText('Workspace', { exact: true }).click();
+    await page.getByRole('link', { name: /^Workspace/ }).click();
     await page.waitForURL(/tab=vhosts/);
 
     // Click Connectivity tab
@@ -133,9 +134,9 @@ test.describe('Hermod Core Scenarios E2E', () => {
   test('Audit Logs: Display and Filter', async ({ page }) => {
     // Perform an action to generate a log
     const vhostName = `a_${Date.now()}`;
-    await page.getByRole('navigation', { name: 'Main' }).getByText('Settings', { exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings and account' }).getByText('Settings', { exact: true }).click();
     await page.waitForURL(/\/settings/);
-    await page.getByText('Workspace', { exact: true }).click();
+    await page.getByRole('link', { name: /^Workspace/ }).click();
     await page.waitForURL(/tab=vhosts/);
     await page.getByRole('button', { name: 'Add virtual host' }).click();
     await page.getByLabel(/Name/i).fill(vhostName);

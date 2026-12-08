@@ -3,16 +3,31 @@
 - Theme tokens live in `ui/src/main.tsx`: neutral `gray`/`dark` scales, Tailwind's indigo as
   primary (`primaryShade` light 6, dark 5), font sizes 12/13/14/16/18, headings weight 600.
   `cssVariablesResolver` there sets body/text/default-border and two Hermod variables,
-  `--hermod-line` (soft region lines) and `--hermod-sidebar`. `index.css` maps them to Tailwind
+  `--hermod-line` (soft region lines), `--hermod-line2` (control borders), `--hermod-sidebar`,
+  and the design's surfaces `--hermod-surface` / `--hermod-subtle` / `--hermod-hover`. `index.css` maps them to Tailwind
   names in `@theme inline` (`bg-sidebar`, `border-line`, …) and sets `--app-shell-border-color`.
-- `Layout.tsx`: AppShell `layout="alt"`; a 52px `AppShell.Header` (breadcrumb + `ThemeToggle`)
-  on every page except flow pages; no card around page content.
+- `Layout.tsx`: AppShell `layout="alt"`; a 52px `AppShell.Header` (breadcrumb, then a Live pill
+  driven by the layout's own dashboard socket, the bordered `ThemeToggle`, and a bell linking to
+  Activity › Errors with a dot when errors need fixing) on every page except flow pages.
+- Sidebar, top to bottom: logo + "Hermod" + `EnvironmentLine` (env dot and name, else the release
+  tag), the search box (opens Spotlight), nav `Main` with five places and quiet count pills
+  (`.hermod-nav-count`; red for flows with problems and errors), then nav `Settings and account`
+  with Settings and the account menu. The open place has an accent bar (`::before`).
 - Flow pages have no top header: `FlowHeader` carries the `ThemeToggle` instead.
 - The open place's pages are listed under it in the sidebar from `nav.ts` `subNav()` (built from
   `approvalsTabs`/`connectionsTabs`/`activityTabs`, so they cannot drift from the hub tabs);
   `activeSubNav()` resolves the current one from `?tab=` or a nested legacy URL. The breadcrumb's
   sub-page is a menu of the same pages, for when the sidebar is folded to its rail.
-- `HubPage` tabs are `hiddenFrom="sm"`: on desktop the sidebar replaces them; phones keep them.
+- `HubPage` shows its tabs on every screen as the design's underlined row (`.hermod-tabs`), the
+  sidebar's list of the same pages notwithstanding. Hub pages, Home and Flows are centred at
+  max-width 1120; Settings at 880, grouped Workspace / Platform / You (`SettingsRow.group`).
+- Lists that the design draws as tables use `components/table/TableCard` (+ `LinkRow`): Flows and
+  Home (`FlowsTable`), Connections, Approvals › Held messages, Activity › Logs. Each table card is
+  `position: relative` so a `VisuallyHidden` header label cannot escape the scroller and widen the
+  page (layout audit caught that at 1024 and 390).
+- Per-flow throughput and last event are derived client-side from `total_processed` deltas
+  (`useFlowActivity`); the API has neither. Home's strip reads `/api/dashboard/history?window=1h`;
+  latency there is the engine's average, there is no percentile.
 - The theme switch is no longer in the account menu (still in Spotlight).
 - Flow pages (view and editor), from sm up: `.hermod-flow-page` is a grid with one 56px header row
   (back + name | tabs | actions) and the canvas edge to edge below. `FlowHeader` and the Tabs root

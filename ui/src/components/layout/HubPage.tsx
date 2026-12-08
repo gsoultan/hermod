@@ -1,4 +1,4 @@
-import { Badge, Box, Center, Loader, ScrollArea, Stack, Tabs } from '@mantine/core';
+import { Box, Center, Loader, ScrollArea, Stack, Tabs } from '@mantine/core';
 import { PageHeader } from '@/components/rows';
 import { Suspense, type ReactNode } from 'react';
 import type { HubTab } from './nav';
@@ -15,37 +15,33 @@ interface HubPageProps {
 }
 
 /**
- * One of the places in the sidebar, shown as a title and a row of tabs. A tab
- * with a count shows it as a red badge, and its name says it too. Each tab hosts a
+ * One of the places in the sidebar, shown as a title and a row of underlined
+ * tabs, as the design draws them. A tab with a count shows it beside its name,
+ * and its name says it too. Each tab hosts a
  * page that used to be its own sidebar entry; the page itself is unchanged, so
  * nothing it could do is lost, only where it is reached from.
  */
 export function HubPage({ title, lede, tabs, value, onChange, actions, children }: HubPageProps) {
   const current = tabs.some((t) => t.value === value) ? value : tabs[0]?.value;
   return (
-    <Stack gap={0}>
+    <Stack gap={0} maw={1120} mx="auto" w="100%">
       <PageHeader title={title} lede={lede} actions={actions} />
-      <Tabs value={current} onChange={(t) => t && onChange(t)} keepMounted={false}>
-        {/* From sm up the sidebar lists these pages under the open place, so the
-            row of tabs is only for phones, where the sidebar is not shown. */}
-        <Box hiddenFrom="sm">
+      <Tabs value={current} onChange={(t) => t && onChange(t)} keepMounted={false} variant="unstyled" className="hermod-tabs">
         <ScrollArea type="never" scrollbars="x">
           <Tabs.List style={{ flexWrap: 'nowrap' }}>
             {tabs.map((t) => (
               <Tabs.Tab
                 key={t.value}
                 value={t.value}
-                style={{ whiteSpace: 'nowrap' }}
                 aria-label={t.count ? `${t.label}, ${t.count} waiting` : undefined}
-                rightSection={t.count ? <Badge size="sm" circle={t.count < 10} color="red" variant="filled" aria-hidden>{t.count}</Badge> : undefined}
+                rightSection={t.count ? <span className="hermod-tab-count" data-tone="err" aria-hidden>{t.count}</span> : undefined}
               >
                 {t.label}
               </Tabs.Tab>
             ))}
           </Tabs.List>
         </ScrollArea>
-        </Box>
-        <Box pt="md">
+        <Box pt={20}>
           <Suspense fallback={<Center h={200}><Loader /></Center>}>
             {children}
           </Suspense>

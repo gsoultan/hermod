@@ -1,6 +1,6 @@
-import { AppShell, Group, Indicator, NavLink, Text, LoadingOverlay, Box, Button, Select, Tooltip, Stack, ScrollArea, Badge, ActionIcon, useMantineColorScheme, Kbd, Menu, Avatar, UnstyledButton, rem } from '@mantine/core';
+import { AppShell, Group, Indicator, NavLink, Text, LoadingOverlay, Box, Select, Tooltip, Stack, ScrollArea, ActionIcon, useMantineColorScheme, Kbd, Menu, Avatar, UnstyledButton, rem } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import React, { useEffect, useRef, type ReactNode } from 'react';
+import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useRouterState, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVHost } from '@/context/VHostContext';
@@ -10,11 +10,11 @@ import { getSessionRole, getSessionUser, clearSession } from '@/auth/session';
 import { Spotlight, spotlight } from '@mantine/spotlight';
 import '@mantine/spotlight/styles.css';
 import { notifications } from '@mantine/notifications';
-import { IconActivity, IconBolt, IconBraces, IconChevronDown, IconChevronLeft, IconChevronRight, IconCloudUpload, IconDatabase, IconGitBranch, IconGitMerge, IconHistory, IconHome, IconInbox, IconInfoCircle, IconList, IconLogout, IconMoon, IconPlug, IconPlus, IconPuzzle, IconRocket, IconSearch, IconSettings, IconShieldLock, IconSun, IconUser, IconWorld } from '@tabler/icons-react';
+import { IconActivity, IconBell, IconBolt, IconBraces, IconChevronDown, IconChevronLeft, IconChevronRight, IconCloudUpload, IconDatabase, IconGitBranch, IconGitMerge, IconHistory, IconHome, IconInbox, IconInfoCircle, IconList, IconLogout, IconMoon, IconPlug, IconPlus, IconPuzzle, IconRocket, IconSearch, IconSettings, IconShieldLock, IconSun, IconUser, IconWorld } from '@tabler/icons-react';
 import type { Workflow } from '@/types';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useConfirm } from '@/components/common/ConfirmProvider';
-import { EnvironmentBadge } from './EnvironmentBadge';
+import { EnvironmentLine } from './EnvironmentBadge';
 import { ThemeToggle } from './ThemeToggle';
 import { useWaitingApprovals } from '@/lib/approvals';
 import { useErrorsNeedingYou } from '@/lib/workflowErrors';
@@ -181,6 +181,9 @@ export function Layout({ children }: LayoutProps) {
   // suffix starts "-0.<timestamp>", so a "hyphen followed by digits" rule misses it.
   const releaseTag = (versionData?.version || '').match(/^v?\d+\.\d+\.\d+/)?.[0] || '';
 
+  // Whether the numbers on screen are current: the top bar's Live pill.
+  const [live, setLive] = useState<'connecting' | 'live' | 'offline'>('connecting');
+
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/api/ws/dashboard`;
@@ -190,10 +193,11 @@ export function Layout({ children }: LayoutProps) {
       try {
         const data = JSON.parse(event.data);
         queryClient.setQueryData(['dashboard-stats'], data);
+        setLive('live');
       } catch (err) {
         console.error('Failed to parse dashboard stats in layout', err);
       }
-    });
+    }, (open) => setLive(open ? 'live' : 'offline'));
   }, [queryClient]);
 
   const { selectedVHost, setSelectedVHost, availableVHosts, setAvailableVHosts } = useVHost();
@@ -511,15 +515,17 @@ export function Layout({ children }: LayoutProps) {
   const initial = user?.username?.charAt(0).toUpperCase() || '?';
   const vhostLabel = selectedVHost && selectedVHost !== 'all' ? selectedVHost : 'All virtual hosts';
   const problems = Number(dashboardStats?.failed_workflows) || 0;
+  // Counts beside a place, as the design draws them: a quiet pill for what
+  // waits for a decision, a red one for what is failing.
   const navBadge = (key: Section) => {
     if (key === 'flows' && problems > 0) {
-      return <Badge size="xs" variant="filled" color="red" aria-label={`${problems} flows with problems`}>{problems}</Badge>;
+      return <span className="hermod-nav-count" data-tone="err" aria-label={`${problems} flows with problems`}>{problems}</span>;
     }
     if (key === 'activity' && errorsNeedingYou > 0) {
-      return <Badge size="xs" variant="filled" color="red" aria-label={`${errorsNeedingYou} errors need fixing`}>{errorsNeedingYou}</Badge>;
+      return <span className="hermod-nav-count" data-tone="err" aria-label={`${errorsNeedingYou} errors need fixing`}>{errorsNeedingYou}</span>;
     }
     if (key === 'approvals' && waiting > 0) {
-      return <Badge size="xs" variant="filled" color="red" aria-label={`${waiting} waiting for you`}>{waiting}</Badge>;
+      return <span className="hermod-nav-count" aria-label={`${waiting} waiting for you`}>{waiting}</span>;
     }
     return null;
   };
@@ -549,7 +555,8 @@ export function Layout({ children }: LayoutProps) {
     </ul>
   );
 
-  const navLinks = (compact: boolean) => PRIMARY_NAV.map((item) => (
+  const settingsItem = PRIMARY_NAV.find((item) => item.key === 'settings')!;
+  const navLinks = (compact: boolean) => PRIMARY_NAV.filter((item) => item.key !== 'settings').map((item) => (
     <React.Fragment key={item.key}>
       <SideLink
         to={item.to}
@@ -591,8 +598,27 @@ export function Layout({ children }: LayoutProps) {
             </>
           )}
         </Box>
-        <Group gap={6} wrap="nowrap">
-          <ThemeToggle />
+        <Group gap={8} wrap="nowrap">
+          <span role="status" className="hermod-live" data-state={live}>
+            <i aria-hidden />
+            {live === 'live' ? 'Live' : live === 'offline' ? 'Reconnecting' : 'Connecting'}
+          </span>
+          <ThemeToggle bordered />
+          <Tooltip label={errorsNeedingYou > 0 ? `${errorsNeedingYou} errors need fixing` : 'Nothing needs fixing'} withArrow transitionProps={{ duration: 0 }}>
+            <ActionIcon
+              component={Link}
+              to="/activity"
+              search={{ tab: 'errors' } as any}
+              variant="default"
+              size="lg"
+              className="hermod-topbar-button"
+              aria-label={errorsNeedingYou > 0 ? `${errorsNeedingYou} errors need fixing` : 'Nothing needs fixing'}
+            >
+              <Indicator color="red" size={7} offset={1} disabled={errorsNeedingYou === 0}>
+                <IconBell size="1.05rem" stroke={1.6} />
+              </Indicator>
+            </ActionIcon>
+          </Tooltip>
         </Group>
       </Group>
     </AppShell.Header>
@@ -698,17 +724,22 @@ export function Layout({ children }: LayoutProps) {
       <AppShell.Navbar p={navOpen ? 'sm' : 'xs'} withBorder className="hermod-sidebar">
         <AppShell.Section>
           <Group justify={navOpen ? 'space-between' : 'center'} gap="xs" wrap="nowrap" pb="sm" pt={4} px={navOpen ? 4 : 0}>
-            <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
+            <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
               <Box
                 aria-hidden
                 style={{
                   width: rem(28), height: rem(28), borderRadius: rem(8), display: 'grid', placeItems: 'center',
-                  background: 'var(--mantine-color-indigo-6)', color: 'white', flex: 'none',
+                  background: 'var(--mantine-primary-color-filled)', color: 'white', flex: 'none',
                 }}
               >
                 <IconBolt size="1rem" stroke={2} />
               </Box>
-              {navOpen && <Text fw={700} size="md" truncate="end">Hermod</Text>}
+              {navOpen && (
+                <Box style={{ minWidth: 0 }}>
+                  <Text fw={600} size="sm" lh={1.25} truncate="end">Hermod</Text>
+                  <EnvironmentLine fallback={releaseTag || undefined} />
+                </Box>
+              )}
             </Group>
             {navOpen && (
               <ActionIcon
@@ -736,7 +767,19 @@ export function Layout({ children }: LayoutProps) {
               </ActionIcon>
             </Tooltip>
           )}
-          {navOpen && <Box px={4} pb={6}><EnvironmentBadge /></Box>}
+          {navOpen ? (
+            <UnstyledButton onClick={spotlight.open} className="hermod-sidebar-search" aria-label="Search (⌘K)">
+              <IconSearch size="0.95rem" stroke={1.6} aria-hidden />
+              <span>Search</span>
+              <Kbd size="xs" ml="auto">⌘K</Kbd>
+            </UnstyledButton>
+          ) : (
+            <Tooltip label="Search (⌘K)" position="right" withArrow transitionProps={{ duration: 0 }}>
+              <ActionIcon variant="subtle" color="gray" onClick={spotlight.open} aria-label="Search" mb={6} style={{ width: '100%', height: rem(40) }}>
+                <IconSearch size="1.2rem" stroke={1.6} />
+              </ActionIcon>
+            </Tooltip>
+          )}
         </AppShell.Section>
 
         <AppShell.Section grow component={ScrollArea} mx={navOpen ? '-sm' : '-xs'} px={navOpen ? 'sm' : 'xs'}>
@@ -746,27 +789,14 @@ export function Layout({ children }: LayoutProps) {
         </AppShell.Section>
 
         <AppShell.Section pt="xs">
-          <Stack gap={2}>
-            {navOpen ? (
-              <Button
-                variant="subtle"
-                color="gray"
-                fullWidth
-                justify="flex-start"
-                leftSection={<IconSearch size="1.1rem" stroke={1.6} />}
-                rightSection={<Kbd size="xs">⌘K</Kbd>}
-                onClick={spotlight.open}
-                styles={{ root: { height: rem(36), fontWeight: 500, paddingInline: 'var(--mantine-spacing-sm)', color: 'var(--mantine-color-dimmed)' }, inner: { justifyContent: 'flex-start' }, label: { flex: 1, textAlign: 'left' } }}
-              >
-                Search
-              </Button>
-            ) : (
-              <Tooltip label="Search (⌘K)" position="right" withArrow transitionProps={{ duration: 0 }}>
-                <ActionIcon variant="subtle" color="gray" onClick={spotlight.open} aria-label="Search" style={{ width: '100%', height: rem(44) }}>
-                  <IconSearch size="1.2rem" stroke={1.6} />
-                </ActionIcon>
-              </Tooltip>
-            )}
+          <Stack component="nav" aria-label="Settings and account" gap={2}>
+            <SideLink
+              to={settingsItem.to}
+              label={settingsItem.label}
+              icon={NAV_ICONS.settings}
+              active={section === 'settings'}
+              desktopOpened={navOpen}
+            />
             {accountMenu}
           </Stack>
         </AppShell.Section>

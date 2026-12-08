@@ -1,25 +1,27 @@
 import { useState } from 'react';
-import { Anchor, Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { IconAlertTriangle, IconCircleCheck, IconDatabase, IconGitBranch, IconInbox, IconPlug, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle, IconChevronRight, IconCircleCheck, IconDatabase, IconGitBranch, IconInbox, IconPlug, IconPlus, IconSitemap } from '@tabler/icons-react';
 import { apiFetch } from '@/api';
 import { getSessionRole, getSessionUser } from '@/auth/session';
 import { useVHost } from '@/context/VHostContext';
 import { useDashboardStream } from '@/hooks/useDashboardStream';
 import type { Workflow } from '@/types';
 import { PageHeader, Row, RowList } from '@/components/rows';
-import { FlowRow } from '@/components/flows/FlowRow';
-import { useToggleFlow } from '@/components/flows/useToggleFlow';
+import { FlowsTable } from '@/components/flows/FlowsTable';
+import { useConnectionIndex } from '@/components/flows/useConnectionNames';
+import { useFlowActivity } from '@/components/flows/useFlowActivity';
+import { DataLineageModal } from '@/components/modals/DataLineageModal';
 import { useWaitingApprovals } from '@/lib/approvals';
 import { cdcAttention, cdcWatchList, inVHost } from '@/lib/cdcWatch';
-import { attentionItems, greeting, isFirstRun, statusLine, topProblems } from './homeModel';
+import { attentionItems, greeting, isFirstRun, statusLine, topProblems, type AttentionItem } from './homeModel';
 import { useWorkflowErrors, type WorkflowError } from '@/lib/workflowErrors';
-import { fromTo } from '@/pages/workflows/flowsModel';
-import { ConnectionBadge, PlatformPanel } from './PlatformPanel';
+import { PlatformPanel } from './PlatformPanel';
+import { AtAGlance } from './AtAGlance';
 
-const FLOWS_ON_HOME = 5;
+const FLOWS_ON_HOME = 4;
 
 interface HomePageProps {
   /** The clock, injectable so the greeting can be tested. */
@@ -36,7 +38,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
   const role = getSessionRole();
   const canEdit = role === 'Administrator' || role === 'Editor';
   const { selectedVHost } = useVHost();
-  const { stats, series, connection, error } = useDashboardStream(selectedVHost);
+  const { stats, series, error } = useDashboardStream(selectedVHost);
   const mps = series.length > 0 ? series[series.length - 1] : stats.throughput;
 
   const vh = encodeURIComponent(selectedVHost);
@@ -53,7 +55,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
     queryKey: ['dead-letters', 'stats', selectedVHost],
     queryFn: async () => {
       const res = await apiFetch(`/api/dead-letters/stats?vhost=${vh}`, { silent: true });
-      return (await res.json()) as { queued?: number };
+      return (await res.json()) as { queued?: number; last_24h?: number };
     },
     refetchInterval: 60_000,
   });
@@ -83,17 +85,24 @@ export function HomePage({ now = new Date() }: HomePageProps) {
   ];
   const top = items.some((i) => i.key === 'errors') ? topProblems(errors, clock) : [];
   const firstRun = !flowsLoading && isFirstRun(stats, workflows);
+  const [lineageOpened, setLineageOpened] = useState(false);
 
   return (
-    <Stack gap="xl">
+    <Stack gap={0} maw={1120} mx="auto" w="100%">
       <PageHeader
         title={greeting(now, user?.username)}
         lede={statusLine(stats, mps)}
-        meta={<ConnectionBadge state={connection} />}
-        actions={canEdit && !firstRun && (
-          <Button component={Link} to="/workflows/new" leftSection={<IconPlus size="1rem" />}>
-            New flow
-          </Button>
+        actions={!firstRun && (
+          <>
+            <Button variant="default" leftSection={<IconSitemap size="1rem" />} onClick={() => setLineageOpened(true)}>
+              Lineage
+            </Button>
+            {canEdit && (
+              <Button component={Link} to="/workflows/new" leftSection={<IconPlus size="1rem" />}>
+                New flow
+              </Button>
+            )}
+          </>
         )}
       />
 
@@ -101,54 +110,68 @@ export function HomePage({ now = new Date() }: HomePageProps) {
         <GetStarted canEdit={canEdit} />
       ) : (
         <>
-          <Section title="Needs you">
+          <Box mt="lg">
+            <AtAGlance vhost={selectedVHost} stats={stats} mps={mps} workflows={workflows} deadLetters={deadLetters} />
+          </Box>
+
+          <Section title="Needs you" aside={items.length > 0 && `${items.length} ${items.length === 1 ? 'item' : 'items'}`}>
             {items.length === 0 ? (
-              <Group gap="xs" py="sm">
-                <IconCircleCheck size="1.1rem" color="var(--mantine-color-green-6)" aria-hidden />
-                <Text size="sm">Everything is running normally</Text>
-              </Group>
+              <Paper withBorder radius={10} px="md" py="sm">
+                <Group gap="xs">
+                  <IconCircleCheck size="1.1rem" color="var(--mantine-color-green-6)" aria-hidden />
+                  <Text size="sm">Everything is running normally</Text>
+                </Group>
+              </Paper>
             ) : (
-              <RowList aria-label="Needs you">
-                {items.map((item) => (
-                  <Row
-                    key={item.key}
-                    icon={item.tone === 'info' ? IconInbox : IconAlertTriangle}
-                    iconTone={item.tone === 'err' ? 'err' : 'default'}
-                    title={item.title}
-                    detail={item.detail}
-                    action={
-                      <Button
-                        component={Link}
-                        to={item.action.to}
-                        search={item.action.search as never}
-                        size="xs"
-                        variant={item.tone === 'err' ? 'filled' : 'light'}
-                        color={item.tone === 'err' ? 'red' : undefined}
-                      >
-                        {item.action.label}
-                      </Button>
-                    }
-                  />
-                ))}
-              </RowList>
+              <NeedsYou items={items} />
             )}
             {top.length > 0 && <TopProblems problems={top} />}
           </Section>
 
-          <YourFlows flows={workflows} total={total} canEdit={canEdit} loading={flowsLoading} />
+          <HomeFlows flows={workflows} total={total} loading={flowsLoading} vhost={selectedVHost} />
         </>
       )}
 
-      <PlatformPanel stats={stats} series={series} error={error} />
+      <Box mt="xl">
+        <PlatformPanel stats={stats} series={series} error={error} />
+      </Box>
+      <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
     </Stack>
+  );
+}
+
+/** What needs someone: an icon by how bad it is, what and why, one button. */
+function NeedsYou({ items }: { items: AttentionItem[] }) {
+  return (
+    <Paper withBorder radius={10} style={{ overflow: 'hidden' }}>
+      <Box component="ul" aria-label="Needs you" m={0} p={0} style={{ listStyle: 'none' }}>
+        {items.map((item) => {
+          const Icon = item.tone === 'info' ? IconInbox : IconAlertTriangle;
+          return (
+            <Box component="li" key={item.key} className="hermod-attention">
+              <span className="hermod-attention-icon" data-tone={item.tone === 'err' ? 'err' : 'warn'}>
+                <Icon size={16} aria-hidden />
+              </span>
+              <Box style={{ minWidth: 0 }}>
+                <Text className="hermod-attention-title">{item.title}</Text>
+                {item.detail && <Text className="hermod-attention-detail">{item.detail}</Text>}
+              </Box>
+              <Button component={Link} to={item.action.to} params={item.action.params as never} search={item.action.search as never} size="xs" variant="default">
+                {item.action.label}
+              </Button>
+            </Box>
+          );
+        })}
+      </Box>
+    </Paper>
   );
 }
 
 /** The first three problems of Activity › Errors, each opening that problem there. */
 function TopProblems({ problems }: { problems: WorkflowError[] }) {
   return (
-    <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
-      <Text size="xs" c="dimmed" fw={600} tt="uppercase" px="md" pt="sm" pb={4}>Top problems</Text>
+    <Paper withBorder radius={10} mt="sm" style={{ overflow: 'hidden' }}>
+      <Text size="xs" c="dimmed" fw={600} px="md" pt="sm" pb={4}>Top problems</Text>
       <Box component="ul" aria-label="Top problems" m={0} p={0} style={{ listStyle: 'none' }}>
         {problems.map((e) => (
           <Box component="li" key={e.id} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
@@ -176,26 +199,28 @@ function TopProblems({ problems }: { problems: WorkflowError[] }) {
 
 function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Stack gap="xs">
-      <Group justify="space-between" align="baseline">
-        <Text fw={700}>{title}</Text>
-        {aside}
-      </Group>
+    <section>
+      <div className="hermod-section">
+        <h2>{title}</h2>
+        {aside && <span className="hermod-section-aside">{aside}</span>}
+      </div>
       {children}
-    </Stack>
+    </section>
   );
 }
 
-function YourFlows({ flows, total, canEdit, loading }: { flows: Workflow[]; total: number; canEdit: boolean; loading: boolean }) {
-  const toggle = useToggleFlow();
+/** The first few flows, as the table Flows shows them all in. */
+function HomeFlows({ flows, total, loading, vhost }: { flows: Workflow[]; total: number; loading: boolean; vhost: string }) {
   const shown = flows.slice(0, FLOWS_ON_HOME);
+  const connections = useConnectionIndex(vhost, shown.length > 0);
+  const { rates, lastEvent } = useFlowActivity(flows);
   return (
     <Section
-      title="Your flows"
+      title="Flows"
       aside={total > 0 && (
-        <Anchor component={Link} to="/workflows" size="sm">
-          See all {total} {total === 1 ? 'flow' : 'flows'}
-        </Anchor>
+        <Link to="/workflows" aria-label={`View all ${total} ${total === 1 ? 'flow' : 'flows'}`}>
+          View all <IconChevronRight size={14} aria-hidden />
+        </Link>
       )}
     >
       {loading ? (
@@ -203,17 +228,7 @@ function YourFlows({ flows, total, canEdit, loading }: { flows: Workflow[]; tota
       ) : shown.length === 0 ? (
         <Text size="sm" c="dimmed">No flows in this virtual host yet.</Text>
       ) : (
-        <RowList aria-label="Your flows">
-          {shown.map((flow) => (
-            <FlowRow
-              key={flow.id}
-              flow={flow}
-              detail={`${fromTo(flow)} · ${flow.vhost || 'default'}`}
-              onToggle={canEdit ? (f) => toggle.mutate({ id: f.id, name: f.name, active: f.active }) : undefined}
-              toggling={toggle.isPending && toggle.variables?.id === flow.id}
-            />
-          ))}
-        </RowList>
+        <FlowsTable flows={shown} connections={connections} rates={rates} lastEvent={lastEvent} />
       )}
     </Section>
   );

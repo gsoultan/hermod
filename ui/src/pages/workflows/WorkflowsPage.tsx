@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import {
-  ActionIcon, Badge, Box, Button, Checkbox, Group, Menu, Modal, Pagination, Select, Text,
+  ActionIcon, Badge, Box, Button, Group, Menu, Modal, Pagination, Select, Text,
 } from '@mantine/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -18,9 +18,11 @@ import {
   IconSparkles, IconTrash,
 } from '@tabler/icons-react';
 import { useConfirm } from '@/components/common/ConfirmProvider';
-import { EmptyState, FilterBar, PageHeader, RowList } from '@/components/rows';
-import { FlowRow } from '@/components/flows/FlowRow';
-import { FLOW_FILTERS, fromTo, matchesFilter, type FlowFilter } from './flowsModel';
+import { EmptyState, FilterBar, PageHeader } from '@/components/rows';
+import { FlowsTable } from '@/components/flows/FlowsTable';
+import { useConnectionIndex } from '@/components/flows/useConnectionNames';
+import { useFlowActivity } from '@/components/flows/useFlowActivity';
+import { FLOW_FILTERS, matchesFilter, type FlowFilter } from './flowsModel';
 const API_BASE = '/api';
 
 const TemplatesModal = lazy(() => import('./WorkflowsPage_TemplatesModal'))
@@ -92,7 +94,10 @@ export default function WorkflowsPage() {
       }
       const res = await apiFetch(url);
       return res.json();
-    }
+    },
+    // Two readings make a rate: the list refreshes so throughput and last
+    // event keep moving while the page is open.
+    refetchInterval: 10_000,
   });
 
   const { data: workersResponse } = useQuery<{ data: Worker[], total: number }>({
@@ -104,6 +109,18 @@ export default function WorkflowsPage() {
   });
 
   const allWorkflows = workflowsResponse?.data || [];
+  const connections = useConnectionIndex(selectedVHost);
+  const { rates, lastEvent } = useFlowActivity(allWorkflows);
+  const countOf = (f: FlowFilter) => allWorkflows.filter((wf) => matchesFilter(wf, f)).length;
+  const filterOptions = FLOW_FILTERS.map((f) => ({
+    value: f.value,
+    label: (
+      <span style={{ display: 'inline-flex', gap: 6 }}>
+        {f.label}
+        <span style={{ color: 'var(--mantine-color-dimmed)' }}>{countOf(f.value)}</span>
+      </span>
+    ),
+  }));
   // The server knows search, vhost and workspace; running / problems / off is
   // read off the rows it returned, so it narrows the page rather than the total.
   const workflows = allWorkflows.filter((wf) => matchesFilter(wf, filter));
@@ -298,14 +315,16 @@ export default function WorkflowsPage() {
 
   const detailOf = (wf: Workflow) => {
     const workspace = wf.workspace_id ? (getWorkspaceName(wf.workspace_id) || wf.workspace_id) : null;
-    const parts = [fromTo(wf), wf.vhost || 'default'];
+    // The virtual host only when several are shown; one picked says it already.
+    const parts: string[] = selectedVHost === 'all' ? [wf.vhost || 'default'] : [];
     if (wf.worker_id) parts.push(getWorkerName(wf.worker_id));
+    if (parts.length === 0 && !workspace) return null;
     return (
       <>
         {parts.join(' · ')}
         {workspace && (
           <>
-            {' · '}
+            {parts.length > 0 && ' · '}
             <Badge size="xs" variant="light" component="span" style={{ verticalAlign: 'middle' }}>{workspace}</Badge>
           </>
         )}
@@ -314,10 +333,13 @@ export default function WorkflowsPage() {
   };
 
   return (
-    <Box maw={1100} mx="auto">
+    <Box maw={1120} mx="auto" w="100%">
       <PageHeader
         title="Flows"
+        lede="Every flow that moves data, and whether it is moving now."
         actions={canEdit && (
+          <Group gap="xs" wrap="nowrap">
+          <Button variant="default" onClick={openImport} leftSection={<IconDownload size="1rem" />}>Import</Button>
           <Group gap={0} wrap="nowrap">
             <Button component={Link} to="/workflows/new" leftSection={<IconPlus size="1rem" />} style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
               New flow
@@ -335,14 +357,17 @@ export default function WorkflowsPage() {
               </Menu.Dropdown>
             </Menu>
           </Group>
+          </Group>
         )}
       />
 
       <FilterBar
         search={{ value: search, onChange: (v) => { setSearch(v); setPage(1); }, placeholder: 'Search flows' }}
-        filter={{ value: filter, onChange: (v) => setFilter(v as FlowFilter), options: FLOW_FILTERS }}
+        filter={{ value: filter, onChange: (v) => setFilter(v as FlowFilter), options: filterOptions, label: 'Show' }}
       >
         <Select
+          ml="auto"
+          variant="unstyled"
           aria-label="Workspace"
           data={workspaceOptions}
           value={selectedWorkspace}
@@ -467,50 +492,42 @@ export default function WorkflowsPage() {
           />
         )
       ) : (
-        <RowList aria-label="Flows">
-          {workflows.map((wf) => (
-            <FlowRow
-              key={wf.id}
-              flow={wf}
-              detail={detailOf(wf)}
-              lead={canToggle && (
-                <Checkbox
-                  aria-label={`Select ${wf.name}`}
-                  checked={selectedIDs.includes(wf.id)}
-                  onChange={(e) => setSelectedIDs(e.currentTarget.checked ? [...selectedIDs, wf.id] : selectedIDs.filter((id) => id !== wf.id))}
-                />
-              )}
-              onToggle={canToggle ? (f) => toggleMutation.mutate({ id: f.id, active: f.active }) : undefined}
-              toggling={toggleMutation.isPending && toggleMutation.variables?.id === wf.id}
-              menu={canEdit && (
-                <Menu shadow="md" width={200} position="bottom-end">
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" color="gray" aria-label={`More for ${wf.name}`}>
-                      <IconDotsVertical size="1rem" />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item component={Link} to="/workflows/$id/edit" params={{ id: wf.id } as any} leftSection={<IconEdit size="1rem" />}>Edit flow</Menu.Item>
-                    <Menu.Item leftSection={<IconCopy size="1rem" />} onClick={() => cloneMutation.mutate(wf)}>Clone</Menu.Item>
-                    <Menu.Item leftSection={<IconDownload size="1rem" />} onClick={() => handleExport(wf)}>Export JSON</Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item
-                      color="red"
-                      leftSection={<IconTrash size="1rem" />}
-                      onClick={async () => {
-                        if (await confirm({ title: 'Delete flow', message: `Permanently delete ${wf.name}?`, consequence: 'If it is running it will be stopped. This cannot be undone.', confirmLabel: 'Delete', danger: true })) {
-                          deleteMutation.mutate(wf.id);
-                        }
-                      }}
-                    >
-                      Delete
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
-              )}
-            />
-          ))}
-        </RowList>
+        <FlowsTable
+          flows={workflows}
+          connections={connections}
+          rates={rates}
+          lastEvent={lastEvent}
+          detail={detailOf}
+          selection={canToggle ? { selected: selectedIDs, onChange: setSelectedIDs } : undefined}
+          onToggle={canToggle ? (f) => toggleMutation.mutate({ id: f.id, active: f.active }) : undefined}
+          togglingId={toggleMutation.isPending ? toggleMutation.variables?.id : undefined}
+          menu={canEdit ? (wf) => (
+            <Menu shadow="md" width={200} position="bottom-end">
+              <Menu.Target>
+                <ActionIcon variant="subtle" color="gray" aria-label={`More for ${wf.name}`}>
+                  <IconDotsVertical size="1rem" />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item component={Link} to="/workflows/$id/edit" params={{ id: wf.id } as any} leftSection={<IconEdit size="1rem" />}>Edit flow</Menu.Item>
+                <Menu.Item leftSection={<IconCopy size="1rem" />} onClick={() => cloneMutation.mutate(wf)}>Clone</Menu.Item>
+                <Menu.Item leftSection={<IconDownload size="1rem" />} onClick={() => handleExport(wf)}>Export JSON</Menu.Item>
+                <Menu.Divider />
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size="1rem" />}
+                  onClick={async () => {
+                    if (await confirm({ title: 'Delete flow', message: `Permanently delete ${wf.name}?`, consequence: 'If it is running it will be stopped. This cannot be undone.', confirmLabel: 'Delete', danger: true })) {
+                      deleteMutation.mutate(wf.id);
+                    }
+                  }}
+                >
+                  Delete
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          ) : undefined}
+        />
       )}
       {totalPages > 1 && (
         <Group justify="center" mt="md">

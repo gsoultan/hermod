@@ -3,10 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
 import { AgentRunDetails } from '@/components/workflow/AgentTranscript/AgentRunDetails'
 import { 
-  ActionIcon, Alert, Badge, Box, Button, Group, Modal, Paper, Pagination, Select, Stack, Text, Textarea, TextInput, Tooltip 
+  ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Modal, Paper, Pagination, Select, Stack, Table, Text, Textarea, TextInput, Tooltip, VisuallyHidden 
 } from '@mantine/core'
-import { IconChevronsDown, IconCircleCheck, IconCircleX, IconHierarchy, IconRefresh } from '@tabler/icons-react'
-import { EmptyState, FilterBar, Row, RowList, StatePill } from '@/components/rows'
+import { IconCheck, IconChevronsDown, IconCircleCheck, IconCircleX, IconClock, IconRefresh } from '@tabler/icons-react'
+import { EmptyState, FilterBar, StatePill } from '@/components/rows'
+import { TableCard } from '@/components/table/TableCard'
+import { ago } from '@/pages/workflows/flowsModel'
 
 type Approval = {
   id: string
@@ -107,6 +109,36 @@ export function ApprovalsPage() {
   const flowName = (id: string) => (workflows?.data || []).find((w: any) => w.id === id)?.name || `Flow ${id.slice(0, 8)}`
   const needsAnswers = (a: Approval) => Boolean(a.form_definition?.fields?.length)
 
+  // Ticked rows, for deciding several at once. Only a waiting one with no
+  // form can be ticked: one that asks for answers has to be reviewed.
+  const [selected, setSelected] = useState<string[]>([])
+  const tickable = approvals.filter((a) => a.status === 'pending' && !needsAnswers(a))
+  const ticked = selected.filter((id) => tickable.some((a) => a.id === id))
+  const allTicked = tickable.length > 0 && tickable.every((a) => ticked.includes(a.id))
+  const [deciding, setDeciding] = useState(false)
+  const decideTicked = async (verb: 'approve' | 'reject') => {
+    setDeciding(true)
+    try {
+      // One at a time: each decision releases or drops a message, and a
+      // failure part way should leave the rest still waiting, not half sent.
+      for (const id of ticked) {
+        const res = await apiFetch(`/api/approvals/${id}/${verb}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notes: '', form_data: {} }),
+        })
+        if (!res.ok) break
+      }
+    } finally {
+      setDeciding(false)
+      setSelected([])
+      await qc.invalidateQueries({ queryKey: ['approvals'] })
+    }
+  }
+  const decision = (a: Approval) => a.status === 'approved'
+    ? <StatePill tone="ok" quiet>{a.processed_by ? `Approved by ${a.processed_by}` : 'Approved'}</StatePill>
+    : <StatePill tone="err" quiet>{a.processed_by ? `Rejected by ${a.processed_by}` : 'Rejected'}</StatePill>
+
   return (
     <Box>
       <Stack gap={0}>
@@ -137,28 +169,72 @@ export function ApprovalsPage() {
             />
           </Paper>
         ) : (
-          <RowList aria-label="Approvals">
-            {approvals.map((a) => (
-              <Row
-                key={a.id}
-                icon={IconHierarchy}
-                title={flowName(a.workflow_id)}
-                detail={`Step ${a.node_id} · ${a.id.slice(0, 8)} · ${new Date(a.created_at).toLocaleString()}`}
-                state={a.status === 'approved'
-                  ? <StatePill tone="ok">Approved</StatePill>
-                  : a.status === 'rejected' ? <StatePill tone="err">Rejected</StatePill> : undefined}
-                onOpen={() => setDetails(a)}
-                action={a.status !== 'pending' ? undefined : needsAnswers(a) ? (
-                  <Button size="xs" variant="default" onClick={() => setDetails(a)}>Review</Button>
-                ) : (
-                  <Group gap="xs" wrap="nowrap">
-                    <Button size="xs" variant="default" onClick={() => rejectMutation.mutate({ id: a.id, inline: true })}>Reject</Button>
-                    <Button size="xs" onClick={() => approveMutation.mutate({ id: a.id, inline: true })}>Approve</Button>
-                  </Group>
-                )}
-              />
-            ))}
-          </RowList>
+          <>
+            {ticked.length > 0 && (
+              <Group gap="xs" mb="sm" justify="flex-end">
+                <Text size="sm" c="dimmed" mr="auto">{ticked.length} selected</Text>
+                <Button size="xs" variant="subtle" color="gray" onClick={() => decideTicked('reject')} disabled={deciding}>Reject {ticked.length}</Button>
+                <Button size="xs" variant="default" leftSection={<IconCheck size={14} />} onClick={() => decideTicked('approve')} loading={deciding}>Approve {ticked.length}</Button>
+              </Group>
+            )}
+            <TableCard
+              label="Held messages"
+              minWidth={760}
+              head={(
+                <Table.Tr>
+                  <Table.Th w={44}>
+                    <Checkbox
+                      size="xs"
+                      aria-label="Select every message shown"
+                      checked={allTicked}
+                      indeterminate={!allTicked && ticked.length > 0}
+                      disabled={tickable.length === 0}
+                      onChange={(e) => setSelected(e.currentTarget.checked ? tickable.map((a) => a.id) : [])}
+                    />
+                  </Table.Th>
+                  <Table.Th>Message</Table.Th>
+                  <Table.Th>Flow</Table.Th>
+                  <Table.Th>Step</Table.Th>
+                  <Table.Th>Waiting</Table.Th>
+                  <Table.Th><VisuallyHidden>Decision</VisuallyHidden></Table.Th>
+                </Table.Tr>
+              )}
+            >
+              {approvals.map((a) => (
+                <Table.Tr key={a.id} className="hermod-link-row" onClick={(e) => { if (!(e.target as HTMLElement).closest('button,input,label')) setDetails(a) }}>
+                  <Table.Td>
+                    <Checkbox
+                      size="xs"
+                      aria-label={`Select ${a.message_id || a.id}`}
+                      checked={ticked.includes(a.id)}
+                      disabled={!tickable.includes(a)}
+                      onChange={(e) => setSelected(e.currentTarget.checked ? [...selected, a.id] : selected.filter((id) => id !== a.id))}
+                    />
+                  </Table.Td>
+                  <Table.Td className="hermod-mono" style={{ maxWidth: 260 }}>
+                    <Text inherit truncate="end" title={a.message_id || a.id}>{a.message_id || a.id}</Text>
+                  </Table.Td>
+                  <Table.Td>{flowName(a.workflow_id)}</Table.Td>
+                  <Table.Td><span className="hermod-tag" data-tone="warn">{a.node_id}</span></Table.Td>
+                  <Table.Td className="hermod-sub" style={{ whiteSpace: 'nowrap' }} title={new Date(a.created_at).toLocaleString()}>
+                    <Group gap={5} wrap="nowrap"><IconClock size={14} aria-hidden />{ago(new Date(a.created_at).getTime(), Date.now())}</Group>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" wrap="nowrap" justify="flex-end">
+                      {a.status !== 'pending' ? decision(a) : needsAnswers(a) ? (
+                        <Button size="xs" variant="default" onClick={() => setDetails(a)}>Review</Button>
+                      ) : (
+                        <>
+                          <Button size="xs" variant="subtle" color="gray" onClick={() => rejectMutation.mutate({ id: a.id, inline: true })}>Reject</Button>
+                          <Button size="xs" variant="default" leftSection={<IconCheck size={14} />} onClick={() => approveMutation.mutate({ id: a.id, inline: true })}>Approve</Button>
+                        </>
+                      )}
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </TableCard>
+          </>
         )}
         {pages > 1 && (
           <Group justify="center" mt="md">

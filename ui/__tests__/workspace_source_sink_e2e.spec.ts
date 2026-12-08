@@ -33,10 +33,10 @@ test('sources and sinks expose their workspace and can be filtered by it', async
     ['/sinks', 'Sinks', 'No sinks match'],
   ] as const) {
     await page.goto(route);
-    // Each row names its workspace in its detail line, and the list has a
+    // Each row names its workspace under its name, and the table has a
     // workspace filter.
     await expect(
-      page.getByRole('list', { name: label }),
+      page.getByRole('table', { name: label }),
       `${label} should list its connections`,
     ).toBeVisible({ timeout: 15000 });
 
@@ -52,7 +52,7 @@ test('sources and sinks expose their workspace and can be filtered by it', async
     // literally "none".
     await filter.click();
     await page.getByRole('option', { name: 'No workspace', exact: true }).click();
-    await expect(page.getByRole('list', { name: label }).getByRole('listitem').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('table', { name: label }).locator('tbody tr').first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(empty)).toHaveCount(0);
   }
 

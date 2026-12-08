@@ -129,7 +129,8 @@ describe('where an agent run is shown', () => {
         </QueryClientProvider>
       </MantineProvider>,
     )
-    await user.click(await screen.findByText(/ap-12345/))
+    // The row names the held message; clicking it opens the review.
+    await user.click(await screen.findByText('m1'))
     expect(await screen.findByText(/wants to call a tool/i)).toBeInTheDocument()
     expect(screen.getByText('Awaiting approval')).toBeInTheDocument()
   })

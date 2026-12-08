@@ -45,13 +45,23 @@ beforeEach(() => {
   )
 })
 
+const table = async () => screen.findByRole('table', { name: 'Held messages' })
+const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
+
 describe('approvals', () => {
-  it('lists what is waiting by flow name, with Reject and Approve on the row', async () => {
+  // The design's table: message, flow, step, how long it has waited, and
+  // Reject / Approve on the row.
+  it('is a table of what is waiting: message, flow, step, waiting, Reject and Approve', async () => {
     renderPage()
-    const list = await screen.findByRole('list', { name: 'Approvals' })
-    await within(list).findByText('Billing sync')
-    const rows = within(list).getAllByRole('listitem')
+    const t = await table()
+    await within(t).findByText('Billing sync')
+    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      expect.arrayContaining(['Message', 'Flow', 'Step', 'Waiting']),
+    )
+    const rows = bodyRows(t)
     expect(rows).toHaveLength(2)
+    expect(within(rows[0]).getByText('m1')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('check')).toBeInTheDocument()
     expect(requested[0]).toContain('status=pending')
     await userEvent.click(within(rows[0]).getByRole('button', { name: 'Approve' }))
     await vi.waitFor(() => expect(decided).toEqual([{ id: 'ap-1aaaaaaa', verb: 'approve', body: { notes: '', form_data: {} } }]))
@@ -59,22 +69,33 @@ describe('approvals', () => {
 
   it('sends an approval that needs answers to its review instead of approving blind', async () => {
     renderPage()
-    const list = await screen.findByRole('list', { name: 'Approvals' })
-    const row = (await within(list).findByText('Inventory alerts')).closest('li')!
+    const t = await table()
+    const row = (await within(t).findByText('Inventory alerts')).closest('tr')!
     expect(within(row).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button', { name: 'Review' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByLabelText(/Reason/)).toBeInTheDocument()
   })
 
+  // Ticking several and approving them at once; one that needs answers
+  // cannot be ticked, since it has to be reviewed.
+  it('approves the ticked ones together, never one that needs answers', async () => {
+    renderPage()
+    const t = await table()
+    await within(t).findByText('Billing sync')
+    expect(within(t).getByRole('checkbox', { name: 'Select m2' })).toBeDisabled()
+    await userEvent.click(within(t).getByRole('checkbox', { name: 'Select every message shown' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Approve 1' }))
+    await vi.waitFor(() => expect(decided.map((d) => d.id)).toEqual(['ap-1aaaaaaa']))
+  })
+
   it('shows decided ones with who decided, under All', async () => {
     renderPage()
-    await within(await screen.findByRole('list', { name: 'Approvals' })).findByText('Billing sync')
+    await within(await table()).findByText('Billing sync')
     await userEvent.click(screen.getByText('All'))
     await vi.waitFor(() => expect(requested.at(-1)).not.toContain('status='))
-    const list = screen.getByRole('list', { name: 'Approvals' })
-    await vi.waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
-    expect(within(list).getByText('Approved')).toBeInTheDocument()
+    await vi.waitFor(async () => expect(bodyRows(await table())).toHaveLength(3))
+    expect(within(await table()).getByText('Approved by gembit')).toBeInTheDocument()
   })
 
   it('says so when nothing is waiting', async () => {

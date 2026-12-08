@@ -1,4 +1,4 @@
-import { Badge, Tooltip } from '@mantine/core'
+import { Badge, Text, Tooltip } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
 import { getSessionRole } from '@/auth/session'
 import { roleColor, roleLabel, useInstance } from '@/lib/environments'
@@ -21,6 +21,28 @@ export function EnvironmentBadge() {
       {getSessionRole() === 'Administrator'
         ? <Link to="/environments" search={{ tab: 'setup' } as any} style={{ textDecoration: 'none' }}>{badge}</Link>
         : badge}
+    </Tooltip>
+  )
+}
+
+/**
+ * The line under "Hermod" in the sidebar: a dot in the environment's colour
+ * and its name, as the design draws it. With no environment set it says the
+ * release instead, so the line is never empty.
+ */
+export function EnvironmentLine({ fallback }: { fallback?: string }) {
+  const { data } = useInstance()
+  const role = data?.role
+  if (!role) return fallback ? <Text size="xs" c="dimmed" lh={1.3} truncate="end">{fallback}</Text> : null
+  const line = (
+    <Text size="xs" c="dimmed" lh={1.3} truncate="end" className="hermod-env-line">
+      <i aria-hidden style={{ background: `var(--mantine-color-${roleColor[role]}-6)` }} />
+      {data.name || roleLabel[role]}
+    </Text>
+  )
+  return (
+    <Tooltip label={`This is the ${roleLabel[role].toLowerCase()} instance`} position="right" withArrow>
+      {line}
     </Tooltip>
   )
 }
