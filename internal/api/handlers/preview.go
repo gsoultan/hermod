@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -40,6 +41,32 @@ var (
 func (h *Handler) DecodeJSONBody(w http.ResponseWriter, r *http.Request, limit int64, dst any, prefix string) bool {
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(dst)
 	if err == nil {
+		return true
+	}
+	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		h.JsonError(w, fmt.Sprintf("Request body exceeds the %d-byte limit", tooLarge.Limit),
+			http.StatusRequestEntityTooLarge)
+		return false
+	}
+	if errors.Is(err, io.EOF) {
+		// The decoder's whole message would be "EOF".
+		h.JsonError(w, prefix+"the request has no body; it needs JSON", http.StatusBadRequest)
+		return false
+	}
+	h.JsonError(w, prefix+err.Error(), http.StatusBadRequest)
+	return false
+}
+
+// DecodeOptionalJSONBody is DecodeJSONBody for a body that may be left out:
+// an empty body leaves dst as it is and returns true. It reads the body to
+// find out rather than trusting ContentLength, which is -1, not 0, when a
+// proxy such as Cloudflare Tunnel forwards an empty body chunked.
+func (h *Handler) DecodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, limit int64, dst any, prefix string) bool {
+	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
+		return true
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(dst)
+	if err == nil || errors.Is(err, io.EOF) {
 		return true
 	}
 	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {

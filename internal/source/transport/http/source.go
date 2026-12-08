@@ -404,11 +404,10 @@ func (h *SourceHandler) TriggerSnapshot(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Tables []string `json:"tables"`
 	}
-	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			h.JsonError(w, "Invalid request body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
+	// Not r.ContentLength > 0: behind a proxy that forwards the body chunked
+	// it is -1, and the tables asked for were dropped.
+	if !h.DecodeOptionalJSONBody(w, r, 1<<20, &req, "Invalid request body: ") {
+		return
 	}
 
 	if err := h.Registry.TriggerSnapshot(ctx, id, req.Tables...); err != nil {

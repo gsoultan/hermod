@@ -60,7 +60,7 @@ func (h *Handler) LinkRename(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action string `json:"action"`
 	}
-	if r.ContentLength != 0 && !h.DecodeJSONBody(w, r, maxSmallBody, &in, "") {
+	if !h.DecodeOptionalJSONBody(w, r, maxSmallBody, &in, "") {
 		return
 	}
 	id := r.PathValue("id")
