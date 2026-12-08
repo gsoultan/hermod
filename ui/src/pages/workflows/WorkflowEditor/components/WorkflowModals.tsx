@@ -7,6 +7,7 @@ import { WorkflowHistoryModal } from '@/components/modals/WorkflowHistoryModal';
 import { LiveStreamInspector } from './LiveStreamInspector';
 import { AIGeneratorModal } from './AIGeneratorModal';
 import { AIFixModal } from './AIFixModal';
+import { MoveRefusedDialog } from './MoveRefusedDialog';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 
@@ -45,6 +46,7 @@ export function WorkflowModals({
 
   return (
     <>
+      <MoveRefusedDialog />
       <Modals
         onRunSimulation={(input) => testMutation.mutate(input)}
         isTesting={testMutation.isPending}

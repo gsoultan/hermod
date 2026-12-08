@@ -36,6 +36,28 @@ export interface MovePlan {
   items: MoveItem[];
   subflows?: SubflowCall[];
   problems?: MoveProblem[];
+  secrets?: MoveSecret[];
+}
+
+/**
+ * What the save does to one secret the moving parts read. Values never reach
+ * the browser: only names and what happens to them.
+ */
+export type SecretAction = 'copy' | 'exists' | 'differs' | 'global' | 'missing';
+
+export interface MoveSecret {
+  name: string;
+  action: SecretAction;
+  /** The steps and connections of the move that read it. */
+  read_by?: string[];
+  /** What still reads it in the old vhost after the move. */
+  used_by?: string[];
+  /** The old vhost's copy is removed after the save. */
+  remove_old?: boolean;
+  kept?: boolean;
+  copied?: boolean;
+  removed?: boolean;
+  note?: string;
 }
 
 export async function planVHostMove(workflowId: string, vhost: string, nodes: unknown[], signal?: AbortSignal): Promise<MovePlan> {
@@ -130,3 +152,97 @@ export async function connectionUsage(vhost: string): Promise<ConnectionUsage> {
   const res = await apiFetch(`/api/connections/usage${q}`, { silent: true });
   return res.json();
 }
+
+/** Problems first, then what changes, then what is already fine. */
+const secretRank: Record<SecretAction, number> = { missing: 0, differs: 1, copy: 2, exists: 3, global: 4 };
+
+export function sortedSecrets(secrets: MoveSecret[] = []): MoveSecret[] {
+  return [...secrets].sort((a, b) => (secretRank[a.action] ?? 9) - (secretRank[b.action] ?? 9));
+}
+
+/** The badge on a secret's row. A copy whose old one goes is a move. */
+export function secretLabel(s: MoveSecret, to: string): string {
+  switch (s.action) {
+    case 'missing': return 'Needs a value';
+    case 'differs': return `${to}'s value differs`;
+    case 'copy': return s.remove_old ? 'Moves' : 'Copied';
+    case 'exists': return `Already in ${to}`;
+    default: return 'Global';
+  }
+}
+
+export function secretColor(s: MoveSecret): string {
+  switch (s.action) {
+    case 'missing': return 'red';
+    case 'differs': return 'orange';
+    case 'copy': return s.remove_old ? 'blue' : 'violet';
+    case 'exists': return 'green';
+    default: return 'gray';
+  }
+}
+
+function names(list: string[] = []): string {
+  if (list.length === 0) return 'something else';
+  return list.length === 1 ? list[0] : `${list[0]} and ${list.length - 1} more`;
+}
+
+/** The line under a secret in the plan, before the save. */
+export function secretReason(s: MoveSecret, plan: Pick<MovePlan, 'from' | 'to'>): string {
+  const old = s.remove_old
+    ? `${plan.from}'s is removed, since nothing there reads it.`
+    : s.used_by?.length ? `${plan.from} keeps its own for ${names(s.used_by)}.` : '';
+  switch (s.action) {
+    case 'missing':
+      return `Nothing to copy from ${plan.from}. Saving waits for a value.`;
+    case 'differs':
+      return `${plan.to} already has it with a different value. It is left as it is, so this flow uses ${plan.to}'s from now on. ${old}`.trim();
+    case 'copy':
+      return s.remove_old
+        ? `Copied to ${plan.to}. Nothing left in ${plan.from} reads it, so it is removed there.`
+        : `Copied to ${plan.to}. ${plan.from} keeps it for ${names(s.used_by)}.`;
+    case 'exists':
+      return `${plan.to} has the same one. ${old}`.trim();
+    default:
+      return 'Shared by every vhost.';
+  }
+}
+
+/** The short count pills over the secrets list. */
+export function secretCounts(secrets: MoveSecret[] = []): string[] {
+  const count = (f: (s: MoveSecret) => boolean) => secrets.filter(f).length;
+  return [
+    [count((s) => s.action === 'missing'), 'needs a value'],
+    [count((s) => s.action === 'copy' && !!s.remove_old), 'moves'],
+    [count((s) => s.action === 'copy' && !s.remove_old), 'copied'],
+    [count((s) => s.action === 'exists'), 'already there'],
+    [count((s) => s.action === 'differs'), 'differs'],
+  ].filter(([n]) => (n as number) > 0).map(([n, w]) => `${n} ${w}`);
+}
+
+/** The lines about the secrets after the save, one per outcome. */
+export function secretOutcomes(plan: MovePlan): string[] {
+  const all = (plan.secrets ?? []).filter((s) => s.action !== 'global');
+  const list = (f: (s: MoveSecret) => boolean) => all.filter(f).map((s) => s.name).join(', ');
+  // A copy whose old one was meant to go but was kept says why.
+  const stayed = all.filter((s) => s.copied && s.remove_old && !s.removed && !s.kept && s.note)
+    .map((s) => `${s.name} (${s.note})`).join(', ');
+  return [
+    [`Moved to ${plan.to}`, list((s) => !!s.copied && !!s.removed)],
+    [`Copied to ${plan.to}`, list((s) => !!s.copied && !s.removed)],
+    [`Already in ${plan.to}`, list((s) => s.action === 'exists' || s.action === 'differs')],
+    [`Removed from ${plan.from}`, list((s) => !s.copied && !!s.removed)],
+    [`Kept in ${plan.from}`, stayed],
+  ].filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`);
+}
+
+/** The query that tells the save which old copies to keep. */
+export function keepSecretsQuery(keep: string[]): string {
+  return keep.length ? `?keep_secrets=${encodeURIComponent(keep.join(','))}` : '';
+}
+
+/** The plan in an error the save threw, when what refused it is a list of problems. */
+export function refusedMove(err: unknown): MovePlan | null {
+  const plan = (err as { data?: { vhost_move?: MovePlan } } | null)?.data?.vhost_move;
+  return plan && (plan.problems?.length ?? 0) > 0 ? plan : null;
+}
+
