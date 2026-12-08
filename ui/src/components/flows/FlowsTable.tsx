@@ -58,11 +58,14 @@ export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.no
               />
             </Table.Th>
           )}
-          <Table.Th w="30%">Name</Table.Th>
-          <Table.Th>Route</Table.Th>
-          <Table.Th>Status</Table.Th>
-          <Table.Th className="hermod-num">Throughput</Table.Th>
-          <Table.Th>Last event</Table.Th>
+          {/* The route rides under the name rather than in a column of its
+              own: as a column, a long route kept its whole width and the name
+              shrank to "Mu…". The name now has all the width the fixed
+              columns leave. */}
+          <Table.Th>Name</Table.Th>
+          <Table.Th w={120}>Status</Table.Th>
+          <Table.Th w={100} className="hermod-num">Throughput</Table.Th>
+          <Table.Th w={110}>Last event</Table.Th>
           {onToggle && <Table.Th w={56}><VisuallyHidden>On</VisuallyHidden></Table.Th>}
           {menu && <Table.Th w={44}><VisuallyHidden>More</VisuallyHidden></Table.Th>}
           <Table.Th className="hermod-chev"><VisuallyHidden>Open</VisuallyHidden></Table.Th>
@@ -90,19 +93,24 @@ export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.no
               <Text component={Link} to="/workflows/$id" params={{ id: flow.id } as never} className="hermod-name" truncate="end" display="block" title={flow.name}>
                 {flow.name}
               </Text>
-              {detail?.(flow) && <Text className="hermod-sub" truncate="end">{detail(flow)}</Text>}
-            </Table.Td>
-            <Table.Td>
-              {ends.from || ends.to ? (
-                <Box className="hermod-route">
-                  {ends.from ? <Endpoint type={ends.from.type} name={ends.from.name} /> : <Text inherit>no source yet</Text>}
-                  <IconArrowRight size={14} aria-label="to" style={{ flex: 'none' }} />
-                  {ends.to ? <Endpoint type={ends.to.type} name={ends.to.name} /> : <Text inherit>no sink yet</Text>}
-                  {ends.moreSinks > 0 && <Text inherit c="dimmed">+{ends.moreSinks}</Text>}
-                </Box>
-              ) : (
-                <Text className="hermod-sub">No steps yet</Text>
-              )}
+              <Box className="hermod-route hermod-route-under">
+                {ends.from || ends.to ? (
+                  <>
+                    {ends.from ? <Endpoint type={ends.from.type} name={ends.from.name} /> : <Text inherit>no source yet</Text>}
+                    <IconArrowRight size={13} aria-label="to" style={{ flex: 'none' }} />
+                    {ends.to ? <Endpoint type={ends.to.type} name={ends.to.name} /> : <Text inherit>no sink yet</Text>}
+                    {ends.moreSinks > 0 && <Text inherit style={{ flex: 'none' }}>+{ends.moreSinks}</Text>}
+                  </>
+                ) : (
+                  <Text inherit>No steps yet</Text>
+                )}
+                {detail?.(flow) && (
+                  <>
+                    <span aria-hidden style={{ flex: 'none' }}>·</span>
+                    <Text inherit style={{ flex: 'none' }}>{detail(flow)}</Text>
+                  </>
+                )}
+              </Box>
             </Table.Td>
             <Table.Td>
               <StatePill tone={state.tone} quiet>{state.label}</StatePill>

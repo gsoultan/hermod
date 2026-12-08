@@ -160,11 +160,15 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
           minWidth={820}
           head={(
             <Table.Tr>
-              <Table.Th w="28%">Name</Table.Th>
-              <Table.Th>Type</Table.Th>
-              <Table.Th>Address</Table.Th>
-              <Table.Th>Used by</Table.Th>
-              <Table.Th>Status</Table.Th>
+              {/* Name and address share what the fixed columns leave, the name
+                  the larger part. Both cells are max-width: 0 so neither takes
+                  the other's share; with only the name held, a long address
+                  kept its width and the name was cut to "SQL - Mulford Le…". */}
+              <Table.Th w="42%">Name</Table.Th>
+              <Table.Th w={130}>Type</Table.Th>
+              <Table.Th w="26%">Address</Table.Th>
+              <Table.Th w={100}>Used by</Table.Th>
+              <Table.Th w={130}>Status</Table.Th>
               <Table.Th w={44}><VisuallyHidden>More</VisuallyHidden></Table.Th>
             </Table.Tr>
           )}
@@ -191,7 +195,7 @@ export function ConnectionsList({ kind }: { kind: ConnectionKind }) {
                   </Group>
                 </Table.Td>
                 <Table.Td className="hermod-sub">{typeLook(item.type).label}</Table.Td>
-                <Table.Td className="hermod-mono hermod-sub" style={{ maxWidth: 240 }}><Text inherit truncate="end">{connectionAddress(item)}</Text></Table.Td>
+                <Table.Td className="hermod-mono hermod-sub" style={{ maxWidth: 0 }}><Text inherit truncate="end">{connectionAddress(item)}</Text></Table.Td>
                 <Table.Td className="hermod-sub">{usedBy(use.total, use.other_vhosts)}</Table.Td>
                 <Table.Td>
                   <StatePill tone={state.tone} quiet>{state.label}</StatePill>

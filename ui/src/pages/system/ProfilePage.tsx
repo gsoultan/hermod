@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Title, Paper, Stack, Group, Box, Text, TextInput, Button, Divider, Alert, Badge, Card, Tabs, PasswordInput, Modal, Image, Code } from '@mantine/core';
+import { Paper, Stack, Group, Box, Text, TextInput, Button, Alert, PasswordInput, Modal, Image, Code } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiJson } from '@/api';
 import { notifications } from '@mantine/notifications';
-import { IconAlertCircle, IconCheck, IconDeviceFloppy, IconFingerprint, IconLock, IconMail, IconRefresh, IconShieldLock, IconTrash, IconUser, IconWorld, IconCopy } from '@tabler/icons-react';
+import { IconAlertCircle, IconCheck, IconFingerprint, IconRefresh, IconCopy } from '@tabler/icons-react';
 import { copyToClipboard } from '@/utils/cryptoUtils';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { PageHeader } from '@/components/rows';
@@ -20,7 +20,6 @@ interface User {
 export function ProfilePage() {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<string | null>('info');
   const [twoFactorSecret, setTwoFactorSecret] = useState<{ secret: string; url: string } | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -191,260 +190,184 @@ export function ProfilePage() {
     changePasswordMutation.mutate(password);
   };
 
+  const vhosts = user.vhosts?.length ? user.vhosts.join(', ') : (user.role === 'Administrator' ? 'Every virtual host' : 'None assigned');
+
   return (
-    <Box>
-      <Stack gap="lg">
-        <PageHeader
-          title="My account"
-          lede={[user.full_name, `@${user.username}`, user.role].filter(Boolean).join(' · ')}
-          back={{ to: '/settings', label: 'Back to settings' }}
-        />
+    <Box maw={720}>
+      <PageHeader
+        title="My account"
+        lede={[user.full_name, `@${user.username}`, user.role].filter(Boolean).join(' · ')}
+        back={{ to: '/settings', label: 'Back to settings' }}
+      />
 
-        <Tabs value={activeTab} onChange={setActiveTab} variant="outline" radius="md">
-          <Tabs.List>
-            <Tabs.Tab value="info" leftSection={<IconUser size="1rem" />}>Profile</Tabs.Tab>
-            <Tabs.Tab value="security" leftSection={<IconShieldLock size="1rem" />}>Security</Tabs.Tab>
-          </Tabs.List>
+      {/* One column of sections, as Settings draws them: each a card of
+          label-and-field rows with its action at the bottom right. It was two
+          tabs, a form whose Save button ran the full width, and a side card. */}
+      <section aria-labelledby="account-profile">
+        <div className="hermod-section"><h2 id="account-profile">Profile</h2></div>
+        <Paper withBorder radius={10} component="form" onSubmit={handleUpdateProfile}>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Username</Text>
+            <Box>
+              <Text size="sm" ff="monospace">{user.username}</Text>
+              <Text size="xs" c="dimmed">Cannot be changed</Text>
+            </Box>
+          </div>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-full-name" className="hermod-account-label">Full name</Text>
+            <TextInput id="account-full-name" placeholder="Your full name" value={fullName} onChange={(e) => setFullName(e.currentTarget.value)} />
+          </div>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-email" className="hermod-account-label">Email address</Text>
+            <TextInput id="account-email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.currentTarget.value)} />
+          </div>
+          <Group justify="flex-end" className="hermod-account-foot">
+            <Button type="submit" loading={updateProfileMutation.isPending}>Save changes</Button>
+          </Group>
+        </Paper>
+      </section>
 
-          <Tabs.Panel value="info" pt="xl">
-            <Group align="flex-start" gap="xl">
-              <Paper withBorder p="xl" radius="md" style={{ flex: 1 }}>
-                <form onSubmit={handleUpdateProfile}>
-                  <Stack gap="md">
-                    <Title order={4}>About you</Title>
-                    <TextInput
-                      label="Username"
-                      value={user.username}
-                      disabled
-                      description="Username cannot be changed"
-                    />
-                    <TextInput
-                      label="Full name"
-                      placeholder="Enter your full name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.currentTarget.value)}
-                      leftSection={<IconUser size="1rem" />}
-                    />
-                    <TextInput
-                      label="Email address"
-                      placeholder="your@email.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.currentTarget.value)}
-                      leftSection={<IconMail size="1rem" />}
-                    />
-                    <Button 
-                      type="submit" 
-                      loading={updateProfileMutation.isPending}
-                      leftSection={<IconDeviceFloppy size="1.1rem" />}
-                    >
-                      Save Changes
-                    </Button>
-                  </Stack>
-                </form>
-              </Paper>
+      <section aria-labelledby="account-access">
+        <div className="hermod-section"><h2 id="account-access">Access</h2></div>
+        <Paper withBorder radius={10}>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Role</Text>
+            <Text size="sm">{user.role}</Text>
+          </div>
+          <div className="hermod-account-row">
+            <Text className="hermod-account-label">Virtual hosts</Text>
+            <Text size="sm">{vhosts}</Text>
+          </div>
+        </Paper>
+      </section>
 
-              <Stack gap="md" style={{ width: 300 }}>
-                <Card withBorder radius="md" p="md">
-                  <Stack gap="xs">
-                    <Text fw={700} size="sm">Access & Roles</Text>
-                    <Divider />
-                    <Group justify="space-between">
-                      <Text size="xs" c="dimmed">System Role</Text>
-                      <Badge variant="light" color="blue">{user.role}</Badge>
-                    </Group>
-                    <Stack gap={4}>
-                      <Group gap={4}>
-                        <IconWorld size="0.8rem" color="gray" />
-                        <Text size="xs" c="dimmed">Virtual Hosts</Text>
-                      </Group>
-                      <Group gap={4} wrap="wrap">
-                        {user.vhosts?.length > 0 ? (
-                          user.vhosts.map(v => (
-                            <Badge key={v} variant="dot" size="sm">{v}</Badge>
-                          ))
-                        ) : (
-                          <Text size="xs">None assigned</Text>
-                        )}
-                      </Group>
-                    </Stack>
-                  </Stack>
-                </Card>
-              </Stack>
+      <section aria-labelledby="account-password">
+        <div className="hermod-section"><h2 id="account-password">Password</h2></div>
+        <Paper withBorder radius={10} component="form" onSubmit={handleChangePassword}>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-new-password" className="hermod-account-label">New password</Text>
+            <Group gap="xs" wrap="nowrap" align="flex-start">
+              <PasswordInput
+                id="account-new-password"
+                placeholder="At least 8 characters"
+                value={password}
+                onChange={(e) => setPassword(e.currentTarget.value)}
+                error={passwordError}
+                style={{ flex: 1 }}
+              />
+              <Button variant="default" onClick={() => generatePasswordMutation.mutate()} loading={generatePasswordMutation.isPending} leftSection={<IconRefresh size="1rem" />}>
+                Generate
+              </Button>
+              <Button variant="default" onClick={() => password && copyToClipboard(password)} disabled={!password} leftSection={<IconCopy size="1rem" />}>
+                Copy
+              </Button>
             </Group>
-          </Tabs.Panel>
+          </div>
+          <div className="hermod-account-row">
+            <Text component="label" htmlFor="account-confirm-password" className="hermod-account-label">Confirm it</Text>
+            <PasswordInput id="account-confirm-password" placeholder="The same password again" value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
+          </div>
+          <Group justify="flex-end" className="hermod-account-foot">
+            <Button type="submit" variant="default" loading={changePasswordMutation.isPending}>Change password</Button>
+          </Group>
+        </Paper>
+      </section>
 
-          <Tabs.Panel value="security" pt="xl">
-            <Paper withBorder p="xl" radius="md" maw={500}>
-              <form onSubmit={handleChangePassword}>
-                <Stack gap="md">
-                  <Title order={4}>Change password</Title>
-                  <Text size="sm" c="dimmed">
-                    Ensure your account is using a long, random password to stay secure.
-                  </Text>
-                  
-                  <Group justify="space-between" align="flex-end">
-                    <PasswordInput
-                      label="New password"
-                      placeholder="Enter new password"
-                      value={password}
-                      onChange={(e) => setPassword(e.currentTarget.value)}
-                      leftSection={<IconLock size="1rem" />}
-                      error={passwordError}
-                      style={{ flex: 1 }}
-                    />
-                    <Button 
-                      variant="light" 
-                      onClick={() => generatePasswordMutation.mutate()}
-                      loading={generatePasswordMutation.isPending}
-                      leftSection={<IconRefresh size="1rem" />}
-                    >
-                      Generate
-                    </Button>
-                    <Button
-                      variant="default"
-                      onClick={() => password && copyToClipboard(password)}
-                      disabled={!password}
-                      leftSection={<IconCopy size="1rem" />}
-                    >
-                      Copy
-                    </Button>
-                  </Group>
-                  
-                  <PasswordInput
-                    label="Confirm new password"
-                    placeholder="Confirm new password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.currentTarget.value)}
-                    leftSection={<IconLock size="1rem" />}
+      <section aria-labelledby="account-2fa">
+        <div className="hermod-section"><h2 id="account-2fa">Two-factor sign-in</h2></div>
+        <Paper withBorder radius={10}>
+          <Group justify="space-between" wrap="nowrap" className="hermod-account-row-flat">
+            <Box>
+              <Group gap={8}>
+                <Box component="i" aria-hidden className="hermod-dot" data-tone={user.two_factor_enabled ? 'ok' : 'off'} />
+                <Text size="sm" fw={500}>{user.two_factor_enabled ? 'On' : 'Off'}</Text>
+              </Group>
+              <Text size="sm" c="dimmed">
+                {user.two_factor_enabled
+                  ? 'Signing in asks for a code from your authenticator app.'
+                  : 'Ask for a code from an authenticator app as well as your password.'}
+              </Text>
+            </Box>
+            {user.two_factor_enabled ? (
+              <Button
+                variant="default"
+                color="red"
+                c="red"
+                onClick={async () => {
+                  if (await confirm({ title: 'Disable two-factor authentication', message: 'Turn off 2FA for your account?', consequence: 'Your account will be protected by password alone.', confirmLabel: 'Disable 2FA', danger: true })) {
+                    disable2FAMutation.mutate();
+                  }
+                }}
+                loading={disable2FAMutation.isPending}
+              >
+                Turn off
+              </Button>
+            ) : (
+              <Button variant="default" leftSection={<IconFingerprint size="1rem" />} onClick={() => setup2FAMutation.mutate()} loading={setup2FAMutation.isPending}>
+                Turn on
+              </Button>
+            )}
+          </Group>
+        </Paper>
+      </section>
+
+        <Modal
+          opened={twoFactorSecret !== null}
+          onClose={() => setTwoFactorSecret(null)}
+          title="Setup Two-Factor Authentication"
+          size="md"
+        >
+          {twoFactorSecret && (
+            <Stack gap="md">
+              <Text size="sm">
+                1. Scan this QR code with your authenticator app (like Google Authenticator, Authy, or Microsoft Authenticator):
+              </Text>
+              
+              <Box style={{ display: 'flex', justifyContent: 'center' }} p="md" bg="var(--mantine-color-default-hover)">
+                {qrDataUrl ? (
+                  <Image
+                    src={qrDataUrl}
+                    width={200}
+                    height={200}
+                    alt="QR Code"
                   />
-                  
-                  <Button 
-                    type="submit" 
-                    color="orange"
-                    loading={changePasswordMutation.isPending}
-                    leftSection={<IconShieldLock size="1.1rem" />}
-                  >
-                    Update Password
-                  </Button>
-                </Stack>
-              </form>
-            </Paper>
-
-            <Paper withBorder p="xl" radius="md" maw={500} mt="lg">
-              <Stack gap="md">
-                <Group justify="space-between">
-                  <Stack gap={0}>
-                    <Title order={4}>Two-factor sign-in</Title>
-                    <Text size="sm" c="dimmed">
-                      Add an extra layer of security to your account using TOTP.
-                    </Text>
-                  </Stack>
-                  <Badge color={user.two_factor_enabled ? 'green' : 'gray'} variant="light">
-                    {user.two_factor_enabled ? 'Enabled' : 'Disabled'}
-                  </Badge>
-                </Group>
-
-                <Divider />
-
-                {user.two_factor_enabled ? (
-                  <Stack gap="md">
-                    <Alert color="blue" icon={<IconShieldLock size="1.2rem" />}>
-                      Two-factor authentication is currently enabled for your account.
-                    </Alert>
-                    <Button 
-                      color="red" 
-                      variant="light" 
-                      leftSection={<IconTrash size="1.1rem" />}
-                      onClick={async () => {
-                        if (await confirm({ title: 'Disable two-factor authentication', message: 'Turn off 2FA for your account?', consequence: 'Your account will be protected by password alone.', confirmLabel: 'Disable 2FA', danger: true })) {
-                          disable2FAMutation.mutate();
-                        }
-                      }}
-                      loading={disable2FAMutation.isPending}
-                    >
-                      Disable 2FA
-                    </Button>
-                  </Stack>
                 ) : (
-                  <Stack gap="md">
-                    <Text size="sm">
-                      Protect your account with an additional security layer. Once configured, you'll need to enter a code from your authenticator app to log in.
-                    </Text>
-                    <Button 
-                      variant="outline" 
-                      leftSection={<IconFingerprint size="1.1rem" />}
-                      onClick={() => setup2FAMutation.mutate()}
-                      loading={setup2FAMutation.isPending}
-                    >
-                      Enable 2FA
-                    </Button>
-                  </Stack>
+                  <Text size="sm" c="dimmed">Generating QR code…</Text>
                 )}
-              </Stack>
-            </Paper>
+              </Box>
 
-            <Modal
-              opened={twoFactorSecret !== null}
-              onClose={() => setTwoFactorSecret(null)}
-              title="Setup Two-Factor Authentication"
-              size="md"
-            >
-              {twoFactorSecret && (
-                <Stack gap="md">
-                  <Text size="sm">
-                    1. Scan this QR code with your authenticator app (like Google Authenticator, Authy, or Microsoft Authenticator):
-                  </Text>
-                  
-                  <Box style={{ display: 'flex', justifyContent: 'center' }} p="md" bg="var(--mantine-color-default-hover)">
-                    {qrDataUrl ? (
-                      <Image
-                        src={qrDataUrl}
-                        width={200}
-                        height={200}
-                        alt="QR Code"
-                      />
-                    ) : (
-                      <Text size="sm" c="dimmed">Generating QR code…</Text>
-                    )}
-                  </Box>
+              <Text size="sm">
+                2. If you can't scan the QR code, enter this secret manually:
+              </Text>
+              <Code block p="md" style={{ fontSize: '1.2rem', textAlign: 'center' }}>
+                {twoFactorSecret.secret}
+              </Code>
 
-                  <Text size="sm">
-                    2. If you can't scan the QR code, enter this secret manually:
-                  </Text>
-                  <Code block p="md" style={{ fontSize: '1.2rem', textAlign: 'center' }}>
-                    {twoFactorSecret.secret}
-                  </Code>
+              <Text size="sm">
+                3. Enter the 6-digit code from your app to verify:
+              </Text>
+              <TextInput
+                placeholder="000000"
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.currentTarget.value)}
+                maxLength={6}
+                size="lg"
+                style={{ textAlign: 'center' }}
+              />
 
-                  <Text size="sm">
-                    3. Enter the 6-digit code from your app to verify:
-                  </Text>
-                  <TextInput
-                    placeholder="000000"
-                    value={twoFactorCode}
-                    onChange={(e) => setTwoFactorCode(e.currentTarget.value)}
-                    maxLength={6}
-                    size="lg"
-                    style={{ textAlign: 'center' }}
-                  />
-
-                  <Button 
-                    fullWidth 
-                    onClick={() => verify2FAMutation.mutate({ 
-                      secret: twoFactorSecret.secret, 
-                      code: twoFactorCode 
-                    })}
-                    loading={verify2FAMutation.isPending}
-                  >
-                    Verify & Enable
-                  </Button>
-                </Stack>
-              )}
-            </Modal>
-          </Tabs.Panel>
-        </Tabs>
-      </Stack>
+              <Button 
+                fullWidth 
+                onClick={() => verify2FAMutation.mutate({ 
+                  secret: twoFactorSecret.secret, 
+                  code: twoFactorCode 
+                })}
+                loading={verify2FAMutation.isPending}
+              >
+                Verify & Enable
+              </Button>
+            </Stack>
+          )}
+        </Modal>
     </Box>
   );
 }
-
-

@@ -831,7 +831,10 @@ export function Layout({ children }: LayoutProps) {
             }}
           />
           <ErrorBoundary>
-            {children}
+            {/* Every page but a flow's shares one frame: 1120px, centred, so
+                their titles and tables start at the same edge. Pages used to
+                set their own width, or none, and no two lined up. */}
+            {isFlowPage ? children : <Box className="hermod-page">{children}</Box>}
           </ErrorBoundary>
         </Box>
         {/* Room for the bottom tabs, or a flow page's action bar, on a phone; nothing on wider screens. */}

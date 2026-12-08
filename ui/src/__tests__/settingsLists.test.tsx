@@ -184,6 +184,14 @@ describe('My account', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'My account' })).toBeInTheDocument()
     expect(screen.getByText('Gembit S · @gembit · Administrator')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /back to settings/i })).toHaveAttribute('href', '/settings')
-    expect(screen.getByRole('tab', { name: 'Profile' })).toBeInTheDocument()
+    // One column of sections, not two tabs; the save is a normal button at
+    // the foot of its card, not one running the full width.
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    for (const name of ['Profile', 'Access', 'Password', 'Two-factor sign-in']) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByLabelText('Full name')).toHaveValue('Gembit S')
+    expect(screen.getByRole('button', { name: 'Save changes' })).not.toHaveAttribute('data-block')
+    expect(within(screen.getByRole('region', { name: 'Access' })).getByText('Every virtual host')).toBeInTheDocument()
   })
 })
