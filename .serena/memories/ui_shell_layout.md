@@ -33,9 +33,14 @@
   (back + name | tabs | actions) and the canvas edge to edge below. `FlowHeader` and the Tabs root
   are `display: contents` there so their parts become grid cells; the Tabs root needs `!important`
   because the view sets `display: flex` inline. Phones keep the stacked layout.
-- That one-row header holds only when the page (a container query, `hermod-flow`) is ≥1300px wide;
-  narrower, the tabs drop to a 40px row of their own under name + actions. Tabs are never squeezed:
-  a long name is what gives way (ellipsis, max 380px, full name in the `title` attribute).
+- That one-row header holds when the page (a container query, `hermod-flow`) is ≥1280px wide;
+  narrower, the tabs drop to a 40px row of their own under name + actions. Tabs are never squeezed
+  or scrolled: the name gives way (min 180px, max 560px, ellipsis, full name in `title`). Run with
+  input lives in the Test ▾ menu to keep the actions narrow. The editor name is an input: it needs
+  `field-sizing: content` and a `left` shift (not a negative margin) or the column stops at ~20 chars.
+- Anything else on a flow page (paused card, changes missing, fixes to review) goes inside
+  `.hermod-flow-notices`, a full-width auto row between header and canvas. A child placed straight
+  in the grid lands in the next free cell, under the canvas in column 1 (the old promotion strip did).
 - When Live logs is open (`logsOpened` in the store → `data-logs-open` on `.hermod-flow-canvas`),
   the canvas controls and minimap move up above the 250px panel. The simulation result sits top
   right, clear of Add step / Search steps.

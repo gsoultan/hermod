@@ -65,7 +65,7 @@ describe('a flow, opened read only', () => {
     expect(screen.getByRole('tab', { name: /Runs/ })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('keeps the header to Run with input, Stop, Edit flow, Promote and ⋯', async () => {
+  it('keeps the header to Test (with Run with input), Stop, Edit flow, Deploy and ⋯', async () => {
     server.use(
       http.get('/api/environments/links', () => HttpResponse.json([
         { id: 'l-1', name: 'Staging', url: 'https://stg', role: 'staging', created_by: 'root', created_at: '2026-10-27T10:00:00Z', reachable: true, vhost: 'prod' },
@@ -74,10 +74,12 @@ describe('a flow, opened read only', () => {
     )
     renderPage()
     await screen.findByText('Orders')
-    expect(await screen.findByRole('button', { name: 'Promote to Staging' })).toBeInTheDocument()
-    expect(screen.getByText('Up to date')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Deploy to Staging' })).toHaveTextContent(/^Deploy$/)
     expect(screen.getByRole('link', { name: 'Back to flows' })).toHaveAttribute('href', '/workflows')
-    expect(screen.getByRole('button', { name: 'Run with input' })).toBeInTheDocument()
+    // Run with input lives in the Test menu, which keeps the header on one row.
+    await userEvent.click(screen.getByRole('button', { name: 'More test actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Run with input…', hidden: true })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Edit flow' })).toHaveAttribute('href', '/workflows/wf-1/edit')
     expect(screen.getAllByRole('link', { name: 'Edit flow' })).toHaveLength(1)
@@ -87,11 +89,35 @@ describe('a flow, opened read only', () => {
     }
   })
 
+  // The page is one grid of header, tabs and canvas. Anything else placed
+  // straight in it was put in the next free cell, which is the first column
+  // under the canvas: the promotion box landed there as a narrow card in the
+  // bottom left corner, and the paused and missing-changes cards would too.
+  it('keeps every notice in one full-width band between the header and the canvas', async () => {
+    server.use(
+      http.get('/api/environments/links', () => HttpResponse.json([
+        { id: 'l-1', name: 'Staging', url: 'https://stg', role: 'staging', created_by: 'root', created_at: '2026-10-27T10:00:00Z', reachable: true, vhost: 'prod' },
+      ])),
+      http.get('/api/environments/ready', () => HttpResponse.json([])),
+    )
+    const { container } = renderPage()
+    await screen.findByRole('button', { name: 'Deploy to Staging' })
+    expect(await screen.findByText(/self-healing fix is waiting for review/)).toBeInTheDocument()
+    const page = container.querySelector('.hermod-flow-page')!
+    const cells = [...page.children].map((c) => c.className.split(' ').find((n) => n.startsWith('hermod-flow-')))
+    expect(cells).toEqual(['hermod-flow-header', 'hermod-flow-notices', 'hermod-flow-tabs'])
+    expect(page.querySelector('.hermod-flow-notices')).toHaveTextContent(/self-healing fix/)
+    expect(screen.queryByRole('region', { name: /and Staging/ })).not.toBeInTheDocument()
+  })
+
   it('gives a Viewer no Run with input, no Edit flow and no ⋯', async () => {
     signInAs('Viewer')
     renderPage()
     await screen.findByText('Orders')
-    expect(screen.queryByRole('button', { name: 'Run with input' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More test actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Run simulation', hidden: true })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Run with input…', hidden: true })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('link', { name: 'Edit flow' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
@@ -105,7 +131,10 @@ describe('a flow, opened read only', () => {
     await screen.findByText('Orders')
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
     await vi.waitFor(() => expect(toggled).toBe(1))
-    expect(screen.queryByRole('button', { name: 'Run with input' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More test actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Run simulation', hidden: true })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Run with input…', hidden: true })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('link', { name: 'Edit flow' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
   })
