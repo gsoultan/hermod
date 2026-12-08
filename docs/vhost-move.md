@@ -76,6 +76,23 @@ one neither vhost has. The save is refused while one is missing. If the server s
 refuses it, for example because a secret was deleted after the plan was shown, a
 dialog lists the missing secrets one per row and nothing is changed.
 
+## Promotion
+
+A promotion route belongs to a vhost, not to a workflow, so the move does not carry
+one. Flow settings shows a **Promotion** row from the links and the sent log
+(`GET /api/environments/links`, `/sent`):
+
+- **Promotes**: the new vhost has a route; it names where to.
+- **Stops here**: it has none, so after the save Promote has nowhere to send the flow.
+  An administrator gets **Connect &lt;vhost&gt; to &lt;server&gt;**, which opens **Add
+  vhosts** with the vhost ticked; anyone else is told that Promote lets them ask an
+  administrator after the save.
+- **Already on &lt;server&gt;, in &lt;old vhost&gt;**: the flow was deployed there through
+  the old vhost's route. Production matches a workflow by id and keeps it in the vhost it
+  lives in, and a send from another vhost's route is refused, so the row says so.
+
+It is a warning: the save is not held up by it.
+
 ## The save
 
 `PUT /api/workflows/{id}` plans again on the server (the editor's plan is never
@@ -96,5 +113,5 @@ carries the result as `vhost_move`, and the editor shows it.
 
 Code: `internal/workflow/vhostmove` (plan, apply, usage),
 `internal/workflow/transport/http/workflow_vhost_move.go` (routes),
-`ui/src/lib/vhostMove.ts`, `VHostMovePlan.tsx`, `VHostMoveSecrets.tsx` and
-`MoveRefusedDialog.tsx`.
+`ui/src/lib/vhostMove.ts`, `VHostMovePlan.tsx`, `VHostMoveSecrets.tsx`,
+`VHostMovePromotion.tsx` and `MoveRefusedDialog.tsx`.

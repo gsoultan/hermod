@@ -44,6 +44,11 @@ type Unlinked struct {
 	WorkflowID   string `json:"workflow_id"`
 	WorkflowName string `json:"workflow_name"`
 	VHost        string `json:"vhost"`
+	// Secrets are the ones the workflow reads. Which of them the other side
+	// lacks can only be checked once the vhost is connected.
+	Secrets []string `json:"secrets"`
+	// Asked is the open request for an administrator to connect the vhost.
+	Asked *ConnectRequest `json:"asked,omitempty"`
 }
 
 // ReleasePreview is everything shown before a release is sent: the picked
@@ -93,6 +98,8 @@ type planner struct {
 	groups  []*plannedGroup
 	byLink  map[string]*plannedGroup
 	reached map[string]reached
+	// asked are the open requests to connect a vhost.
+	asked []ConnectRequest
 }
 
 // group returns l's group, reaching its instance the first time.
@@ -123,7 +130,10 @@ func (pl *planner) add(ctx context.Context, it ReleaseItem, pv *ReleasePreview) 
 	}
 	l, ok := pl.s.linkFor(pl.links, vhostOf(wf.VHost))
 	if !ok {
-		pv.Unlinked = append(pv.Unlinked, Unlinked{WorkflowID: wf.ID, WorkflowName: wf.Name, VHost: vhostOf(wf.VHost)})
+		pv.Unlinked = append(pv.Unlinked, Unlinked{
+			WorkflowID: wf.ID, WorkflowName: wf.Name, VHost: vhostOf(wf.VHost),
+			Secrets: pl.s.secretsUsed(ctx, wf, nil), Asked: askedFor(pl.asked, vhostOf(wf.VHost)),
+		})
 		return nil
 	}
 	g, err := pl.group(ctx, l)
@@ -150,7 +160,11 @@ func (s *Service) planRelease(ctx context.Context, items []ReleaseItem) (Release
 	if err != nil {
 		return ReleasePreview{}, nil, err
 	}
-	pl := &planner{s: s, links: links, byLink: map[string]*plannedGroup{}, reached: map[string]reached{}}
+	asked, err := loadConnectRequests(ctx, s.store)
+	if err != nil {
+		return ReleasePreview{}, nil, err
+	}
+	pl := &planner{s: s, links: links, byLink: map[string]*plannedGroup{}, reached: map[string]reached{}, asked: asked}
 	pv := ReleasePreview{Groups: []ReleaseGroup{}, Unlinked: []Unlinked{}}
 	for _, it := range items {
 		if err := pl.add(ctx, it, &pv); err != nil {

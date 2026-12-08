@@ -1,6 +1,6 @@
 import { Button, Tooltip } from '@mantine/core'
 import { IconRocket } from '@tabler/icons-react'
-import { useLinks, useReady, useSent, type Link, type Promotion, type ReadyWorkflow } from '@/lib/environments'
+import { linkForVHost, useLinks, useReady, useSent, type Link, type Promotion, type ReadyWorkflow } from '@/lib/environments'
 
 export interface PromoteTarget {
   /** The link this workflow's vhost promotes through, or none. */
@@ -19,8 +19,7 @@ export interface PromoteTarget {
 export function usePromoteTarget(workflowId: string, vhost: string | undefined, enabled: boolean): PromoteTarget {
   const { data: links } = useLinks(enabled)
   const { data: lanes } = useReady(enabled)
-  const v = vhost || 'default'
-  const link = (links ?? []).find((l) => l.vhost === v) ?? (links ?? []).find((l) => l.vhost === '')
+  const link = linkForVHost(links ?? [], vhost)
   const lane = (lanes ?? []).find((l) => l.link_id === link?.id)
   const ready = (lane?.workflows ?? []).find((w) => w.id === workflowId)
   // The sent log comes newest first.

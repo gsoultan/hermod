@@ -10,6 +10,7 @@ import {
 } from '@tabler/icons-react'
 import { getSessionRole } from '@/auth/session'
 import { filledValues, neededSecrets, SecretValues } from './SecretValues'
+import { UnlinkedFlow } from './UnlinkedFlow'
 import { releaseConnections, ReleaseConnections, type ConnectionSettings } from './ReleaseConnections'
 import { formatDateTime } from '@/utils/dateUtils'
 import {
@@ -168,7 +169,7 @@ function ReleaseForm({ items, versions, onClose }: { items: ReleaseItem[]; versi
       ) : (
         <Stack gap="sm">
           <Stack gap={0}>
-            <Text size="sm" fw={600} c={blocked.length ? 'orange.8' : 'green.8'}>
+            <Text size="sm" fw={600} c={blocked.length || unlinked.length ? 'orange.8' : 'green.8'}>
               {blocked.length || unlinked.length
                 ? `${all.length - blocked.length} of ${all.length + unlinked.length} flows are ready`
                 : `All ${plural(all.length, 'flow')} are ready`}
@@ -180,17 +181,7 @@ function ReleaseForm({ items, versions, onClose }: { items: ReleaseItem[]; versi
       ))}
 
       {unlinked.map((u) => (
-        <Alert key={u.workflow_id} color="orange" icon={<IconAlertTriangle size="1rem" />}>
-          <Group justify="space-between" wrap="nowrap">
-            <Text size="sm">
-              Nothing is connected for {u.vhost}, so <b>{u.workflow_name}</b> has nowhere to go. An administrator
-              connects it under Settings › Environments › Setup.
-            </Text>
-            <Button size="xs" variant="default" aria-label={`Leave out ${u.workflow_name}`} onClick={() => leaveOut(u.workflow_id)}>
-              Leave out
-            </Button>
-          </Group>
-        </Alert>
+        <UnlinkedFlow key={u.workflow_id} u={u} onLeaveOut={() => leaveOut(u.workflow_id)} onChanged={recheck} />
       ))}
 
       {addable.length > 0 && (

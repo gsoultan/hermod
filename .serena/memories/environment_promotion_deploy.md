@@ -58,6 +58,21 @@ link; ready lane for how far behind). Its status is a tag on the button (new /
 N behind / waiting / undone, none when up to date) and the whole sentence in its
 tooltip (`deployStatus`); there is no separate strip box any more.
 
+**A vhost that promotes nowhere (connect_request.go, UnlinkedFlow.tsx).** The
+preview's `unlinked` rows carry `secrets` (`secretsUsed(wf, nil)`: what it
+reads; which ones production lacks is only known once linked) and `asked`.
+`UnlinkedFlow` replaces the old dead-end Alert: Administrator → **Connect X to
+<server>** (`viaForNewVHost`: first server's non-pending vhost link, the token
+`AddVHosts` asks with) opening `AddVHostsDialog preselect`; no server →
+**Connect a server**; anyone else → **Ask an administrator** =
+`POST /connect-requests` (EditorOnly; vhost taken from the workflow, never the
+body; `MayUseVHost`; one per vhost, 409 when it already routes, cap 100).
+`ConnectRequests()` filters out answered ones (vhost now has a link, via
+`linkFor`) on read, and `RequestConnect` prunes them before writing. Admins see
+them on Approvals (`ConnectRequests.tsx`, Connect / Dismiss = AdminOnly DELETE);
+`waitingApprovals` adds `connectRequests` to `requests`. Note a pending link
+counts as a route: the preview then errors "has not allowed vhost yet".
+
 **Secret values UI (ui SecretValues.tsx).** One component for both sides
 (`mode: 'send' | 'approve'`): up to `INLINE_SECRETS` (5) are inputs in place,
 more open a window with search, an Empty filter fixed at open (rows do not

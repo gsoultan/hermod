@@ -442,7 +442,7 @@ describe('the release dialog', () => {
       return HttpResponse.json(releasePreview(items))
     }))
     wrap(<ReleaseDialog opened onClose={() => {}} items={[{ workflow_id: 'wf-9', version: 0 }]} />)
-    expect(await screen.findByText(/Nothing is connected for payroll/)).toBeInTheDocument()
+    expect(await screen.findByText("payroll doesn't promote anywhere yet")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Leave out payroll' })).toBeInTheDocument()
   })
 

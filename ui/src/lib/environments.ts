@@ -299,10 +299,30 @@ export interface ReleaseGroup {
   ready: boolean
 }
 
+/** A request to an administrator to connect a vhost that promotes nowhere. */
+export interface ConnectRequest {
+  id: string
+  vhost: string
+  workflow_id: string
+  workflow_name: string
+  requested_by: string
+  requested_at: string
+}
+
+/** A workflow in a vhost no environment is connected for. */
+export interface Unlinked {
+  workflow_id: string
+  workflow_name: string
+  vhost: string
+  /** The secrets it reads. Which of them the other side lacks is known only once the vhost is connected. */
+  secrets?: string[] | null
+  /** The open request for an administrator to connect the vhost. */
+  asked?: ConnectRequest | null
+}
+
 export interface ReleasePreview {
   groups: ReleaseGroup[] | null
-  /** Workflows in a vhost no environment is connected for. */
-  unlinked: { workflow_id: string; workflow_name: string; vhost: string }[] | null
+  unlinked: Unlinked[] | null
   ready: boolean
 }
 
@@ -347,6 +367,7 @@ export const environmentKeys = {
   sent: ['environments', 'sent'] as const,
   ready: ['environments', 'ready'] as const,
   vhostRequests: ['environments', 'vhost-requests'] as const,
+  connectRequests: ['environments', 'connect-requests'] as const,
   renames: ['environments', 'renames'] as const,
   matching: (linkId: string, vhost: string) => ['environments', 'matching', linkId, vhost] as const,
 }
@@ -388,6 +409,15 @@ export async function allowVHostRequest(requestId: string): Promise<void> {
 }
 export async function declineVHostRequest(requestId: string): Promise<void> {
   await apiFetch(`${api}/vhost-requests/${id(requestId)}`, { method: 'DELETE', silent: true })
+}
+
+export const listConnectRequests = async (signal?: AbortSignal) =>
+  (await requestJson<ConnectRequest[] | null>(`${api}/connect-requests`, { signal })) ?? []
+/** Asks an administrator to connect the vhost the workflow is in. */
+export const requestConnect = (workflowId: string) =>
+  requestJson<ConnectRequest>(`${api}/connect-requests`, { method: 'POST', ...json({ workflow_id: workflowId }) })
+export async function dismissConnectRequest(requestId: string): Promise<void> {
+  await apiFetch(`${api}/connect-requests/${id(requestId)}`, { method: 'DELETE', silent: true })
 }
 
 /** Asks again for a link's rename, or approves or declines it from here when the other instance allows that. */
@@ -508,6 +538,10 @@ export function usePeers(enabled = true) {
 
 export function useVHostRequests(enabled = true) {
   return useQuery({ queryKey: environmentKeys.vhostRequests, queryFn: ({ signal }) => listVHostRequests(signal), enabled })
+}
+
+export function useConnectRequests(enabled = true) {
+  return useQuery({ queryKey: environmentKeys.connectRequests, queryFn: ({ signal }) => listConnectRequests(signal), enabled })
 }
 
 export function useRenames(enabled = true) {
@@ -737,6 +771,24 @@ export function groupLinksByServer(links: Link[]): Server[] {
   }
   for (const s of out) s.links.sort((a, b) => (a.vhost || '').localeCompare(b.vhost || ''))
   return out
+}
+
+/** The link a vhost here promotes through: its own, else an older link that takes every vhost. */
+export function linkForVHost(links: Link[], vhost: string | undefined): Link | undefined {
+  const v = vhost || 'default'
+  return links.find((l) => l.vhost === v) ?? links.find((l) => l.vhost === '')
+}
+
+/**
+ * A connected vhost of a server, whose token can ask that server for another
+ * vhost without a new pairing code: the first server that has one.
+ */
+export function viaForNewVHost(links: Link[]): { via: Link; server: string } | undefined {
+  for (const s of groupLinksByServer(links)) {
+    const via = s.links.find((l) => !l.pending && l.vhost)
+    if (via) return { via, server: s.name }
+  }
+  return undefined
 }
 
 /** The connections sending here: peers grouped by the connection they belong to. */

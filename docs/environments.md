@@ -114,6 +114,14 @@ connected to, and production checks them all first.
   button stays off until everything left can land.
 - **Several flows**: each is a row, with **Changes** to see what changes, or **Fix** and **Leave
   out** when it cannot land yet. **Add another flow** adds one of the flows ready to promote.
+- **A vhost that promotes nowhere**: a route belongs to a vhost, not to a flow, so a flow in a
+  vhost with no connection (often one just moved there) has nowhere to go. The dialog says
+  "Osiris doesn't promote anywhere yet" and lists the secrets the flow reads; which of them
+  production lacks is checked, and asked for, once the vhost is connected. An administrator gets
+  **Connect Osiris to Production**, which opens **Add vhosts** with Osiris ticked; with no server
+  connected yet, **Connect a server**. Anyone else gets **Ask an administrator**: the request
+  shows, with **Connect** and **Dismiss**, at the top of the Releases tab of Approvals and counts
+  in its badge, and the dialog says who asked and when. Connecting the vhost answers it.
 - **More options** holds the version, whether it starts after the deploy, and whether a failure
   undoes the release; the closed row says what is chosen.
 
@@ -361,6 +369,8 @@ All under `/api/environments`. Session routes need an administrator unless marke
 | `GET /peers`, `DELETE /peers/{id}` | administrator | Instances linked to this one; `?all=true` cuts off the whole connection |
 | `PATCH /peers/{id}` | administrator | `{"decide": bool}`: let its administrators approve, reject and roll back what it sends, from there |
 | `GET /vhost-requests`, `POST /vhost-requests/{id}/allow`, `DELETE /vhost-requests/{id}` | administrator | Vhosts a connection asked to add: list, allow, decline |
+| `GET /connect-requests`, `POST /connect-requests` | Editor | Ask an administrator to connect the vhost of a workflow you may promote (`{"workflow_id"}`; the vhost is the workflow's, one request per vhost, 409 when it already promotes); list the open ones in the vhosts you may use. A request leaves the list once its vhost is connected |
+| `DELETE /connect-requests/{id}` | administrator | Dismiss a request without connecting the vhost |
 | `GET /renames` | Editor | Renames other instances asked of vhosts here, newest first |
 | `POST /renames/{id}/approve`, `/decline` | administrator | Decide a waiting rename |
 | `POST /links/{id}/rename` | administrator | `{"action": ""}` asks again now; `"approve"` or `"decline"` decides it there, when that instance allows it |
@@ -376,7 +386,7 @@ All under `/api/environments`. Session routes need an administrator unless marke
 | `POST /sent/{id}/approve`, `/reject`, `/rollback` | administrator | Decide it on the instance it went to, when that one allows it; `reject` and `rollback` take `{"reason"}`, `approve` takes `{"start_anyway"}`. A deploy that failed there answers 422 with `error` and `promotion` |
 | `POST /connections/{kind}/{id}/secret` | Editor | Move a plain-text credential of source or sink `{id}` to a secret: `{"key", "name"}`; 204, 409 when the secret exists |
 | `GET /ready` | Editor | Per connected vhost, what changed since it was last promoted |
-| `POST /releases/preview` | Editor | Check a release: `{"items": [{"workflow_id", "version"}]}` |
+| `POST /releases/preview` | Editor | Check a release: `{"items": [{"workflow_id", "version"}]}`. Each workflow whose vhost promotes nowhere is in `unlinked`, with the `secrets` it reads and `asked`, the open request to connect its vhost |
 | `POST /releases` | Editor | Send it, with `note`, `start` and `auto_rollback`. 201 with each destination's release; 502 with `error` and `sent` when only part went |
 
 Linked instances call `POST /pair` with a pairing code, and `/peer/*` with their token, including
