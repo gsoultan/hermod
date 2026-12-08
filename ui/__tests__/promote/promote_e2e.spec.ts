@@ -35,9 +35,13 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => crm.stop());
 
-/** The environment badge beside the logo, which links to these settings. */
+/**
+ * The environment badge beside the logo, which links to these settings. It is
+ * looked up in the sidebar itself: the top header's breadcrumb is a navigation
+ * landmark too, and comes first.
+ */
 const badge = (page: Page, role: string) =>
-  page.getByRole('navigation').first().getByRole('link', { name: role, exact: true });
+  page.locator('.mantine-AppShell-navbar').getByRole('link', { name: role, exact: true });
 
 /** An input by its label, whether Mantine renders it as a textbox or a combobox. */
 const field = (within: Page | ReturnType<Page['getByRole']>, name: string) =>

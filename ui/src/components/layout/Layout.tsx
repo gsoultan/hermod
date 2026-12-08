@@ -10,14 +10,15 @@ import { getSessionRole, getSessionUser, clearSession } from '@/auth/session';
 import { Spotlight, spotlight } from '@mantine/spotlight';
 import '@mantine/spotlight/styles.css';
 import { notifications } from '@mantine/notifications';
-import { IconActivity, IconBolt, IconBraces, IconChevronLeft, IconChevronRight, IconCloudUpload, IconDatabase, IconGitBranch, IconGitMerge, IconHistory, IconHome, IconInbox, IconInfoCircle, IconList, IconLogout, IconMoon, IconPlug, IconPlus, IconPuzzle, IconRocket, IconSearch, IconSettings, IconShieldLock, IconSun, IconUser, IconWorld } from '@tabler/icons-react';
+import { IconActivity, IconBolt, IconBraces, IconChevronDown, IconChevronLeft, IconChevronRight, IconCloudUpload, IconDatabase, IconGitBranch, IconGitMerge, IconHistory, IconHome, IconInbox, IconInfoCircle, IconList, IconLogout, IconMoon, IconPlug, IconPlus, IconPuzzle, IconRocket, IconSearch, IconSettings, IconShieldLock, IconSun, IconUser, IconWorld } from '@tabler/icons-react';
 import type { Workflow } from '@/types';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { EnvironmentBadge } from './EnvironmentBadge';
+import { ThemeToggle } from './ThemeToggle';
 import { useWaitingApprovals } from '@/lib/approvals';
 import { useErrorsNeedingYou } from '@/lib/workflowErrors';
-import { BOTTOM_TABS_HEIGHT, FLOW_ACTIONS_HEIGHT, PRIMARY_NAV, collapsesSidebar, isCanvasRoute as canvasRoute, isFlowPage as flowPage, sectionOf, type Section } from './nav';
+import { BOTTOM_TABS_HEIGHT, FLOW_ACTIONS_HEIGHT, PRIMARY_NAV, activeSubNav, collapsesSidebar, subNav, isCanvasRoute as canvasRoute, isFlowPage as flowPage, sectionOf, type Section } from './nav';
 
 interface LayoutProps {
   children: ReactNode;
@@ -250,7 +251,8 @@ export function Layout({ children }: LayoutProps) {
   }, [vhostNames, setAvailableVHosts]);
 
   // What waits for your decision, for the Approvals badge; nothing is asked while signed out.
-  const waiting = useWaitingApprovals().total;
+  const waitingByKind = useWaitingApprovals();
+  const waiting = waitingByKind.total;
   // Problems still failing or flows stopped, across every flow (Activity › Errors).
   const errorsNeedingYou = useErrorsNeedingYou(selectedVHost);
 
@@ -522,18 +524,79 @@ export function Layout({ children }: LayoutProps) {
     return null;
   };
 
+  // The open place's own pages, listed under it so that a page such as Dead
+  // letters is found from the menu rather than behind a second row of tabs.
+  const subLinks = subNav(section, role, { waiting: waitingByKind, errors: errorsNeedingYou });
+  const activeSub = activeSubNav(activePage, (routerState.location as { search?: { tab?: unknown } }).search?.tab, subLinks);
+  const sectionLabel = PRIMARY_NAV.find((item) => item.key === section)?.label;
+  const subLabel = subLinks.find((l) => l.value === activeSub)?.label;
+
+  const subList = (item: (typeof PRIMARY_NAV)[number]) => (
+    <ul className="hermod-subnav" aria-label={`${item.label} pages`}>
+      {subLinks.map((l) => (
+        <li key={l.value}>
+          <Link
+            to={l.to}
+            search={l.search as any}
+            className="hermod-subnav-link"
+            aria-current={l.value === activeSub ? 'page' : undefined}
+          >
+            <span>{l.label}</span>
+            {l.count ? <span className="hermod-subnav-count">{l.count}</span> : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+
   const navLinks = (compact: boolean) => PRIMARY_NAV.map((item) => (
-    <SideLink
-      key={item.key}
-      to={item.to}
-      label={item.label}
-      icon={NAV_ICONS[item.key]}
-      active={section === item.key}
-      desktopOpened={compact}
-      badge={navBadge(item.key)}
-      dot={navBadge(item.key) !== null}
-    />
+    <React.Fragment key={item.key}>
+      <SideLink
+        to={item.to}
+        label={item.label}
+        icon={NAV_ICONS[item.key]}
+        active={section === item.key}
+        desktopOpened={compact}
+        badge={navBadge(item.key)}
+        dot={navBadge(item.key) !== null}
+      />
+      {compact && section === item.key && subLinks.length > 0 && subList(item)}
+    </React.Fragment>
   ));
+
+  const topHeader = (
+    <AppShell.Header className="hermod-topbar">
+      <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+        <Box component="nav" aria-label="Breadcrumb" className="hermod-crumbs">
+          <span className={subLabel ? undefined : 'hermod-crumb-current'}>{sectionLabel ?? 'Hermod'}</span>
+          {subLabel && (
+            <>
+              <IconChevronRight size="0.8rem" aria-hidden className="hermod-crumb-sep" />
+              {/* The place's other pages are one click away here too, for when
+                  the sidebar is folded to its icon rail and cannot list them. */}
+              <Menu position="bottom-start" shadow="md" withinPortal>
+                <Menu.Target>
+                  <UnstyledButton className="hermod-crumb-current" aria-label={`${subLabel}, other ${sectionLabel} pages`}>
+                    {subLabel} <IconChevronDown size="0.75rem" aria-hidden style={{ verticalAlign: 'middle' }} />
+                  </UnstyledButton>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {subLinks.map((l) => (
+                    <Menu.Item key={l.value} onClick={() => navigate({ to: l.to, search: l.search as any })} fw={l.value === activeSub ? 600 : undefined}>
+                      {l.label}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
+            </>
+          )}
+        </Box>
+        <Group gap={6} wrap="nowrap">
+          <ThemeToggle />
+        </Group>
+      </Group>
+    </AppShell.Header>
+  );
 
   const accountMenu = (
     <Menu
@@ -586,12 +649,6 @@ export function Layout({ children }: LayoutProps) {
         <Menu.Item leftSection={<IconUser size="1rem" stroke={1.5} />} onClick={() => navigate({ to: '/profile' })}>
           My account
         </Menu.Item>
-        <Menu.Item
-          leftSection={dark ? <IconSun size="1rem" stroke={1.5} /> : <IconMoon size="1rem" stroke={1.5} />}
-          onClick={() => toggleColorScheme()}
-        >
-          {dark ? 'Switch to light mode' : 'Switch to dark mode'}
-        </Menu.Item>
         {isAdmin && (
           <Menu.Item leftSection={<IconSettings size="1rem" stroke={1.5} />} onClick={() => navigate({ to: '/settings' })}>
             Settings
@@ -627,15 +684,18 @@ export function Layout({ children }: LayoutProps) {
       limit={7}
     />
     <AppShell
+      layout="alt"
+      header={isFlowPage ? undefined : { height: 52 }}
       navbar={{
         width: navOpen ? 232 : 64,
         breakpoint: 'sm',
         // Phones get the bottom tabs instead of a drawer.
         collapsed: { mobile: true },
       }}
-      padding={isFlowPage ? 0 : 'md'}
+      padding={0}
     >
-      <AppShell.Navbar p={navOpen ? 'sm' : 'xs'} withBorder bg={dark ? 'var(--mantine-color-dark-7)' : 'white'}>
+      {!isFlowPage && topHeader}
+      <AppShell.Navbar p={navOpen ? 'sm' : 'xs'} withBorder className="hermod-sidebar">
         <AppShell.Section>
           <Group justify={navOpen ? 'space-between' : 'center'} gap="xs" wrap="nowrap" pb="sm" pt={4} px={navOpen ? 4 : 0}>
             <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
@@ -696,7 +756,7 @@ export function Layout({ children }: LayoutProps) {
                 leftSection={<IconSearch size="1.1rem" stroke={1.6} />}
                 rightSection={<Kbd size="xs">⌘K</Kbd>}
                 onClick={spotlight.open}
-                styles={{ root: { height: rem(40), fontWeight: 500, paddingInline: 'var(--mantine-spacing-sm)' }, inner: { justifyContent: 'space-between' } }}
+                styles={{ root: { height: rem(36), fontWeight: 500, paddingInline: 'var(--mantine-spacing-sm)', color: 'var(--mantine-color-dimmed)' }, inner: { justifyContent: 'flex-start' }, label: { flex: 1, textAlign: 'left' } }}
               >
                 Search
               </Button>
@@ -712,9 +772,9 @@ export function Layout({ children }: LayoutProps) {
         </AppShell.Section>
       </AppShell.Navbar>
 
-      <AppShell.Main bg={dark ? 'var(--mantine-color-dark-7)' : 'var(--mantine-color-gray-0)'}>
+      <AppShell.Main bg="var(--mantine-color-body)">
         <Box
-          p={isFlowPage ? 0 : 'md'}
+          p={isFlowPage ? 0 : { base: 'md', sm: 'xl' }}
           h="100%"
           style={isFlowPage ? {
             // A flow page sits straight on the page background with its own
@@ -725,11 +785,9 @@ export function Layout({ children }: LayoutProps) {
             minHeight: 0,
             overflow: isCanvasRoute ? 'hidden' : undefined,
           } : {
-            backgroundColor: dark ? 'var(--mantine-color-dark-6)' : 'var(--mantine-color-white)',
-            borderRadius: '16px',
-            border: `1px solid ${dark ? 'var(--mantine-color-dark-5)' : 'var(--mantine-color-gray-2)'}`,
-            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-            minHeight: 'calc(100vh - 100px)',
+            // Pages sit straight on the page, without a card around them: the
+            // header and sidebar are separated by one soft line each.
+            minHeight: 'calc(100vh - 52px)',
           }}
         >
           <LoadingOverlay
@@ -760,8 +818,8 @@ export function Layout({ children }: LayoutProps) {
             position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 200,
             height: BOTTOM_TABS_HEIGHT, boxSizing: 'border-box',
             display: 'grid', gridTemplateColumns: `repeat(${PRIMARY_NAV.length}, 1fr)`,
-            borderTop: `1px solid ${dark ? 'var(--mantine-color-dark-5)' : 'var(--mantine-color-gray-3)'}`,
-            background: dark ? 'var(--mantine-color-dark-7)' : 'white',
+            borderTop: '1px solid var(--app-shell-border-color)',
+            background: 'var(--mantine-color-body)',
             paddingBottom: 'env(safe-area-inset-bottom)',
           }}
         >

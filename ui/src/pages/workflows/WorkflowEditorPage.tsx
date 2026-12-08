@@ -95,6 +95,9 @@ function EditorInner() {
   const flowActions = useFlowActions(id, name);
   const [pickerOpened, setPickerOpened] = useState(false);
   const hasSource = useWorkflowStore((s) => s.nodes.some((n: any) => n.type === 'source'));
+  // The open Live logs panel covers the bottom of the canvas, so the canvas
+  // controls and the minimap move up above it (see .hermod-flow-canvas[data-logs-open]).
+  const logsOpened = useWorkflowStore((s) => s.logsOpened);
   const { data: installedPlugins } = useQuery<any[]>({
     queryKey: ['marketplace', 'plugins', 'installed'],
     queryFn: async () => {
@@ -375,7 +378,7 @@ function EditorInner() {
             it the containing block for the SidebarDrawer and the Live logs
             bar, which float over the canvas inside the card instead of
             consuming its width and height as inline siblings. */}
-        <Flex className="hermod-flow-canvas" gap={0}>
+        <Flex className="hermod-flow-canvas" gap={0} data-logs-open={logsOpened || undefined}>
           <Box style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
             <Box style={{ flex: 1, position: 'relative' }} ref={reactFlowWrapper}>
               <FlowCanvas 

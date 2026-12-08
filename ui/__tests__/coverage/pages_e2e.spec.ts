@@ -91,6 +91,20 @@ async function visitTabs(page: Page, where: string, watch: ReturnType<typeof wat
     await expectNoErrorPage(page, `${where} › tab "${name}"`);
     watch.expectClean(`${where} › tab "${name}"`);
   }
+  // On a desktop a hub's tabs are hidden and its pages are listed under it in
+  // the sidebar instead, so visit those too or the hub pages go unchecked.
+  const subLinks = page.getByRole('navigation', { name: 'Main' }).locator('ul[aria-label$=" pages"] a');
+  const subCount = await subLinks.count();
+  for (let i = 0; i < subCount; i++) {
+    const link = subLinks.nth(i);
+    if (!(await link.isVisible())) continue;
+    const name = ((await link.textContent()) || `#${i}`).trim();
+    names.push(name);
+    await link.click();
+    await settle(page, 250);
+    await expectNoErrorPage(page, `${where} › page "${name}"`);
+    watch.expectClean(`${where} › page "${name}"`);
+  }
   return names;
 }
 

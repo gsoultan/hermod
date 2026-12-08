@@ -146,7 +146,9 @@ test.describe('Hermod Core Scenarios E2E', () => {
     // Check Audit Logs: a tab of Activity
     await page.getByRole('navigation', { name: 'Main' }).getByText('Activity', { exact: true }).click();
     await page.waitForURL(/\/activity/);
-    await page.getByRole('tab', { name: 'Audit log' }).click();
+    // On a desktop the place's pages are listed under it in the sidebar; the
+    // hub's row of tabs is for phones only.
+    await page.getByRole('list', { name: 'Activity pages' }).getByRole('link', { name: 'Audit log' }).click();
     await page.waitForURL(/tab=audit/);
     
     // Case-insensitive check for create/CREATE
