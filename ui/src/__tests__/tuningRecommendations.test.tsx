@@ -59,7 +59,8 @@ describe('Recommendations', () => {
 
   it('shows findings in the order the server ranked them', () => {
     renderIt({ report: report({ findings: [...report().findings].reverse() }) })
-    const titles = screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent)
+    // Each finding is an h3 under the section's h2; it was an h5 that skipped two levels.
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     expect(titles).toEqual(['Find customer is the slowest step', 'Runs are not being recorded'])
   })
 

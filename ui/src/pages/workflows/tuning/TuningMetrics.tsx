@@ -1,6 +1,7 @@
-import { Alert, Badge, Box, Group, Paper, Progress, SimpleGrid, Stack, Table, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconActivity, IconAlertTriangle, IconArrowsExchange, IconCircleCheck, IconCircleX, IconClock, IconInbox, IconStack2 } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { Alert, Box, Group, Paper, Progress, Stack, Table, Text } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
+import { StatePill, type Tone } from '@/components/rows';
+import { TableCard } from '@/components/table/TableCard';
 
 /** The engine's status frame from /api/ws/status. Durations are nanoseconds. */
 export interface EngineStatus {
@@ -45,27 +46,26 @@ function formatDuration(ns: number | undefined): string {
 
 const percent = (v: number, digits = 0) => `${(v * 100).toFixed(digits)}%`;
 
-function Metric({ label, value, unit, icon, color, alert }: { label: string; value: string; unit?: string; icon: ReactNode; color: string; alert?: boolean }) {
+function Metric({ label, value, unit, note, alert }: { label: string; value: string; unit?: string; note?: string; alert?: boolean }) {
   return (
-    <Paper withBorder p={{ base: 'sm', sm: 'md' }} radius="md" data-metric={label}>
-      <Group justify="space-between" align="flex-start" gap="xs" wrap="nowrap">
-        <Text size="xs" c="dimmed" fw={700} tt="uppercase">{label}</Text>
-        {/* Off on a phone, where two tiles share a row and the number needs the width. */}
-        <ThemeIcon color={color} variant="light" size="sm" visibleFrom="sm" aria-hidden>{icon}</ThemeIcon>
-      </Group>
-      <Text size="xl" fw={700} c={alert ? color : undefined} style={{ whiteSpace: 'nowrap' }}>
+    <div className="hermod-stat" data-metric={label}>
+      <Text className="hermod-stat-label">{label}</Text>
+      <Text className="hermod-stat-value hermod-num" data-alert={alert || undefined}>
         {value}
-        {unit && <Text span size="sm" fw={500} c="dimmed"> {unit}</Text>}
+        {unit && <small> {unit}</small>}
       </Text>
-    </Paper>
+      {note && <Text className="hermod-stat-note" truncate="end">{note}</Text>}
+    </div>
   );
 }
 
-function breakerColor(state: string | undefined) {
-  if (state === 'open') return 'red';
-  if (state === 'half-open') return 'yellow';
-  return 'green';
+function breakerTone(state: string | undefined): Tone {
+  if (state === 'open') return 'err';
+  if (state === 'half-open') return 'warn';
+  return 'ok';
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' ');
 
 /**
  * The live half of the Tuning tab: what the running engine reports, read from
@@ -109,14 +109,16 @@ export function TuningMetrics({ active, status, nodeNames, connectionNames }: Tu
 
   return (
     <Stack gap="lg">
-      <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="md">
-        <Metric label="Throughput" value={throughput.toFixed(1)} unit="msg/s" icon={<IconActivity size={16} />} color="blue" />
-        <Metric label="Error rate" value={percent(errorRate, 2)} icon={<IconCircleX size={16} />} color="red" alert={errorRate > HIGH_ERROR_RATE} />
-        <Metric label="Backpressure" value={percent(backpressure)} icon={<IconArrowsExchange size={16} />} color="orange" alert={backpressure > HIGH_BACKPRESSURE} />
-        <Metric label="Avg latency" value={formatDuration(status.avg_latency)} icon={<IconClock size={16} />} color="grape" />
-        <Metric label="Processed" value={count.format(status.processed_count ?? 0)} icon={<IconStack2 size={16} />} color="teal" />
-        <Metric label="Dead-lettered" value={count.format(status.dead_letter_count ?? 0)} icon={<IconInbox size={16} />} color="yellow" alert={(status.dead_letter_count ?? 0) > 0} />
-      </SimpleGrid>
+      <Paper withBorder radius={10} style={{ overflow: 'hidden' }}>
+        <Box className="hermod-stats hermod-stats-6" role="group" aria-label="Live readings">
+          <Metric label="Throughput" value={throughput.toFixed(1)} unit="msg/s" />
+          <Metric label="Error rate" value={percent(errorRate, 2)} alert={errorRate > HIGH_ERROR_RATE} />
+          <Metric label="Backpressure" value={percent(backpressure)} alert={backpressure > HIGH_BACKPRESSURE} />
+          <Metric label="Average latency" value={formatDuration(status.avg_latency)} />
+          <Metric label="Processed" value={count.format(status.processed_count ?? 0)} />
+          <Metric label="Dead-lettered" value={count.format(status.dead_letter_count ?? 0)} alert={(status.dead_letter_count ?? 0) > 0} />
+        </Box>
+      </Paper>
 
       <Stack gap="xs">
         {backpressure > HIGH_BACKPRESSURE && (
@@ -130,76 +132,64 @@ export function TuningMetrics({ active, status, nodeNames, connectionNames }: Tu
           </Alert>
         )}
         {healthy && (
-          <Group gap="xs" c="green">
-            <IconCircleCheck size={16} aria-hidden />
-            <Text size="sm">{throughput > 0 ? 'Running within normal limits.' : 'Running within normal limits. No messages in the last second.'}</Text>
-          </Group>
+          <StatePill tone="ok" quiet>{throughput > 0 ? 'Running within normal limits.' : 'Running within normal limits. No messages in the last second.'}</StatePill>
         )}
       </Stack>
 
       {sinkIds.length > 0 && (
-        <Box>
-          <Title order={5} mb="xs">Sinks</Title>
-          <Table.ScrollContainer minWidth={320}>
-            <Table aria-label="Sinks" verticalSpacing="xs" layout="fixed">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Sink</Table.Th>
-                  <Table.Th w="35%">Buffer</Table.Th>
-                  <Table.Th w={96}>Breaker</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {sinkIds.map((id) => {
-                  const fill = status.sink_buffer_fill?.[id] ?? 0;
-                  const breaker = status.sink_cb_statuses?.[id];
-                  return (
-                    <Table.Tr key={id}>
-                      <Table.Td><Text size="sm" truncate="end" title={connectionNames[id] ?? id}>{connectionNames[id] ?? id}</Text></Table.Td>
-                      <Table.Td>
-                        <Group gap="xs" wrap="nowrap">
-                          <Progress value={fill * 100} color={fill > HIGH_BACKPRESSURE ? 'orange' : 'blue'} style={{ flex: 1 }} aria-hidden />
-                          <Text size="xs" w={36} ta="right">{percent(fill)}</Text>
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Badge variant="light" size="sm" color={breakerColor(breaker)}>{breaker || 'closed'}</Badge>
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </Box>
+        <TableCard
+          label="Sinks"
+          minWidth={0}
+          head={(
+            <Table.Tr>
+              <Table.Th>Sink</Table.Th>
+              <Table.Th w="38%">Buffer</Table.Th>
+              <Table.Th w={110}>Breaker</Table.Th>
+            </Table.Tr>
+          )}
+        >
+          {sinkIds.map((id) => {
+            const fill = status.sink_buffer_fill?.[id] ?? 0;
+            const breaker = status.sink_cb_statuses?.[id] || 'closed';
+            return (
+              <Table.Tr key={id}>
+                <Table.Td><Text className="hermod-name hermod-name-wrap" title={connectionNames[id] ?? id}>{connectionNames[id] ?? id}</Text></Table.Td>
+                <Table.Td>
+                  <Group gap="xs" wrap="nowrap">
+                    <Progress size="sm" value={fill * 100} color={fill > HIGH_BACKPRESSURE ? 'orange' : undefined} style={{ flex: 1 }} aria-hidden />
+                    <Text className="hermod-num" fz={12.5} w={36} ta="right">{percent(fill)}</Text>
+                  </Group>
+                </Table.Td>
+                <Table.Td><StatePill tone={breakerTone(breaker)} quiet>{sentence(breaker)}</StatePill></Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </TableCard>
       )}
 
       {steps.length > 0 && (
-        <Box>
-          <Title order={5} mb="xs">Steps</Title>
-          <Table.ScrollContainer minWidth={320}>
-            <Table aria-label="Steps" verticalSpacing="xs" layout="fixed">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Step</Table.Th>
-                  <Table.Th ta="right" w={80}>Avg</Table.Th>
-                  <Table.Th ta="right" w={72}>Runs</Table.Th>
-                  <Table.Th ta="right" w={84}>Failures</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {steps.map((s) => (
-                  <Table.Tr key={s.id}>
-                    <Table.Td><Text size="sm" truncate="end" title={s.name}>{s.name}</Text></Table.Td>
-                    <Table.Td ta="right"><Text size="sm" style={{ whiteSpace: 'nowrap' }}>{formatDuration(s.latency)}</Text></Table.Td>
-                    <Table.Td ta="right"><Text size="sm">{count.format(s.runs)}</Text></Table.Td>
-                    <Table.Td ta="right"><Text size="sm" c={s.errors > 0 ? 'red' : undefined}>{count.format(s.errors)}</Text></Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </Box>
+        <TableCard
+          label="Steps"
+          minWidth={0}
+          phoneFit
+          head={(
+            <Table.Tr>
+              <Table.Th>Step</Table.Th>
+              <Table.Th className="hermod-num hermod-fit-col" w={84}>Average</Table.Th>
+              <Table.Th className="hermod-num hermod-wide-col" w={72}>Runs</Table.Th>
+              <Table.Th className="hermod-num hermod-fit-col" w={84}>Failures</Table.Th>
+            </Table.Tr>
+          )}
+        >
+          {steps.map((s) => (
+            <Table.Tr key={s.id}>
+              <Table.Td><Text className="hermod-name hermod-name-wrap" title={s.name}>{s.name}</Text></Table.Td>
+              <Table.Td className="hermod-num hermod-fit-col" style={{ whiteSpace: 'nowrap' }}>{formatDuration(s.latency)}</Table.Td>
+              <Table.Td className="hermod-num hermod-wide-col">{count.format(s.runs)}</Table.Td>
+              <Table.Td className="hermod-num hermod-fit-col" c={s.errors > 0 ? 'red' : undefined}>{count.format(s.errors)}</Table.Td>
+            </Table.Tr>
+          ))}
+        </TableCard>
       )}
     </Stack>
   );

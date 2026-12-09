@@ -1,4 +1,5 @@
-import { Alert, Badge, Text } from '@mantine/core';
+import { Alert, Box, Text } from '@mantine/core';
+import { StatePill } from '@/components/rows';
 import { IconCircleCheck, IconCircleDashed, IconCircleX } from '@tabler/icons-react';
 import type { TraceOutcome } from './traceOutcome';
 
@@ -43,15 +44,8 @@ export function TraceOutcomeBanner({ outcome, nodeName }: { outcome: TraceOutcom
 export function TraceListStatus({ errorCount }: { errorCount: number | undefined }) {
   if (typeof errorCount !== 'number') return null;
   if (errorCount > 0) {
-    return (
-      <Badge color="red" variant="light" size="sm" leftSection={<IconCircleX size="0.8rem" />} style={{ flex: 'none' }}>
-        {errorCount === 1 ? '1 error' : `${errorCount} errors`}
-      </Badge>
-    );
+    return <Box component="span" style={{ flex: 'none' }}><StatePill tone="err" quiet>{errorCount === 1 ? '1 error' : `${errorCount} errors`}</StatePill></Box>;
   }
-  return (
-    <Badge color="green" variant="light" size="sm" leftSection={<IconCircleCheck size="0.8rem" />} style={{ flex: 'none' }}>
-      No errors
-    </Badge>
-  );
+  // Wrapped, not styled: a style prop on StatePill replaces its own and loses the dot.
+  return <Box component="span" style={{ flex: 'none' }}><StatePill tone="ok" quiet>No errors</StatePill></Box>;
 }

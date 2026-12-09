@@ -55,3 +55,9 @@
   cells marked `hermod-wide-col` hide and `hermod-fit-col` shrinks to content.
 - Form cards (My account) use `.hermod-account-row` (not `.hermod-form-row`, which is FormRow's): a 180px label column and the field, one column
   on phones. Release notes Markdown is parsed by `pages/system/releaseNotes.ts`, never shown raw.
+
+## Flow tabs (Traces, Logs, Tuning)
+- Logs: `tabs/FlowLogsTable.tsx` on TableCard with `phoneFit`; levels are quiet StatePills (ERROR err, WARN warn, INFO info, DEBUG off).
+- Traces: list rows `.hermod-trace-row` (selected = inset primary bar); journey steps (`traces/JourneyStep.tsx`) sit on a hairline timeline with a dot, name in sentence case, "Input"/"Output" labels. Heading is "Journey" (h2).
+- Tuning: each block is a `tabs/TuningSection` (h2 + lede + card; `bare` when the content brings its own cards). Live readings reuse Home's `.hermod-stats` strip (`.hermod-stats-6`: 6/3/2 across); Sinks and Steps are TableCards; breaker and impact are quiet StatePills.
+- Never pass `style` to StatePill: it replaces the pill's own style and drops the dot. Wrap it in a Box instead.

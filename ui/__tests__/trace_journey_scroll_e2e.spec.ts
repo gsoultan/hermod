@@ -51,13 +51,13 @@ const openJourney = async (page: Page) => {
   await page.route('**/api/**', (route) => route.fulfill({ json: answer(route.request().url()) }));
   await page.goto(`/workflows/${WORKFLOW.id}?tab=traces`);
   await page.getByText(TRACES[0].message_id, { exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Message Journey' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Journey', exact: true })).toBeVisible();
 };
 
 /** The scroll viewport that holds `text`, measured, then scrolled to the end. */
 const scrollViewportOf = (page: Page, text: string) =>
   page.evaluate((label) => {
-    const anchor = [...document.querySelectorAll('h4, h5, p')].find((e) => e.textContent === label);
+    const anchor = [...document.querySelectorAll('h2, h4, h5, p')].find((e) => e.textContent === label);
     const viewport = anchor?.closest('.mantine-ScrollArea-viewport') as HTMLElement | null;
     if (!viewport) return null;
     const rect = viewport.getBoundingClientRect();
@@ -80,21 +80,21 @@ for (const vp of [
 
     test('the message journey scrolls within the screen', async ({ page }) => {
       await openJourney(page);
-      const journey = await scrollViewportOf(page, 'Message Journey');
+      const journey = await scrollViewportOf(page, 'Journey');
       expect(journey, 'journey is not inside a scroll area').not.toBeNull();
       // Bounded by the screen, so the content overflows it and it scrolls.
       expect(journey!.bottom).toBeLessThanOrEqual(vp.height);
       expect(journey!.scrollHeight).toBeGreaterThan(journey!.clientHeight);
       expect(journey!.scrollTop).toBeGreaterThan(0);
       // The last step can be brought into view.
-      const last = page.getByText('Node: Step 8');
+      const last = page.getByText('Step 8', { exact: true });
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport();
     });
 
     test('the journey has room to read on this screen', async ({ page }) => {
       await openJourney(page);
-      const journey = await scrollViewportOf(page, 'Message Journey');
+      const journey = await scrollViewportOf(page, 'Journey');
       // On a phone the journey takes the width, less the page's gutters; the
       // trace list was a 4/12 column there, which left the journey 210px.
       expect(journey!.width).toBeGreaterThanOrEqual(vp.name === 'phone' ? vp.width - 60 : 800);
