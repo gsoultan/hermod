@@ -32,3 +32,12 @@ kept, slot "catchup" for hours, restarts did nothing).
   when to ask is stream-owner policy, so it stays out of the driver. Hermod's replication stream
   runs on caduceus (`wire` + `replication`) since the pglogrepl removal; see
   [[caduceus_migration]].
+- The source watches itself too (`consumeStream` → `checkSilence`): silent for 2/3 of
+  `StreamSilenceThreshold` drops the connection and reconnects (`errStreamSilent`), so a
+  partition is survived without the engine rebuild. Threshold is 0 until wal_sender_timeout
+  was read, 3 min when it is 0 (keepalives off: only our replies keep the stream audible).
+- One reconnect attempt is bounded (`streamReconnectTimeout`, 45s): the metadata pool runs over
+  the same network, and a pooled connection frozen by a partition hung the reconnect forever
+  (found by `TestDataLossNetworkPartition`). MySQL init has the same bound
+  (`readerSetupTimeout`). Three failed reconnects in a row go to Read (`surfaceStreamFailure`).
+

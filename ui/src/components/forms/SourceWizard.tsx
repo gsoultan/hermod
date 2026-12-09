@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent } from 'react';
-import { Stepper, Button, Group, Stack, Card, Text, Divider, Alert, Fieldset, Checkbox, ActionIcon, Tooltip } from '@mantine/core';
+import { useState } from 'react';
+import { Stepper, Button, Group, Stack, Card, Text, Divider, Alert, Fieldset, ActionIcon, Tooltip } from '@mantine/core';
 import { IconCheck, IconDatabase, IconActivity, IconInfoCircle, IconRefresh, IconPlayerPlay, IconDeviceFloppy } from '@tabler/icons-react';
 import { SourceBasics } from '../workflow/Source/SourceBasics';
 import { SourceConfigFields } from '../workflow/Source/SourceConfigFields';
@@ -223,16 +223,6 @@ export function SourceWizard({
                   onChange={(v) => updateConfig('reconnect_intervals', v)}
                 />
               </Fieldset>
-              {source.type === 'postgres' && (
-                <Fieldset legend="CDC Maintenance" radius="md">
-                  <Checkbox 
-                    label="Persistent Replication Slot"
-                    description="Keep the replication slot on the server even when the workflow is stopped. Recommended for production."
-                    checked={source.config.persistent_slot === 'true'}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => updateConfig('persistent_slot', e.currentTarget.checked ? 'true' : 'false')}
-                  />
-                </Fieldset>
-              )}
             </Stack>
           </Card>
         </Stepper.Step>
