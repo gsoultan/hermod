@@ -215,3 +215,47 @@ func TestPostgresUnreadTimeFromTheWatcherSaysSo(t *testing.T) {
 		t.Fatalf("reason = %q", h.Reason)
 	}
 }
+
+// PostgreSQL 18 invalidates a slot that nothing has read for
+// idle_replication_slot_timeout. A flow stopped for longer than that comes
+// back to a slot it can no longer read, so a stopped flow's slot must say
+// how long it has left, and the notes must say the timeout is on.
+func TestPostgresIdleSlotTimeoutSaysWhenTheSlotWillBeLost(t *testing.T) {
+	s := pgSnapshot{WALLevel: "logical", IdleSlotTimeout: 24 * time.Hour, Slots: []pgSlot{{
+		Name: "hermod_slot_orders", Type: "logical", Plugin: "pgoutput", WALStatus: "reserved",
+		HeldBytes: gb, InactiveSeconds: inactiveFor(20 * time.Hour),
+	}}}
+	r := assessPostgres(s, pgIn(Owners{}))
+	h := holderNamed(t, r, "hermod_slot_orders")
+	if !strings.Contains(h.Reason, "idle_replication_slot_timeout") || !strings.Contains(h.Reason, "4 hours") {
+		t.Errorf("reason does not say the slot is lost in 4 hours: %q", h.Reason)
+	}
+	if !slicesContain(r.Notes, "idle_replication_slot_timeout is 24 hours") {
+		t.Errorf("notes do not mention the timeout: %q", r.Notes)
+	}
+}
+
+func TestPostgresNoIdleSlotTimeoutSaysNothing(t *testing.T) {
+	s := pgSnapshot{Slots: []pgSlot{{Name: "a", Type: "logical", HeldBytes: gb, InactiveSeconds: inactiveFor(20 * time.Hour)}}}
+	r := assessPostgres(s, pgIn(Owners{}))
+	if h := holderNamed(t, r, "a"); strings.Contains(h.Reason, "idle_replication_slot_timeout") {
+		t.Errorf("reason mentions a timeout that is off: %q", h.Reason)
+	}
+}
+
+func slicesContain(notes []string, part string) bool {
+	for _, n := range notes {
+		if strings.Contains(n, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// A slot whose reader restarted a minute ago is fine even with the timeout on.
+func TestPostgresIdleSlotTimeoutFarAwayIsNoAlert(t *testing.T) {
+	s := pgSnapshot{IdleSlotTimeout: 24 * time.Hour, Slots: []pgSlot{{Name: "b", Type: "logical", HeldBytes: 1 << 20, InactiveSeconds: 30}}}
+	if h := holderNamed(t, assessPostgres(s, pgIn(Owners{})), "b"); h.Status != StatusOK || h.Alert {
+		t.Fatalf("status %s alert %v, want ok and no alert", h.Status, h.Alert)
+	}
+}

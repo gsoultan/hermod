@@ -85,8 +85,23 @@ type MySQLSource struct {
 	// and then never written to would look exactly like one that had never run.
 	initialLoadComplete bool
 	initialLoadStarted  bool
-	backfillCancel      context.CancelFunc
+	// initialLoadPending is a backfill that began and did not finish, as the
+	// state records it ("initial_load": "pending"). The resume position was
+	// pinned before the backfill read anything, so a restart used to find a
+	// position, take the source for resumed, and skip the rest of the
+	// backfill for good. Now it runs again.
+	initialLoadPending bool
+	backfillCancel     context.CancelFunc
+
+	// acks turns acknowledgements into a safe resume position (ack_queue.go);
+	// ackGen is the reader it counts for, so a row from a reader that has
+	// since been replaced acknowledges nothing. Both guarded by mu.
+	acks   ackQueue
+	ackGen uint64
 }
+
+// binlogSeqKey carries a row's place in its reader's sequence, "gen:seq".
+const binlogSeqKey = "binlog_seq"
 
 // SetTables scopes the initial load to the named tables. Without it the
 // backfill covers every table DiscoverTables reports.
@@ -183,6 +198,13 @@ func (m *MySQLSource) init(ctx context.Context) error {
 	db := m.db
 	m.mu.Unlock()
 
+	// Bounded: the checks below run on pooled connections, and one caught in
+	// a network partition never answers. init held m.mu while it waited, so
+	// a reader lost to a partition was never replaced and the flow sat
+	// silent with changes waiting on the server.
+	ctx, cancel := context.WithTimeout(ctx, readerSetupTimeout)
+	defer cancel()
+
 	if db == nil {
 		newDb, err := sql.Open("mysql", m.connString)
 		if err != nil {
@@ -216,6 +238,18 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		canalCfg.User = cfg.User
 		canalCfg.Password = cfg.Password
 		canalCfg.Dump.ExecutionPath = "" // Disable mysqldump for now
+		// Hermod reconnects, not canal. canal's own retry reconnected to
+		// whatever server now answered at the address and went on from the
+		// same file and offset, so a failover behind one address read another
+		// server's binlog as if it were this one, and a binlog purged during
+		// the outage failed only inside canal. Ending the reader instead
+		// brings the next Read back through init, which checks both.
+		canalCfg.DisableRetrySync = true
+		// A partition leaves the connection open and silent. The server sends
+		// a heartbeat every HeartbeatPeriod while the binlog is idle, so a
+		// read that waits ReadTimeout for anything has lost the server.
+		canalCfg.HeartbeatPeriod = binlogHeartbeat
+		canalCfg.ReadTimeout = binlogReadTimeout
 
 		// A resumed reader whose binlog was purged fails with error 1236,
 		// which looks like an outage and is retried forever. Say what it is
@@ -240,7 +274,9 @@ func (m *MySQLSource) init(ctx context.Context) error {
 			return fmt.Errorf("failed to create canal: %w", err)
 		}
 
-		c.SetEventHandler(&mysqlEventHandler{source: m})
+		m.ackGen++
+		m.acks.reset()
+		c.SetEventHandler(&mysqlEventHandler{source: m, gen: m.ackGen})
 		m.canal = c
 
 		// Where to start, in order of preference. Never the zero Position:
@@ -271,7 +307,8 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		}
 		m.currentFile = start.Name
 
-		wantBackfill := m.initialLoad && !m.initialLoadStarted && !m.initialLoadComplete && !resumed
+		wantBackfill := m.initialLoad && !m.initialLoadStarted && !m.initialLoadComplete &&
+			(!resumed || m.initialLoadPending)
 		if wantBackfill {
 			m.initialLoadStarted = true
 		}
@@ -311,6 +348,10 @@ func (m *MySQLSource) init(ctx context.Context) error {
 					// not a failure to report.
 				default:
 					m.log("ERROR", "canal run failed", "error", err)
+					// The next Read builds a new reader through init, which
+					// checks the server is the same one and the binlog is still
+					// there before going on from the acknowledged position.
+					m.retireReader(c)
 					// Non-blocking: nothing may be reading by now, and a
 					// blocked send here would strand this goroutine for the
 					// life of the process.
@@ -377,6 +418,73 @@ func (m *MySQLSource) runInitialLoad(ctx context.Context) {
 type mysqlEventHandler struct {
 	canal.DummyEventHandler
 	source *MySQLSource
+	gen    uint64
+	// opened is set by a transaction's GTID event and cleared by the next
+	// synced position. Only the reader's goroutine touches it.
+	opened bool
+}
+
+// OnGTID marks the start of a transaction: the next statement canal reports
+// as synced is its BEGIN.
+func (h *mysqlEventHandler) OnGTID(*replication.EventHeader, mysql.BinlogGTIDEvent) error {
+	h.opened = true
+	return nil
+}
+
+// beginOfTransaction reports whether a synced position is the BEGIN that
+// follows a GTID event. canal reports any parsed query as synced, BEGIN
+// included, but resuming there starts inside the transaction, past its GTID.
+// A DDL after a GTID is a statement of its own and is forced.
+func (h *mysqlEventHandler) beginOfTransaction(header *replication.EventHeader, force bool) bool {
+	opened := h.opened
+	h.opened = false
+	return opened && !force && header != nil && header.EventType == replication.QUERY_EVENT
+}
+
+// Hermod's binlog reader settings: see init.
+const (
+	binlogHeartbeat   = 10 * time.Second
+	binlogReadTimeout = 45 * time.Second
+	// readerSetupTimeout bounds making a reader: the ping, the failover and
+	// purge checks.
+	readerSetupTimeout = 45 * time.Second
+)
+
+// retireReader drops a reader that stopped, so the next Read makes another.
+func (m *MySQLSource) retireReader(c *canal.Canal) {
+	m.mu.Lock()
+	if m.canal == c {
+		m.canal = nil
+		m.initialLoadStarted = false
+	}
+	m.mu.Unlock()
+	c.Close()
+}
+
+// OnPosSynced records a position a reader may resume from: a commit, a
+// rotation or a statement, never the middle of a transaction.
+func (h *mysqlEventHandler) OnPosSynced(header *replication.EventHeader, pos mysql.Position, _ mysql.GTIDSet, force bool) error {
+	if h.beginOfTransaction(header, force) {
+		return nil
+	}
+	m := h.source
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if h.gen != m.ackGen {
+		return nil
+	}
+	m.acks.synced(pos)
+	if safe, ok := m.acks.advance(); ok {
+		m.moveAcked(safe)
+	}
+	return nil
+}
+
+// moveAcked moves the resume position forward, never back. Callers hold mu.
+func (m *MySQLSource) moveAcked(pos mysql.Position) {
+	if m.ackedPos.Name == "" || pos.Compare(m.ackedPos) > 0 {
+		m.ackedPos = pos
+	}
 }
 
 // mysqlActionToOperation maps a binlog action onto Hermod's vocabulary. A sink
@@ -440,11 +548,16 @@ func (h *mysqlEventHandler) OnRow(e *canal.RowsEvent) error {
 		if e.Header != nil {
 			h.source.mu.Lock()
 			file := h.source.currentFile
+			seq := uint64(0)
+			if h.gen == h.source.ackGen {
+				seq = h.source.acks.emit()
+			}
 			h.source.mu.Unlock()
 			if file != "" {
 				msg.SetMetadata("binlog_file", file)
 				msg.SetMetadata("binlog_pos", strconv.FormatUint(uint64(e.Header.LogPos), 10))
 			}
+			msg.SetMetadata(binlogSeqKey, strconv.FormatUint(h.gen, 10)+":"+strconv.FormatUint(seq, 10))
 		}
 		if afterJSON, err := json.Marshal(data); err == nil {
 			msg.SetAfter(afterJSON)
@@ -542,30 +655,37 @@ func (m *MySQLSource) Ack(ctx context.Context, msg hermod.Message) error {
 	if msg == nil {
 		return nil
 	}
-	meta := msg.Metadata()
-	file := meta["binlog_file"]
-	if file == "" {
+	gen, seq, ok := parseBinlogSeq(msg.Metadata()[binlogSeqKey])
+	if !ok {
+		// A snapshot row, or one from before this was recorded: it moves
+		// nothing, and acking still succeeds.
 		return nil
 	}
-	pos, err := strconv.ParseUint(meta["binlog_pos"], 10, 32)
-	if err != nil {
-		// Acking must still succeed; the previously stored position stands.
-		return nil
-	}
-
-	acked := mysql.Position{Name: file, Pos: uint32(pos)}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ackedPos.Name == "" || acked.Compare(m.ackedPos) > 0 {
-		m.ackedPos = acked
+	if gen != m.ackGen {
+		return nil // from a reader since replaced; the new one replays it
+	}
+	if pos, ok := m.acks.ack(seq); ok {
+		m.moveAcked(pos)
 	}
 	return nil
+}
+
+func parseBinlogSeq(raw string) (gen, seq uint64, ok bool) {
+	g, s, found := strings.Cut(raw, ":")
+	if !found {
+		return 0, 0, false
+	}
+	gen, err1 := strconv.ParseUint(g, 10, 64)
+	seq, err2 := strconv.ParseUint(s, 10, 64)
+	return gen, seq, err1 == nil && err2 == nil
 }
 
 func (m *MySQLSource) GetState() map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ackedPos.Name == "" && !m.initialLoadComplete {
+	if m.ackedPos.Name == "" && !m.initialLoadComplete && !m.initialLoadStarted {
 		return nil
 	}
 	state := make(map[string]string, 4)
@@ -577,8 +697,11 @@ func (m *MySQLSource) GetState() map[string]string {
 	// where there is none: a backfill moves no binlog position, so without this
 	// a table that was carried across and then never written to would be
 	// backfilled again on every restart.
-	if m.initialLoadComplete {
+	switch {
+	case m.initialLoadComplete:
 		state["initial_load"] = "done"
+	case m.initialLoadStarted || m.initialLoadPending:
+		state["initial_load"] = "pending"
 	}
 	if m.server != "" {
 		state["server"] = m.server
@@ -594,8 +717,11 @@ func (m *MySQLSource) SetState(state map[string]string) {
 			m.ackedPos = mysql.Position{Name: file, Pos: uint32(pos)}
 		}
 	}
-	if state["initial_load"] == "done" {
+	switch state["initial_load"] {
+	case "done":
 		m.initialLoadComplete = true
+	case "pending":
+		m.initialLoadPending = true
 	}
 	m.server = state["server"]
 }
@@ -683,19 +809,24 @@ func (m *MySQLSource) Close() error {
 	m.closeOnce.Do(func() { close(m.done) })
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	// Stop the backfill before the handle it reads through is closed, so a
 	// cancelled source does not leave a goroutine scanning tables.
 	if m.backfillCancel != nil {
 		m.backfillCancel()
 		m.backfillCancel = nil
 	}
+	c := m.canal
+	m.mu.Unlock()
 
-	if m.canal != nil {
-		m.canal.Close()
+	// Outside the lock: canal.Close reports the position it stopped at
+	// through OnPosSynced, which takes m.mu, so closing it under the lock
+	// deadlocked.
+	if c != nil {
+		c.Close()
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.db != nil {
 		err := m.db.Close()
 		m.db = nil

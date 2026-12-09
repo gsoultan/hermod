@@ -48,17 +48,25 @@ func (p *PostgresSource) rememberServer(now string) {
 
 // slotVanished reports whether the slot this source read before is gone. A
 // slot it never saw is a first run, and a slot it does not keep is dropped
-// on every stop, so neither is.
-func (p *PostgresSource) slotVanished() bool {
+// on every stop, so neither is. Without a saved state, the publication's
+// comment says whether the slot read it before (slot_marker.go).
+func (p *PostgresSource) slotVanished(ctx context.Context) bool {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.persistentSlot && p.seenSlot != "" && p.seenSlot == p.slotName
+	persistent, seen := p.persistentSlot, p.seenSlot
+	p.mu.Unlock()
+	if !persistent {
+		return false
+	}
+	if seen != "" {
+		return seen == p.slotName
+	}
+	return p.publicationRemembersSlot(ctx)
 }
 
 // checkSlotVanished returns a gap for a vanished slot nobody has accepted
 // losing. The caller has found no slot and is about to create one.
-func (p *PostgresSource) checkSlotVanished(now string) error {
-	if !p.slotVanished() {
+func (p *PostgresSource) checkSlotVanished(ctx context.Context, now string) error {
+	if !p.slotVanished(ctx) {
 		return nil
 	}
 	p.mu.Lock()
@@ -88,9 +96,10 @@ func vanishedSlotGap(slot, was, now string) *hermod.ChangesMissing {
 	if was != "" && now != "" && was != now {
 		gap.Cause = "the database failed over (" + describeMove(was, now) + ") and replication slot " +
 			slot + " was not on the new server"
-		gap.Fix = "On PostgreSQL 17 or later, create the slot with failover = true and list it in " +
-			"synchronized_standby_slots, so a standby keeps it through a failover. Re-read the tables " +
-			"to recover what changed around the switch."
+		gap.Fix = "On PostgreSQL 17 or later Hermod creates its slots with failover = true; turn on " +
+			"sync_replication_slots on the standby and list it in synchronized_standby_slots on the primary, " +
+			"so the standby keeps the slot through a failover. Re-read the tables to recover what changed " +
+			"around the switch."
 		return gap
 	}
 	gap.Cause = "replication slot " + slot + " is no longer on the server; it was dropped, or the " +
@@ -136,14 +145,28 @@ func (p *PostgresSource) GetState() map[string]string {
 	if src.server != "" {
 		state["server"] = src.server
 	}
+	if src.initialLoadPending {
+		state[initialLoadStateKey] = initialLoadPendingValue
+	}
+	if len(src.published) > 0 {
+		state[publishedStateKey] = strings.Join(src.published, ",")
+	}
 	return state
 }
+
+// The state entry that records an initial load still to finish.
+const (
+	initialLoadStateKey     = "initial_load"
+	initialLoadPendingValue = "pending"
+)
 
 // SetState restores what GetState saved.
 func (p *PostgresSource) SetState(state map[string]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.server, p.seenSlot = state["server"], state["slot"]
+	p.initialLoadPending = state[initialLoadStateKey] == initialLoadPendingValue
+	p.published = publishedFromState(state[publishedStateKey])
 }
 
 var _ hermod.Stateful = (*PostgresSource)(nil)

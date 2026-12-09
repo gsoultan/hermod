@@ -27,6 +27,19 @@ a person chooses, on the flow page.
   - Source state is written only when it changed (`statefulSource.saveState`):
     state fixed while a flow runs would otherwise cost a write per acknowledgement.
     `init` holds `MySQLSource.mu`, and `log` takes it: use `logLocked` there.
+  - Mid-stream (`postgres.go` `stopOnGap`): a gap found by a reconnect is stored in
+    `p.gap` and returned by every later Read; it used to be logged and retried for ever.
+  - Slot dropped with the saved state lost: the publication comment records the slots that
+    read it (`slot_marker.go`, "Hermod CDC: read through replication slots a, b"), so a
+    missing slot that the publication remembers is a gap, not a fresh slot at the WAL head.
+  - Publication lost a table (`publication_watch.go`, every 30s and on reconnect): state
+    `published` lists what was confirmed published; a table no longer in it is a gap keyed
+    "publication P without T". The publication is not put right until it is accepted.
+  - Shared slot hold expired (`slot_hub.go` `released`, `missedGapLocked`): a member that comes
+    back after its 24h hold ran out gets a gap, accepted by "shared slot S released at LSN".
+    Still not covered: a worker restart while one member is stopped (the hold is in memory).
+  - MySQL reader that stops (`retireReader`): canal's own retry is off (`DisableRetrySync`),
+    so every reconnect goes back through init and its purge and failover checks.
 - `ChangesMissing.Key()` is what accepting records (`Accept`, else `OldestKept`).
   A lost slot's OldestKept is the WAL head, which moves, so it is keyed on the
   last confirmed LSN. Alerts and the engine log dedupe on Key too.
