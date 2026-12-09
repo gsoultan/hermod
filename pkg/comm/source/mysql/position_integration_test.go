@@ -244,17 +244,24 @@ func TestChangesDuringDowntimeAreDeliveredAfterRestart(t *testing.T) {
 	resumeCtx, resumeCancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer resumeCancel()
 
-	rows := readOurRows(resumeCtx, second, table, 1)
-	if len(rows) == 0 {
-		t.Fatal("the restarted source delivered nothing at all")
+	// id=1 may come again: the position moves only to the end of a
+	// transaction the source has read and had acknowledged in full, and here
+	// the acknowledgement can come before the commit is read. A replay is a
+	// duplicate; what must never happen is id=2 not arriving.
+	var seen []any
+	for len(seen) < 2 {
+		rows := readOurRows(resumeCtx, second, table, 1)
+		if len(rows) == 0 {
+			break
+		}
+		seen = append(seen, rows[0]["id"])
+		if id, _ := rows[0]["id"].(float64); int(id) == 2 {
+			return
+		}
 	}
-	if id, _ := rows[0]["id"].(float64); int(id) != 2 {
-		t.Errorf("after a restart the first row delivered was id=%v, want id=2 — the row "+
-			"written while the source was down\n"+
-			"the resume position is not being honoured, so a worker restart loses every "+
-			"change made in the gap and reports nothing wrong",
-			rows[0]["id"])
-	}
+	t.Errorf("after a restart the source delivered ids %v and never id=2, the row written while "+
+		"the source was down\nthe resume position is not being honoured, so a worker restart loses every "+
+		"change made in the gap and reports nothing wrong", seen)
 }
 
 // The rows that were already in the table when the workflow started.
