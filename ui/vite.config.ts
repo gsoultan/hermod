@@ -18,8 +18,17 @@ const HERMOD_UI_PORT = Number(process.env.HERMOD_UI_PORT ?? 5175)
 const HERMOD_API_TARGET = process.env.HERMOD_API_TARGET ?? 'http://localhost:4005'
 const HERMOD_WS_TARGET = HERMOD_API_TARGET.replace(/^http/, 'ws')
 
+// The id of this build. The app carries it (__HERMOD_BUILD__) and the server
+// publishes it at /build.json, so a tab left open across an update sees the
+// two differ and reloads into the new UI (src/lib/appUpdate.ts).
+const HERMOD_BUILD_ID = process.env.HERMOD_BUILD_ID || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    // 'dev' under the dev server, which reloads itself.
+    __HERMOD_BUILD__: JSON.stringify(command === 'build' ? HERMOD_BUILD_ID : 'dev'),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -27,6 +36,13 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    {
+      name: 'hermod-build-id',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ build: HERMOD_BUILD_ID }) })
+      },
+    },
     VitePWA({
       // autoUpdate + skipWaiting + clientsClaim: a new build takes over on the
       // next load with no "waiting worker" state. The classic service-worker
@@ -228,4 +244,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

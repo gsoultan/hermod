@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { useUnsavedChanges, isDirty } from '@/hooks/useUnsavedChanges'
+import { hasUnsavedWork } from '@/lib/appUpdate'
 
 describe('isDirty', () => {
   it('is false for identical primitives', () => {
@@ -68,5 +69,21 @@ describe('useUnsavedChanges', () => {
       window.addEventListener = addSpy as typeof window.addEventListener
       window.removeEventListener = removeSpy as typeof window.removeEventListener
     }
+  })
+})
+
+// The update check reloads an open tab into a new build. It must not do that
+// while a form holds edits, or an update would throw away someone's work.
+describe('useUnsavedChanges and updates', () => {
+  it('tells the update check while a form holds unsaved changes', () => {
+    const { rerender, unmount } = renderHook(({ when }) => useUnsavedChanges(when), { initialProps: { when: false } })
+    expect(hasUnsavedWork()).toBe(false)
+    rerender({ when: true })
+    expect(hasUnsavedWork()).toBe(true)
+    rerender({ when: false })
+    expect(hasUnsavedWork()).toBe(false)
+    rerender({ when: true })
+    unmount()
+    expect(hasUnsavedWork()).toBe(false)
   })
 })

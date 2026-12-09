@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { registerUnsavedCheck } from '@/lib/appUpdate';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useBlocker } from '@tanstack/react-router';
 import { useWorkflowStore } from '../store/useWorkflowStore';
@@ -23,6 +24,8 @@ interface UnsavedChangesGuardProps {
 export function UnsavedChangesGuard({ onSave, restartsOnSave }: UnsavedChangesGuardProps) {
   const blocker = useBlocker({ shouldBlockFn: isDirty, enableBeforeUnload: isDirty, withResolver: true });
   const [saving, setSaving] = useState(false);
+  // An update must not reload the editor out from under unsaved edits.
+  useEffect(() => registerUnsavedCheck(isDirty), []);
 
   const save = async () => {
     setSaving(true);

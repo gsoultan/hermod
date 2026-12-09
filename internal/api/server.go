@@ -395,6 +395,13 @@ func (s *Server) Routes() http.Handler {
 			}
 		}
 
+		// A missing file is a 404, not index.html: see servesIndexForMissingPath.
+		if !servesIndexForMissingPath(path) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
+
 		// If not found and not an API request, serve index.html for SPA routing
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			// Serve index.html for SPA routing
