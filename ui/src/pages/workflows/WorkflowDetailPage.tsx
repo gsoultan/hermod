@@ -1,3 +1,4 @@
+import './tabs/flowTabs.css';
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
 import { PausedOnFailureCard } from '@/components/flows/PausedOnFailureCard';
