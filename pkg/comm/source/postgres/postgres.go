@@ -154,11 +154,25 @@ type PostgresSource struct {
 	// run — because none was asked for, or because the slot already existed and
 	// a consistent one is no longer obtainable.
 	exportedSnapshot string
-	relations        map[uint32]*replication.RelationMessage
-	mu               sync.Mutex
-	initialized      bool
-	lastReceivedLSN  replication.LSN
-	lastAckedLSN     replication.LSN
+	// initialLoadPending is set from the slot's creation until the initial
+	// load has carried every table across, and travels in the source's
+	// state. A crash in between used to leave the slot in place and the load
+	// half done, and the next start took the slot's existence to mean the
+	// load had finished: the rest of the rows already in the tables were
+	// never sent. With it the load runs again on the next start.
+	initialLoadPending bool
+	// published is the tables this source confirmed in its publication,
+	// sorted; see publication_watch.go.
+	published []string
+	// gap is a gap found while the source ran. Once set the stream has
+	// stopped and every Read returns it: nothing past a gap is read until a
+	// person chooses, and a new source is built for that.
+	gap             atomic.Pointer[hermod.ChangesMissing]
+	relations       map[uint32]*replication.RelationMessage
+	mu              sync.Mutex
+	initialized     bool
+	lastReceivedLSN replication.LSN
+	lastAckedLSN    replication.LSN
 	// lastStreamActivity (unix nanos) is when anything last arrived on the
 	// replication stream, keepalives included. Read without the mutex by the
 	// engine's liveness watcher, so it is atomic.
@@ -174,8 +188,12 @@ type PostgresSource struct {
 	// walSenderTimeout (nanos) is the server's wal_sender_timeout, read once per
 	// stream establishment. It sets the cadence keepalives are promised at, and
 	// therefore how long silence must last to mean something. Zero means the
-	// server sends no keepalives, so silence proves nothing.
+	// server sends no keepalives of its own; it still answers the replies this
+	// source asks for (StreamSilenceThreshold).
 	walSenderTimeout atomic.Int64
+	// walSenderTimeoutRead is set once walSenderTimeout holds what the server
+	// said; until then its zero means unknown, not keepalives off.
+	walSenderTimeoutRead atomic.Bool
 
 	// standbyInterval overrides standbyMessageTimeout; tests shorten it.
 	standbyInterval time.Duration
@@ -553,17 +571,26 @@ func (p *PostgresSource) runInitialLoad(ctx context.Context, tables []string) {
 	}
 
 	p.log("INFO", "Initial load starting", "tables", strings.Join(tables, ","))
+	failed := 0
 	for _, table := range tables {
 		if ctx.Err() != nil {
 			return
 		}
 		if err := p.snapshotTable(ctx, table); err != nil {
+			failed++
 			p.log("ERROR", "Initial load failed for a table; its existing rows were not "+
-				"carried across, though later changes to it will still stream",
+				"carried across yet, though later changes to it will still stream. "+
+				"The load runs again the next time the flow starts",
 				"table", table, "error", err.Error())
 			continue
 		}
 	}
+	if failed > 0 {
+		return
+	}
+	p.mu.Lock()
+	p.initialLoadPending = false
+	p.mu.Unlock()
 	p.log("INFO", "Initial load complete; streaming changes from the slot's consistent point")
 }
 
@@ -592,19 +619,24 @@ func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) (err error) 
 	}
 
 	if exists {
-		// The slot has streamed before, so the rows are already downstream and
-		// there is nothing to backfill. This is also why the backfill needs no
-		// separate "already done" record.
+		// The slot has streamed before. Whether its initial load finished is
+		// in the source's state (initialLoadPending), not in the slot.
+		p.markSlotRead(ctx)
 		return nil
 	}
 
 	// A slot dropped just above, because a person accepted losing it, did
 	// not vanish.
 	if !dropped {
-		if err := p.checkSlotVanished(now); err != nil {
+		if err := p.checkSlotVanished(ctx, now); err != nil {
 			return err
 		}
 	}
+	defer func() {
+		if err == nil {
+			p.markSlotRead(ctx)
+		}
+	}()
 
 	if p.wantsInitialLoad() {
 		err := p.createSlotWithExportedSnapshot(ctx)
@@ -620,7 +652,7 @@ func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) (err error) 
 			"slot", p.slotName, "error", err.Error())
 	}
 
-	_, err = p.pool.Exec(ctx, "SELECT pg_create_logical_replication_slot($1, 'pgoutput')", p.slotName)
+	_, err = p.pool.Exec(ctx, createSlotSQL(p.failoverSlots(ctx)), p.slotName)
 	if err != nil {
 		if strings.Contains(err.Error(), "wal_level") {
 			return fmt.Errorf("failed to create replication slot: wal_level must be set to 'logical' in postgres.conf: %w", err)
@@ -629,6 +661,33 @@ func (p *PostgresSource) ensureReplicationSlot(ctx context.Context) (err error) 
 	}
 	p.log("INFO", "Created replication slot", "slot", p.slotName)
 	return nil
+}
+
+// failoverSlotsFrom is the first PostgreSQL version that can keep a logical
+// slot through a failover (sync_replication_slots on the standby).
+const failoverSlotsFrom = 170000
+
+// failoverSlots reports whether slots this source creates should be failover
+// slots: on PostgreSQL 17 and later, always. Creating one changes nothing on
+// a server that synchronizes no slots, and on one that does it is what keeps
+// the slot, and every change it holds, through a promotion. Older servers
+// refuse the option, and an unknown version is taken for one of them.
+func (p *PostgresSource) failoverSlots(ctx context.Context) bool {
+	var version int
+	if err := p.pool.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+		return false
+	}
+	return version >= failoverSlotsFrom
+}
+
+// createSlotSQL is the statement that creates a logical slot, with failover
+// when asked: pg_create_logical_replication_slot(name, plugin, temporary,
+// twophase, failover), the last argument PostgreSQL 17's.
+func createSlotSQL(failover bool) string {
+	if failover {
+		return "SELECT pg_create_logical_replication_slot($1, 'pgoutput', false, false, true)"
+	}
+	return "SELECT pg_create_logical_replication_slot($1, 'pgoutput')"
 }
 
 // validSlotName mirrors what PostgreSQL accepts for a replication slot. The
@@ -697,7 +756,7 @@ func (p *PostgresSource) createSlotWithExportedSnapshot(ctx context.Context) err
 	// versions (EXPORT_SNAPSHOT before 15, (SNAPSHOT 'export') from 15), so
 	// leaving it out works on all of them.
 	res, err := replication.CreateReplicationSlot(ctx, conn, p.slotName, "pgoutput",
-		replication.SlotOptions{Snapshot: "export"})
+		replication.SlotOptions{Snapshot: "export", Failover: p.failoverSlots(ctx)})
 	if err != nil {
 		if strings.Contains(err.Error(), "wal_level") {
 			return fmt.Errorf("wal_level must be set to 'logical': %w", err)
@@ -708,6 +767,7 @@ func (p *PostgresSource) createSlotWithExportedSnapshot(ctx context.Context) err
 	p.mu.Lock()
 	p.exportedSnapshot = res.SnapshotName
 	p.snapshotHoldConn = conn
+	p.initialLoadPending = true
 	p.mu.Unlock()
 	keep = true
 
@@ -717,10 +777,19 @@ func (p *PostgresSource) createSlotWithExportedSnapshot(ctx context.Context) err
 }
 
 func (p *PostgresSource) Read(ctx context.Context) (hermod.Message, error) {
+	if gap := p.gap.Load(); gap != nil {
+		return nil, gap
+	}
 	if err := p.init(ctx); err != nil {
 		return nil, err
 	}
 	if sub := p.subscription(); sub != nil {
+		p.mu.Lock()
+		accepted := p.acceptedGap
+		p.mu.Unlock()
+		if gap := missedChanges(sub, accepted); gap != nil {
+			return nil, gap
+		}
 		return sub.read(ctx)
 	}
 
@@ -749,6 +818,9 @@ func (p *PostgresSource) Read(ctx context.Context) (hermod.Message, error) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(1 * time.Second):
+			if gap := p.gap.Load(); gap != nil {
+				return nil, gap
+			}
 			// Check if we are still initialized
 			p.mu.Lock()
 			init := p.initialized
@@ -799,6 +871,10 @@ const idleHeartbeatLogInterval = 30 * time.Second
 // network restart).
 const maxStreamReconnectBackoff = 30 * time.Second
 
+// streamReconnectTimeout bounds one attempt to re-establish the stream:
+// checking the publication and slot, connecting, and START_REPLICATION.
+const streamReconnectTimeout = 45 * time.Second
+
 // slotReleaseTimeout bounds how long we wait for Postgres to mark a logical
 // replication slot as inactive after terminating the backend that held it.
 const slotReleaseTimeout = 10 * time.Second
@@ -814,19 +890,29 @@ func (p *PostgresSource) streamLoop(ctx context.Context) {
 	p.log("INFO", "Starting streamLoop", "slot", p.slotName)
 
 	backoff := time.Second
+	failures := 0
 	for ctx.Err() == nil {
 		p.mu.Lock()
 		gen := p.rewindGen
 		p.mu.Unlock()
 		conn, err := p.acquireStreamConn(ctx)
+		if p.stopOnGap(err) {
+			return
+		}
 		if err != nil {
+			failures++
+			p.surfaceStreamFailure(ctx, err, failures)
 			backoff = p.waitStreamBackoff(ctx, err, backoff)
 			continue
 		}
-		backoff = time.Second
+		backoff, failures = time.Second, 0
 
 		connCtx, endConn := p.streamStarted(ctx, gen)
 		err = p.consumeStream(connCtx, conn)
+		if p.stopOnGap(err) {
+			endConn()
+			return
+		}
 		p.mu.Lock()
 		p.rewindConn = nil
 		p.mu.Unlock()
@@ -863,6 +949,55 @@ func (p *PostgresSource) streamLoop(ctx context.Context) {
 		}
 		// Drop the broken connection so the next iteration recreates it.
 		p.closeReplConn()
+	}
+}
+
+// stopOnGap stops the stream on a gap: it records it for every later Read and
+// hands it over now. It reports whether err was one.
+func (p *PostgresSource) stopOnGap(err error) bool {
+	gap, ok := errors.AsType[*hermod.ChangesMissing](err)
+	if !ok {
+		return false
+	}
+	p.gap.Store(gap)
+	p.log("ERROR", "Changes are missing; the stream stops until a person chooses on the flow page",
+		"slot", p.slotName, "cause", gap.Cause)
+	select {
+	case p.errChan <- gap:
+	default:
+	}
+	return true
+}
+
+// streamFailuresBeforeReport is how many reconnects in a row may fail before
+// Read hears of it. One failure is ordinary (a restart, a failover still
+// settling); a run of them is an outage the flow has to show.
+const streamFailuresBeforeReport = 3
+
+// surfaceStreamFailure hands a failed reconnect to Read, so the engine sees it.
+//
+// The stream reconnects on its own goroutine, and its failures used to stop at
+// the log. Read went on waiting for a message that could not come, and the flow
+// went on saying Running: a slot dropped or invalidated while the flow was
+// connected, or a failover, was found by the reconnect and then only logged,
+// and a server that could not be reached at all looked like a quiet table. The
+// stream-silence watchdog was the only way out, and it is off when
+// wal_sender_timeout is 0.
+//
+// A gap is not retried at all (stopOnGap). Any other failure goes to Read once
+// it has repeated, so the engine shows the source as reconnecting, and the
+// stream keeps retrying.
+func (p *PostgresSource) surfaceStreamFailure(ctx context.Context, err error, failures int) {
+	if ctx.Err() != nil {
+		return
+	}
+	if failures < streamFailuresBeforeReport {
+		return
+	}
+	err = fmt.Errorf("the replication stream could not be re-established (%d attempts in a row): %w", failures, err)
+	select {
+	case p.errChan <- err:
+	default:
 	}
 }
 
@@ -1013,7 +1148,13 @@ func (p *PostgresSource) acquireStreamConn(ctx context.Context) (*wire.Conn, err
 		return conn, nil
 	}
 
-	if err := p.reconnectStream(ctx); err != nil {
+	// Bounded: the metadata pool goes over the same network, and a pooled
+	// connection caught in a partition never answers. Without the deadline
+	// the reconnect waited on it forever, the stream never came back and
+	// nothing was reported.
+	rctx, cancel := context.WithTimeout(ctx, streamReconnectTimeout)
+	defer cancel()
+	if err := p.reconnectStream(rctx); err != nil {
 		return nil, err
 	}
 
@@ -1034,10 +1175,7 @@ func (p *PostgresSource) reconnectStream(ctx context.Context) error {
 	if err := p.ensureConn(ctx); err != nil {
 		return err
 	}
-	if err := p.ensurePublication(ctx); err != nil {
-		return err
-	}
-	if err := p.ensureReplicationSlot(ctx); err != nil {
+	if err := p.ensureReplicationObjects(ctx); err != nil {
 		return err
 	}
 
@@ -1145,14 +1283,41 @@ func (p *PostgresSource) StreamSilenceThreshold() time.Duration {
 	if stream := p.hubSource(); stream != nil {
 		return stream.StreamSilenceThreshold()
 	}
+	if !p.walSenderTimeoutRead.Load() {
+		return 0
+	}
 	timeout := time.Duration(p.walSenderTimeout.Load())
 	if timeout <= 0 {
-		// wal_sender_timeout = 0 disables keepalives entirely, so silence
-		// carries no information and the check must stay off.
-		return 0
+		// wal_sender_timeout = 0 stops the server's own keepalives, but not
+		// its answers: every standby update this source sends asks for a
+		// reply (maybeSendStandby), and the walsender answers that whatever
+		// its timeout. So silence still means something. The check used to be
+		// off here, and a partition then left the flow Running on a
+		// connection nothing would ever arrive on.
+		return keepalivesOffSilenceThreshold
 	}
 	return streamSilenceFactor * (timeout / 2)
 }
+
+// keepalivesOffSilenceThreshold is the silence deadline when the server sends
+// no keepalives of its own (wal_sender_timeout = 0). It is the deadline of the
+// default 120s timeout: generous next to the 10s reply cadence, so only a dead
+// connection reaches it.
+const keepalivesOffSilenceThreshold = 3 * time.Minute
+
+// selfReconnectAfter is how long the stream may be silent before the source
+// drops the connection and makes a new one itself. It is two thirds of the
+// deadline the engine's watchdog uses, so the source reconnects quietly first,
+// and the watchdog's rebuild stays the fallback for a source that cannot.
+func (p *PostgresSource) selfReconnectAfter() time.Duration {
+	return p.StreamSilenceThreshold() * 2 / 3
+}
+
+// errStreamSilent ends a stream that has heard nothing, not even an answer to
+// its own standby updates, for longer than selfReconnectAfter: a half-open
+// connection, as a network partition leaves one. Nothing on it would ever
+// fail by itself, so the source has to give it up.
+var errStreamSilent = errors.New("the replication stream went silent; reconnecting")
 
 // refreshWalSenderTimeout reads the server's keepalive cadence. A failure leaves
 // the previous value in place and, on a first attempt, leaves the liveness check
@@ -1169,6 +1334,7 @@ func (p *PostgresSource) refreshWalSenderTimeout(ctx context.Context) {
 		return
 	}
 	p.walSenderTimeout.Store(int64(time.Duration(ms) * time.Millisecond))
+	p.walSenderTimeoutRead.Store(true)
 }
 
 // consumeStream reads from the replication connection until it errors or the
@@ -1178,6 +1344,11 @@ func (p *PostgresSource) refreshWalSenderTimeout(ctx context.Context) {
 func (p *PostgresSource) consumeStream(ctx context.Context, conn *wire.Conn) error {
 	nextStandby := time.Now().Add(p.standbyEvery())
 	nextHeartbeatLog := time.Now().Add(idleHeartbeatLogInterval)
+	// When this stream last heard from the server or finished handing a
+	// message over. Not only the activity clock: a handover blocked on a slow
+	// pipeline is time the stream was not listening, not silence.
+	lastHeard := time.Now()
+	nextPublicationCheck := time.Now().Add(publicationCheckEvery)
 	// A stream always starts at a transaction boundary.
 	p.inTxn, p.txnRowDropped = false, false
 	for {
@@ -1189,6 +1360,12 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *wire.Conn) err
 		}
 		if err := p.maybeSendStandby(ctx, conn, &nextStandby); err != nil {
 			return err
+		}
+		if time.Now().After(nextPublicationCheck) {
+			if err := p.checkPublication(ctx); err != nil {
+				return err
+			}
+			nextPublicationCheck = time.Now().Add(publicationCheckEvery)
 		}
 
 		kind, body, err := receiveStream(ctx, conn, nextStandby)
@@ -1202,6 +1379,9 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *wire.Conn) err
 			// idle-but-healthy source is clearly distinguishable from a dead
 			// one (otherwise the live log stays empty and looks broken).
 			p.probeSilentWalsender(ctx, conn)
+			if err := p.checkSilence(lastHeard); err != nil {
+				return err
+			}
 			if time.Now().After(nextHeartbeatLog) {
 				p.logStreamHeartbeat(ctx)
 				nextHeartbeatLog = time.Now().Add(idleHeartbeatLogInterval)
@@ -1216,7 +1396,29 @@ func (p *PostgresSource) consumeStream(ctx context.Context, conn *wire.Conn) err
 		if err := p.handleReplicationMessage(ctx, conn, kind, body); err != nil {
 			return err
 		}
+		lastHeard = time.Now()
 	}
+}
+
+// checkSilence ends the stream once it has been silent past selfReconnectAfter.
+// The walsender probe counts as hearing from the server: a walsender busy
+// decoding a large transaction is silent and alive.
+func (p *PostgresSource) checkSilence(lastHeard time.Time) error {
+	limit := p.selfReconnectAfter()
+	if limit <= 0 {
+		return nil
+	}
+	if activity := p.LastStreamActivity(); activity.After(lastHeard) {
+		lastHeard = activity
+	}
+	silent := time.Since(lastHeard)
+	if silent <= limit {
+		return nil
+	}
+	p.log("WARN", "The replication stream heard nothing, not even a reply to its own status updates; "+
+		"dropping the connection and connecting again", "slot", p.slotName,
+		"silent_for", silent.Round(time.Second).String(), "limit", limit.String())
+	return fmt.Errorf("%w (nothing for %s)", errStreamSilent, silent.Round(time.Second))
 }
 
 // snapshotLastReceivedLSN returns the last received LSN under lock, for safe
@@ -1962,12 +2164,25 @@ func (p *PostgresSource) isPooled() bool {
 // startup parameter with 08P01 ("unsupported startup parameter"); 1.23 and
 // later pass the connection through to the server unpooled.
 func explainReplicationRefusal(pooled bool, err error) error {
+	if proxyRefusedReplication(err) {
+		return fmt.Errorf("the connection proxy in front of PostgreSQL does not pass replication "+
+			"connections through, so CDC cannot start; on argus-dbproxy, set Replication connections "+
+			"on the pool to at least the number of CDC sources that read through it: %w", err)
+	}
 	if !pooled || !poolerRefusedReplication(err) {
 		return err
 	}
 	return fmt.Errorf("the connection pooler refused the CDC replication connection; "+
 		"PgBouncer passes replication through from version 1.23, so upgrade it, "+
 		"or give this CDC source a direct PostgreSQL connection string: %w", err)
+}
+
+// proxyRefusedReplication reports whether err is a proxy refusing replication
+// by configuration: argus-dbproxy (nextar's pgproxy) answers 0A000 when its
+// pool has no replication connections. PostgreSQL itself never refuses a
+// replication startup with that code.
+func proxyRefusedReplication(err error) bool {
+	return pgxutil.SQLState(err) == "0A000"
 }
 
 // poolerRefusedReplication reports whether err is the protocol violation
@@ -2102,7 +2317,17 @@ func (p *PostgresSource) initialize(ctx context.Context) error {
 	}
 	streamCtx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
-	backfill := p.exportedSnapshot
+	// A load a crash cut short runs again, without the exported snapshot,
+	// which died with the connection that held it. It reads the tables as
+	// they are now and the stream then replays every change since the slot's
+	// confirmed position over them; where the two overlap a row arrives
+	// twice, and the last change to each row still arrives last, so the sink
+	// converges on the source. Nothing after the slot's position is dropped.
+	backfill := p.exportedSnapshot != "" || (p.initialLoadPending && p.initialLoad)
+	if backfill && p.exportedSnapshot == "" {
+		p.log("WARN", "The initial load did not finish last time; carrying the tables across again",
+			"slot", p.slotName)
+	}
 	tables := p.tableList()
 	p.goGuarded("postgres CDC stream", func() {
 		// The backfill runs before streaming and on the same goroutine, so the
@@ -2110,13 +2335,31 @@ func (p *PostgresSource) initialize(ctx context.Context) error {
 		// them. It cannot run inline in Read(): it delivers into the same
 		// channel Read drains, so the first call would block on a full buffer
 		// and never return to empty it.
-		if backfill != "" {
+		if backfill {
 			p.runInitialLoad(streamCtx, tables)
 		}
 		p.streamLoop(streamCtx)
 	})
 
 	p.log("INFO", "PostgresSource initialized", "slot", p.slotName)
+	return nil
+}
+
+// ensureReplicationObjects checks the publication still covers what this
+// source read through it, then makes sure the publication and the slot exist.
+func (p *PostgresSource) ensureReplicationObjects(ctx context.Context) error {
+	if err := p.checkPublication(ctx); err != nil {
+		return err
+	}
+	if err := p.ensurePublication(ctx); err != nil {
+		return err
+	}
+	if err := p.ensureReplicationSlot(ctx); err != nil {
+		return err
+	}
+	if len(p.tableList()) > 0 {
+		p.rememberPublished()
+	}
 	return nil
 }
 
@@ -2128,10 +2371,8 @@ func (p *PostgresSource) ensurePublicationAndSlot(ctx context.Context) error {
 	for attempt := 1; attempt <= 3; attempt++ {
 		// Use p.pool for metadata operations. ensurePublication/ReplicationSlot
 		// don't hold the lock but use p.pool. We assume it's stable because of initMu.
-		if err = p.ensurePublication(ctx); err == nil {
-			if err = p.ensureReplicationSlot(ctx); err == nil {
-				return nil
-			}
+		if err = p.ensureReplicationObjects(ctx); err == nil {
+			return nil
 		}
 		if errors.Is(err, hermod.ErrChangesMissing) {
 			return err // a lost slot stays lost; retrying only delays saying so

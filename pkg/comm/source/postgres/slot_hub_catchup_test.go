@@ -12,6 +12,7 @@ package postgres
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,5 +214,47 @@ func TestSlotHubSkipsACompleteTransactionForAWorkflowThatComesBack(t *testing.T)
 	}
 	if acked := stream.ackedLSNs(); slices.Contains(acked, "") {
 		t.Errorf("the completion note was acknowledged: %v", acked)
+	}
+}
+
+// A workflow that comes back after its hold was released has missed the
+// changes the others read meanwhile. That used to be a log line only: the
+// workflow went on from where the stream was, and looked healthy. It is a gap,
+// shown on the flow until a person chooses.
+func TestSlotHubWorkflowBackAfterTheHoldReleasedReportsAGap(t *testing.T) {
+	stream := newFakeStream()
+	r := &hubRegistry{hubs: map[string]*slotHub{}}
+	a := joinAs(t, r, stream, "wf-a", "orders")
+	t.Cleanup(func() { r.leave(a) })
+	a.hub.holdLimit = 20 * time.Millisecond
+	b := joinAs(t, r, stream, "wf-b", "orders")
+
+	stream.setConfirmed(0x100)
+	r.leave(b)
+	waitFor(t, "the hold to be released", func() bool {
+		_, ok := stream.heldAt()
+		return !ok
+	})
+	stream.setConfirmed(0x300)
+	b = joinAs(t, r, stream, "wf-b", "orders")
+	t.Cleanup(func() { r.leave(b) })
+
+	gap := b.missedGap()
+	if gap == nil {
+		t.Fatal("a workflow that missed changes on a shared slot was let go on as if nothing happened")
+	}
+	if gap.Engine != "postgres" || gap.Key() == "" || !strings.Contains(gap.Cause, "stopped") {
+		t.Errorf("gap does not say what happened: %+v", gap)
+	}
+	if missedChanges(b, gap.Key()) != nil {
+		t.Error("an accepted gap was reported again")
+	}
+	if missedChanges(b, "") == nil {
+		t.Error("an unaccepted gap was not reported")
+	}
+
+	// The other workflow, which never stopped, has nothing missing.
+	if a.missedGap() != nil {
+		t.Error("the workflow that kept running was told it missed changes")
 	}
 }

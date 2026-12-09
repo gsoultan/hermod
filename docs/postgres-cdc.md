@@ -79,9 +79,11 @@ each Hermod worker:
 - **A workflow that stops does not lose changes.** While it is stopped, the slot is held
   where it stopped. When it starts again the stream replays from there, and each workflow
   skips the transactions it already acknowledged, so only the returning workflow gets what
-  it missed. The server keeps WAL while the slot is held, so the hold ends after 24 hours: a
-  workflow stopped longer than that, or deleted, resumes at the current position and misses
-  what happened meanwhile (the live log says so).
+  it missed. The server keeps WAL while the slot is held, so the hold ends after 24 hours. A
+  workflow that starts again after that stops with *Changes missing* instead of going on
+  without what happened meanwhile; re-read its tables, or continue with the gap. The hold
+  lives in the worker's memory: a workflow that must not miss changes while it is stopped for
+  long, or across a worker restart while the others go on, names a slot of its own.
 - After a **worker restart** every workflow resumes from the slot's confirmed position, the
   earliest any of them needed, so a workflow that was ahead may get some changes twice.
 - Workflows on one slot must use the same publication. An initial load runs only for the
@@ -106,3 +108,25 @@ follows:
 | infinite `date` / `timestamp` | `"infinity"` or `"-infinity"` |
 | `bit`, ranges, `tsvector`, `"char"` and other types | PostgreSQL's own text |
 | arrays | A JSON list of the element values above; a multidimensional array is flattened, `{{1,2},{3,4}}` becomes `[1,2,3,4]` |
+
+## What happens when something goes wrong
+
+Every case below is reproduced against a real server by
+`pkg/comm/source/postgres/dataloss_integration_test.go`: it writes known rows, causes the
+failure, and checks that every row reaches the sink or the flow stops and says why.
+
+| Condition | What Hermod does |
+| :--- | :--- |
+| Hermod killed (once, repeatedly, mid-transaction, while writes go on) | Resumes from the slot's confirmed position; nothing is lost, some changes may come twice. |
+| Hermod killed during the initial load | The load runs again on the next start (its state says it did not finish). |
+| Walsender terminated, connection cut | Reconnects and resumes from the slot. |
+| Sink down | Nothing is confirmed until the sink takes it; resumes when it is back. |
+| Network partition (nothing arrives, nothing closes) | The stream is declared silent and reconnected; with `wal_sender_timeout = 0` after 2 minutes. Each reconnect attempt is bounded, so a metadata connection stuck in the partition cannot hang it. |
+| Server unreachable | After three failed reconnects in a row the flow shows the error, and keeps retrying. |
+| Slot invalidated (`max_slot_wal_keep_size`, PostgreSQL 18 idle timeout), while running or stopped | *Changes missing*. |
+| Slot dropped, while running or stopped, even with Hermod's saved state lost | *Changes missing*. Hermod records the slots that read a publication in the publication's comment, so it knows the slot existed. |
+| Failover to a standby without the slot | *Changes missing*. On PostgreSQL 17 and later Hermod creates slots with `failover = true`: turn on `sync_replication_slots` on the standby and list it in `synchronized_standby_slots`, and the slot is there after a failover. |
+| A table taken out of the publication, or the publication dropped | *Changes missing*: PostgreSQL never sends a change to a table that was not published when it was made. The publication is put right after the choice. |
+| A workflow on a shared slot stopped past the 24 hour hold | *Changes missing* when it starts again. |
+| Connection proxy that refuses replication connections (SQLSTATE `0A000`) | The error says to turn on replication connections on the proxy's pool. |
+

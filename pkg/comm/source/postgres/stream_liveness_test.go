@@ -28,6 +28,7 @@ func TestStreamSilenceThresholdFollowsWalSenderTimeout(t *testing.T) {
 		name             string
 		useCDC           bool
 		walSenderTimeout time.Duration
+		unread           bool
 		want             time.Duration
 	}{
 		{
@@ -44,16 +45,19 @@ func TestStreamSilenceThresholdFollowsWalSenderTimeout(t *testing.T) {
 			want:             15 * time.Minute,
 		},
 		{
-			name:             "keepalives disabled means the check is disabled",
+			// The server answers the reply this source requests with every
+			// standby update even with its keepalives off, so a partition
+			// used to leave such a stream Running forever.
+			name:             "keepalives off still gets a deadline",
 			useCDC:           true,
 			walSenderTimeout: 0,
-			want:             0,
+			want:             3 * time.Minute,
 		},
 		{
-			name:             "an unread timeout leaves the check disabled",
-			useCDC:           true,
-			walSenderTimeout: -1,
-			want:             0,
+			name:   "an unread timeout leaves the check disabled",
+			useCDC: true,
+			unread: true,
+			want:   0,
 		},
 		{
 			name:             "a non-CDC source has no stream to watch",
@@ -67,6 +71,7 @@ func TestStreamSilenceThresholdFollowsWalSenderTimeout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &PostgresSource{useCDC: tc.useCDC}
 			p.walSenderTimeout.Store(int64(tc.walSenderTimeout))
+			p.walSenderTimeoutRead.Store(!tc.unread)
 
 			if got := p.StreamSilenceThreshold(); got != tc.want {
 				t.Errorf("StreamSilenceThreshold() = %v, want %v", got, tc.want)
