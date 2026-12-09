@@ -7,6 +7,23 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Changed — Redis runs on caduceus
+
+- **Every Redis connection now goes through caduceus's Redis client instead of go-redis**, which
+  is no longer a dependency: the Redis Stream source and sink, the Redis Set sink and
+  transformation, Redis Lookup and the Redis state store. Settings, addresses (`host`,
+  `host:port`, `redis://`, `rediss://`), TLS, ACL users, databases and what each node writes are
+  unchanged; caduceus speaks RESP3 and falls back to RESP2 for Redis before 6.
+- **A refusal on connect is reported as Redis wrote it.** Redis in protected-mode or at
+  maxclients writes its reason and hangs up; go-redis took that line for HELLO's answer and
+  reported the EOF that followed, so Hermod wrapped every connection to recover it. caduceus
+  returns the refusal itself, and the wrapper is gone. The "what to check" guidance now tells
+  refusals apart by the reply's kind (`NOAUTH`, `WRONGPASS`, `DENIED`, `NOPERM`) rather than its
+  wording.
+- The state store and the stream source still give up on a server that stops answering after
+  three seconds (plus the one-second wait of a stream read) when the caller set no deadline, as
+  go-redis's read timeout did.
+
 ### Fixed — approving a release behind Cloudflare Tunnel
 
 - **Approving a release showed "Not done: EOF" when Hermod sits behind Cloudflare Tunnel.** The

@@ -20,14 +20,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
-	"github.com/redis/go-redis/v9"
 )
 
 // Conn is where a write goes.
@@ -39,28 +41,27 @@ type Conn struct {
 	TLS      bool
 }
 
-// NewClient opens a client for conn. The caller owns it and closes it.
-func NewClient(conn Conn) *redis.Client {
-	opts := &redis.Options{
-		Addr:     conn.Addr,
-		Username: conn.Username,
+// NewClient makes a client for conn. It connects on its first command; the
+// caller owns it and closes it. A context's deadline and cancellation reach
+// the socket, so a caller's deadline bounds a write to a server that has
+// stopped answering.
+func NewClient(conn Conn) (*redis.Client, error) {
+	cfg := &redis.Config{
+		Address:  conn.Addr,
+		Network:  "tcp",
+		User:     conn.Username,
 		Password: conn.Password,
 		DB:       conn.DB,
-		// Without this go-redis applies its own read and write timeouts and
-		// ignores the context's deadline, so a caller's deadline would not
-		// bound a write to a server that has stopped answering.
-		ContextTimeoutEnabled: true,
+		Protocol: 3,
 	}
 	if conn.TLS {
 		host, _, err := net.SplitHostPort(conn.Addr)
 		if err != nil {
 			host = conn.Addr
 		}
-		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
+		cfg.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
 	}
-	c := redis.NewClient(opts)
-	c.AddHook(&greeting{})
-	return c
+	return redis.NewClient(cfg)
 }
 
 // Pool holds one client per connection for the life of its owner, so a
@@ -71,19 +72,22 @@ type Pool struct {
 	m  map[Conn]*redis.Client
 }
 
-// Get returns conn's client, opening it on first use.
-func (p *Pool) Get(conn Conn) *redis.Client {
+// Get returns conn's client, making it on first use.
+func (p *Pool) Get(conn Conn) (*redis.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if c, ok := p.m[conn]; ok {
-		return c
+		return c, nil
+	}
+	c, err := NewClient(conn)
+	if err != nil {
+		return nil, err
 	}
 	if p.m == nil {
 		p.m = map[Conn]*redis.Client{}
 	}
-	c := NewClient(conn)
 	p.m[conn] = c
-	return c
+	return c, nil
 }
 
 // Len is the number of clients open.
@@ -98,7 +102,7 @@ func (p *Pool) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k, c := range p.m {
-		_ = c.Close()
+		c.Close()
 		delete(p.m, k)
 	}
 }
@@ -276,24 +280,47 @@ func fieldText(v any) string {
 	return string(bytes.TrimSpace(b))
 }
 
-// queue adds op's commands to p.
-func queue(ctx context.Context, p redis.Cmdable, op Op) {
+// command is one command of a write, with the name its error is reported under.
+type command struct {
+	name string
+	args []any
+}
+
+// commands are op's commands, in order.
+func (op Op) commands() []command {
 	switch {
 	case op.Command == "set":
-		args := redis.SetArgs{TTL: op.TTL}
-		if op.OnlyIfAbsent {
-			args.Mode = "NX"
+		args := []any{"SET", op.Key, op.Value}
+		if op.TTL > 0 {
+			args = append(args, "PX", ttlMillis(op.TTL))
 		}
-		p.SetArgs(ctx, op.Key, op.Value, args)
-		return
+		if op.OnlyIfAbsent {
+			args = append(args, "NX")
+		}
+		return []command{{name: "set", args: args}}
 	case op.Field != "":
-		p.HSet(ctx, op.Key, op.Field, op.Value)
-	default:
-		p.HSet(ctx, op.Key, op.Fields)
+		return op.withExpiry(command{name: "hset", args: []any{"HSET", op.Key, op.Field, op.Value}})
 	}
-	if op.TTL > 0 {
-		p.Expire(ctx, op.Key, op.TTL)
+	args := make([]any, 0, 2+2*len(op.Fields))
+	args = append(args, "HSET", op.Key)
+	for _, k := range slices.Sorted(maps.Keys(op.Fields)) {
+		args = append(args, k, fmt.Sprint(op.Fields[k]))
 	}
+	return op.withExpiry(command{name: "hset", args: args})
+}
+
+// withExpiry follows a hash write with the expiry it was written with.
+func (op Op) withExpiry(write command) []command {
+	if op.TTL <= 0 {
+		return []command{write}
+	}
+	return []command{write, {name: "expire", args: []any{"PEXPIRE", op.Key, ttlMillis(op.TTL)}}}
+}
+
+// ttlMillis is ttl in whole milliseconds, at least one: Redis refuses an
+// expiry of zero, and a TTL under a millisecond was still asked for.
+func ttlMillis(ttl time.Duration) int64 {
+	return max(int64(ttl/time.Millisecond), 1)
 }
 
 // Apply writes op. The hash and its expiry go in one MULTI, so a key is never
@@ -308,25 +335,55 @@ func ApplyAll(ctx context.Context, c *redis.Client, ops []Op) error {
 	if len(ops) == 0 {
 		return nil
 	}
-	cmds, err := c.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		for _, op := range ops {
-			queue(ctx, p, op)
-		}
-		return nil
-	})
-	var errs []error
+	var cmds []command
+	for _, op := range ops {
+		cmds = append(cmds, op.commands()...)
+	}
+	batch := make([][]any, 0, len(cmds)+2)
+	batch = append(batch, []any{"MULTI"})
 	for _, cmd := range cmds {
-		// A SET NX that found the key answers nil: written by someone else
-		// first, which is what only-if-absent asked for.
-		if e := cmd.Err(); e != nil && !errors.Is(e, redis.Nil) {
-			errs = append(errs, fmt.Errorf("redis set: %s: %w", cmd.Name(), e))
+		batch = append(batch, cmd.args)
+	}
+	batch = append(batch, []any{"EXEC"})
+	replies, err := c.Pipeline(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("redis set: %w", err)
+	}
+	return execErrors(cmds, replies)
+}
+
+// execErrors reads the replies to MULTI, cmds and EXEC. A command Redis
+// refused to queue is answered in its own place, and EXEC then aborts the
+// lot; one that failed when it ran is answered inside EXEC's reply. A SET NX
+// that found the key answers nil: written by someone else first, which is
+// what only-if-absent asked for.
+func execErrors(cmds []command, replies []any) error {
+	if len(replies) != len(cmds)+2 {
+		return fmt.Errorf("redis set: %d replies to %d commands", len(replies), len(cmds)+2)
+	}
+	if e, ok := replies[0].(*redis.Error); ok {
+		return fmt.Errorf("redis set: multi: %w", e)
+	}
+	var errs []error
+	for i, cmd := range cmds {
+		if e, ok := replies[i+1].(*redis.Error); ok {
+			errs = append(errs, fmt.Errorf("redis set: %s: %w", cmd.name, e))
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if err != nil && !errors.Is(err, redis.Nil) {
-		return fmt.Errorf("redis set: %w", err)
+	results, ok := replies[len(replies)-1].([]any)
+	if !ok {
+		if e, isErr := replies[len(replies)-1].(*redis.Error); isErr {
+			return fmt.Errorf("redis set: exec: %w", e)
+		}
+		return fmt.Errorf("redis set: exec answered %T", replies[len(replies)-1])
 	}
-	return nil
+	for i, r := range results {
+		if e, isErr := r.(*redis.Error); isErr && i < len(cmds) {
+			errs = append(errs, fmt.Errorf("redis set: %s: %w", cmds[i].name, e))
+		}
+	}
+	return errors.Join(errs...)
 }

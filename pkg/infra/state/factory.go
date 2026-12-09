@@ -35,7 +35,7 @@ func NewStateStore(cfg Config) (hermod.StateStore, error) {
 		}
 		return NewSQLiteStateStore(cfg.Path)
 	case "redis":
-		return NewRedisStateStore(cfg.Address, cfg.Password, cfg.DB, cfg.Prefix, 0), nil
+		return NewRedisStateStore(cfg.Address, cfg.Password, cfg.DB, cfg.Prefix, 0)
 	case "etcd":
 		return NewEtcdStateStore(splitEndpoints(cfg.Address), cfg.Prefix, 5*time.Second)
 	case "memory":

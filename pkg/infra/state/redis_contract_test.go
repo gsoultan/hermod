@@ -27,7 +27,7 @@ import (
 // The contract suite was written to run against every implementation, and until
 // now only SQLite ran it — so the clause that had already caused a bug (a
 // missing key returns no value and no error) was verified for one store out of
-// three. Redis maps redis.Nil to that, but reading the mapping is not running
+// three. Redis maps the client's ErrNil to that, but reading the mapping is not running
 // it, which is the distinction this whole exercise keeps turning on.
 //
 // CI already runs a Redis service, so this costs nothing to keep honest.
@@ -45,7 +45,10 @@ func TestRedisStateStoreContract(t *testing.T) {
 		// A prefix per test keeps runs from colliding on a shared server and
 		// makes a leftover key traceable to what wrote it.
 		prefix := fmt.Sprintf("hermod-test/%d/", time.Now().UnixNano())
-		s := NewRedisStateStore(addr, "", 0, prefix, 0)
+		s, err := NewRedisStateStore(addr, "", 0, prefix, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		if _, err := s.Get(context.Background(), "ping"); err != nil {
 			t.Skipf("redis unreachable: %v", err)

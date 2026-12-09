@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/rediskv"
-	"github.com/redis/go-redis/v9"
 )
 
 // RedisSink implements the hermod.Sink interface for Redis (using Streams).
@@ -64,9 +64,11 @@ func (s *RedisSink) init(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	cl := rediskv.NewClient(s.conn)
-
-	if err := cl.Ping(ctx).Err(); err != nil {
+	cl, err := rediskv.NewClient(s.conn)
+	if err != nil {
+		return err
+	}
+	if err := cl.Ping(ctx); err != nil {
 		cl.Close()
 		return rediskv.ExplainConnError(s.conn, err)
 	}
@@ -117,11 +119,13 @@ func (s *RedisSink) Write(ctx context.Context, msg hermod.Message) error {
 			ns = "hermod:idemp"
 		}
 		key := fmt.Sprintf("%s:%s:%s", ns, s.stream, id)
-		ok, err := cl.SetNX(ctx, key, "1", ttl).Result()
+		// SET NX answers OK when it wrote the key and nil when the key was
+		// there already.
+		reply, err := cl.Do(ctx, "SET", key, "1", "PX", max(ttl.Milliseconds(), 1), "NX")
 		if err != nil {
 			return fmt.Errorf("redis idempotency setnx error: %w", rediskv.ExplainConnError(s.conn, err))
 		}
-		if !ok {
+		if reply == nil {
 			// Duplicate message; treat as handled without re-publishing
 			s.mu.Lock()
 			s.lastDedup = true
@@ -143,10 +147,7 @@ func (s *RedisSink) Write(ctx context.Context, msg hermod.Message) error {
 		return fmt.Errorf("failed to format message: %w", err)
 	}
 
-	err = cl.XAdd(ctx, &redis.XAddArgs{
-		Stream: s.stream,
-		Values: map[string]any{"data": data},
-	}).Err()
+	_, err = cl.Do(ctx, "XADD", s.stream, "*", "data", data)
 
 	if err != nil {
 		return fmt.Errorf("failed to publish to redis stream: %w", rediskv.ExplainConnError(s.conn, err))
@@ -175,16 +176,15 @@ func (s *RedisSink) Ping(ctx context.Context) error {
 		cl = s.client
 		s.mu.Unlock()
 	}
-	return rediskv.ExplainConnError(s.conn, cl.Ping(ctx).Err())
+	return rediskv.ExplainConnError(s.conn, cl.Ping(ctx))
 }
 
 func (s *RedisSink) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.client != nil {
-		err := s.client.Close()
+		s.client.Close()
 		s.client = nil
-		return err
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 )
@@ -51,8 +52,7 @@ func write(t *testing.T, cfg map[string]string, row map[string]any) *miniredis.M
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	c := NewClient(s.Conn)
-	t.Cleanup(func() { _ = c.Close() })
+	c := newTestClient(t, s.Conn)
 	if err := Apply(t.Context(), c, op); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -111,8 +111,7 @@ func TestSetOnlyIfAbsentKeepsAnExistingValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := NewClient(s.Conn)
-	defer c.Close()
+	c := newTestClient(t, s.Conn)
 	// Not written is not an error: the key already holds what the node defers to.
 	if err := Apply(t.Context(), c, op); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -206,8 +205,7 @@ func TestApplyAllPipelinesEveryWrite(t *testing.T) {
 		}
 		ops = append(ops, op)
 	}
-	c := NewClient(s.Conn)
-	defer c.Close()
+	c := newTestClient(t, s.Conn)
 	if err := ApplyAll(t.Context(), c, ops); err != nil {
 		t.Fatalf("ApplyAll: %v", err)
 	}
@@ -226,8 +224,7 @@ func TestApplyReportsAWrongType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := NewClient(s.Conn)
-	defer c.Close()
+	c := newTestClient(t, s.Conn)
 	if err := Apply(t.Context(), c, op); err == nil || !strings.Contains(err.Error(), "WRONGTYPE") {
 		t.Fatalf("err = %v, want WRONGTYPE", err)
 	}
@@ -244,11 +241,19 @@ func TestNewClientUsesDBAndPassword(t *testing.T) {
 func TestPoolOpensOneClientPerConnection(t *testing.T) {
 	var p Pool
 	defer p.Close()
-	a := p.Get(Conn{Addr: "x:1"})
-	if p.Get(Conn{Addr: "x:1"}) != a {
+	get := func(c Conn) *redis.Client {
+		t.Helper()
+		cl, err := p.Get(c)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		return cl
+	}
+	a := get(Conn{Addr: "x:1"})
+	if get(Conn{Addr: "x:1"}) != a {
 		t.Fatal("a second Get for one connection opened another client")
 	}
-	if p.Get(Conn{Addr: "x:1", DB: 2}) == a {
+	if get(Conn{Addr: "x:1", DB: 2}) == a {
 		t.Fatal("two databases shared a client")
 	}
 	if n := p.Len(); n != 2 {
@@ -257,5 +262,31 @@ func TestPoolOpensOneClientPerConnection(t *testing.T) {
 	p.Close()
 	if n := p.Len(); n != 0 {
 		t.Fatalf("Len after Close = %d, want 0", n)
+	}
+}
+
+// A batch whose every write is answered in EXEC's reply: one write that
+// fails there must be reported, and must not hide the others' success.
+func TestApplyAllReportsTheWriteThatFailedInsideExec(t *testing.T) {
+	mr := miniredis.RunT(t)
+	mr.Set("taken", "a string")
+	s := settings(t, map[string]string{"addr": mr.Addr(), "command": "hset", "key": "{{.k}}", "field": "f", "value": "v", "ttl": "1h"})
+	var ops []Op
+	for _, k := range []string{"free", "taken"} {
+		op, err := s.Build(msgOf(t, map[string]any{"k": k}), recordJSON)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops = append(ops, op)
+	}
+	err := ApplyAll(t.Context(), newTestClient(t, s.Conn), ops)
+	if err == nil || !strings.Contains(err.Error(), "hset") || !strings.Contains(err.Error(), "WRONGTYPE") {
+		t.Fatalf("err = %v, want the hset's WRONGTYPE", err)
+	}
+	if got := mr.HGet("free", "f"); got != "v" {
+		t.Errorf("free.f = %q, want v", got)
+	}
+	if ttl := mr.TTL("free"); ttl != time.Hour {
+		t.Errorf("free's TTL = %v, want 1h", ttl)
 	}
 }

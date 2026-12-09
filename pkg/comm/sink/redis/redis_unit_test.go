@@ -15,11 +15,11 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/infra/rediskv"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 func deadAddr(t *testing.T) string {
@@ -93,10 +93,43 @@ func TestWriteUsesTheConfiguredDatabaseAndURL(t *testing.T) {
 	if err := snk.Write(t.Context(), m); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	c := goredis.NewClient(&goredis.Options{Addr: mr.Addr(), Username: "app", Password: "pw", DB: 2})
-	defer c.Close()
-	n, err := c.XLen(t.Context(), "events").Result()
-	if err != nil || n != 1 {
-		t.Fatalf("XLEN events in db 2 = %d, %v; want 1", n, err)
+	mr.Select(2)
+	entries, err := mr.Stream("events")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("events in db 2 = %d entries, %v; want 1", len(entries), err)
+	}
+	if got := entries[0].Values; len(got) != 2 || got[0] != "data" || got[1] != `{"a":1}` {
+		t.Fatalf("entry = %q, want data and the payload", got)
+	}
+}
+
+// A message written twice under one ID is published once: the second write
+// finds the idempotency key SET NX left and reports a dedup. On go-redis this
+// read SETNX's boolean; on caduceus it reads SET NX's OK or nil.
+func TestWriteSkipsAMessageItHasAlreadyPublished(t *testing.T) {
+	mr := miniredis.RunT(t)
+	snk, err := New(map[string]string{"addr": mr.Addr(), "stream": "events"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snk.Close()
+	for i, wantDedup := range []bool{false, true} {
+		m := message.AcquireMessage()
+		m.SetID("order-7")
+		m.SetPayload([]byte(`{"a":1}`))
+		if err := snk.Write(t.Context(), m); err != nil {
+			t.Fatalf("write %d: %v", i, err)
+		}
+		m.Release()
+		if dedup, _ := snk.LastWriteIdempotent(); dedup != wantDedup {
+			t.Fatalf("write %d: dedup = %v, want %v", i, dedup, wantDedup)
+		}
+	}
+	entries, err := mr.Stream("events")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("events = %d entries, %v; want 1", len(entries), err)
+	}
+	if ttl := mr.TTL("hermod:idemp:events:order-7"); ttl != 24*time.Hour {
+		t.Fatalf("idempotency key TTL = %v, want 24h", ttl)
 	}
 }

@@ -65,7 +65,8 @@ find a claim that outruns the code, fix the claim.
   ClickHouse previews read only.
 - [Redis Lookup and Redis Set](redis_set_and_lookup.md) — both writers share
   `pkg/infra/rediskv`; a key whose token is missing is refused, NX is SET-only,
-  and a batch goes out in one MULTI.
+  and a batch goes out in one MULTI. All Redis access is on caduceus's `redis` client
+  (go-redis is gone); see caduceus_migration.md, step 5.
 - [Change capture retention watch](cdc_retention_watch.md) — slots, SQL Server capture
   jobs and binlog readers nobody reads, on Home, the Diagnosis tab and in alerts; read only,
   never drops a slot.

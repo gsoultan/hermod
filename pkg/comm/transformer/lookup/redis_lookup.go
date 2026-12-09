@@ -23,12 +23,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/sharedcall"
-	"github.com/redis/go-redis/v9"
 )
 
 func init() {
@@ -124,43 +124,45 @@ func (c *redisClients) closeAll() {
 	}
 }
 
-// goRedisReader is a redisReader over a go-redis client.
-type goRedisReader struct{ client *redis.Client }
+// clientReader is a redisReader over a caduceus Redis client.
+type clientReader struct{ client *redis.Client }
 
+// openRedisReader makes conn's client. It connects on its first read, and a
+// read's context deadline reaches the socket, so the node's Timeout bounds a
+// read against a server that has stopped answering.
 func openRedisReader(conn redisConn) redisReader {
-	opts := &redis.Options{
-		Addr:     conn.addr,
-		Username: conn.username,
+	cfg := &redis.Config{
+		Address:  conn.addr,
+		Network:  "tcp",
+		User:     conn.username,
 		Password: conn.password,
 		DB:       conn.db,
-		// Without this go-redis applies its own read and write timeouts and
-		// ignores the context's deadline, so the node's Timeout would not bound
-		// a read against a server that has stopped answering.
-		ContextTimeoutEnabled: true,
+		Protocol: 3,
 	}
 	if conn.tls {
 		host, _, err := net.SplitHostPort(conn.addr)
 		if err != nil {
 			host = conn.addr
 		}
-		opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
+		cfg.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
 	}
-	return goRedisReader{client: redis.NewClient(opts)}
+	client, err := redis.NewClient(cfg)
+	if err != nil {
+		return failedReader{err: err}
+	}
+	return clientReader{client: client}
 }
 
-func (g goRedisReader) read(ctx context.Context, req redisRequest) (any, error) {
+func (r clientReader) read(ctx context.Context, req redisRequest) (any, error) {
 	switch req.command {
 	case "hget":
-		v, err := g.client.HGet(ctx, req.key, req.field).Result()
-		if errors.Is(err, redis.Nil) {
-			return nil, nil
-		}
+		reply, err := r.client.Do(ctx, "HGET", req.key, req.field)
 		if err != nil {
 			return nil, err
 		}
-		return decodeRedisValue(v), nil
+		return stringValue(redis.String(reply))
 	case "hgetall":
-		h, err := g.client.HGetAll(ctx, req.key).Result()
+		h, err := r.client.HGetAll(ctx, req.key)
 		if err != nil {
 			return nil, err
 		}
@@ -175,18 +177,33 @@ func (g goRedisReader) read(ctx context.Context, req redisRequest) (any, error) 
 		}
 		return out, nil
 	default:
-		v, err := g.client.Get(ctx, req.key).Result()
-		if errors.Is(err, redis.Nil) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		return decodeRedisValue(v), nil
+		return stringValue(r.client.Get(ctx, req.key))
 	}
 }
 
-func (g goRedisReader) Close() error { return g.client.Close() }
+// stringValue is a read's string reply as the lookup merges it, and a key or
+// field that does not exist as (nil, nil).
+func stringValue(v string, err error) (any, error) {
+	if errors.Is(err, redis.ErrNil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return decodeRedisValue(v), nil
+}
+
+func (r clientReader) Close() error {
+	r.client.Close()
+	return nil
+}
+
+// failedReader is a connection no client could be made for; every read
+// reports why.
+type failedReader struct{ err error }
+
+func (f failedReader) read(context.Context, redisRequest) (any, error) { return nil, f.err }
+func (f failedReader) Close() error                                    { return nil }
 
 // decodeRedisValue merges a JSON object or array as the structure it holds,
 // which is how a record is usually cached in Redis (SET key <json>).

@@ -12,6 +12,7 @@ package rediskv
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gsoultan/caduceus/redis"
 )
 
 func get(cfg map[string]string) func(string) string {
@@ -96,9 +98,8 @@ func closedAddr(t *testing.T) string {
 
 func TestExplainConnectionRefusedSaysWhatToCheck(t *testing.T) {
 	conn := Conn{Addr: closedAddr(t)}
-	c := NewClient(conn)
-	defer c.Close()
-	err := ExplainConnError(conn, c.Ping(t.Context()).Err())
+	c := newTestClient(t, conn)
+	err := ExplainConnError(conn, c.Ping(t.Context()))
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -117,9 +118,8 @@ func TestExplainWrongPasswordPointsAtRequirepassAndACL(t *testing.T) {
 	mr := miniredis.RunT(t)
 	mr.RequireAuth("right")
 	conn := Conn{Addr: mr.Addr(), Password: "wrong"}
-	c := NewClient(conn)
-	defer c.Close()
-	msg := ExplainConnError(conn, c.Ping(t.Context()).Err()).Error()
+	c := newTestClient(t, conn)
+	msg := ExplainConnError(conn, c.Ping(t.Context())).Error()
 	for _, want := range []string{"password", "requirepass", "ACL"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
@@ -131,9 +131,8 @@ func TestExplainMissingPasswordPointsAtRequirepass(t *testing.T) {
 	mr := miniredis.RunT(t)
 	mr.RequireAuth("right")
 	conn := Conn{Addr: mr.Addr()}
-	c := NewClient(conn)
-	defer c.Close()
-	msg := ExplainConnError(conn, c.Ping(t.Context()).Err()).Error()
+	c := newTestClient(t, conn)
+	msg := ExplainConnError(conn, c.Ping(t.Context())).Error()
 	if !strings.Contains(msg, "requirepass") {
 		t.Errorf("message lacks requirepass:\n%s", msg)
 	}
@@ -141,18 +140,39 @@ func TestExplainMissingPasswordPointsAtRequirepass(t *testing.T) {
 
 func TestExplainKnowsRedisServerReplies(t *testing.T) {
 	conn := Conn{Addr: "cache:6379"}
-	cases := map[string]string{
-		"DENIED Redis is running in protected mode because protected mode is enabled": "protected-mode",
-		"ERR max number of clients reached":                                           "maxclients",
-		"NOPERM User app has no permissions to run the 'xadd' command":                "ACL SETUSER",
-		"tls: first record does not look like a TLS handshake":                        "TLS",
-		"EOF": "TLS",
+	cases := []struct {
+		in   error
+		want string
+	}{
+		{&redis.Error{Kind: "DENIED", Message: "Redis is running in protected mode because protected mode is enabled"}, "protected-mode"},
+		{&redis.Error{Kind: "ERR", Message: "max number of clients reached"}, "maxclients"},
+		{&redis.Error{Kind: "NOPERM", Message: "User app has no permissions to run the 'xadd' command"}, "ACL SETUSER"},
+		{&redis.Error{Kind: "NOAUTH", Message: "Authentication required."}, "requirepass"},
+		{&redis.Error{Kind: "WRONGPASS", Message: "invalid username-password pair or user is disabled."}, "ACL"},
+		{&redis.Error{Kind: "ERR", Message: "invalid password"}, "requirepass"},
+		{errors.New("tls: first record does not look like a TLS handshake"), "TLS"},
+		{&redis.ConnError{Err: io.EOF}, "TLS"},
 	}
-	for in, want := range cases {
-		msg := ExplainConnError(conn, errors.New(in)).Error()
-		if !strings.Contains(msg, want) {
-			t.Errorf("ExplainConnError(%q) lacks %q:\n%s", in, want, msg)
+	for _, c := range cases {
+		msg := ExplainConnError(conn, c.in).Error()
+		if !strings.Contains(msg, c.want) {
+			t.Errorf("ExplainConnError(%q) lacks %q:\n%s", c.in, c.want, msg)
 		}
+	}
+}
+
+// The reply's kind is what classifies it, not its message, which a proxy or
+// a fork of Redis may word differently. Before the move to caduceus the
+// checks matched the error text, which caduceus prefixes with "redis: ".
+func TestExplainClassifiesARefusalByItsKind(t *testing.T) {
+	conn := Conn{Addr: "cache:6379"}
+	msg := ExplainConnError(conn, fmt.Errorf("ping: %w", &redis.Error{Kind: "NOAUTH", Message: "Autenticación requerida."})).Error()
+	if !strings.Contains(msg, "requirepass") {
+		t.Errorf("a NOAUTH reply with another message gets no guidance:\n%s", msg)
+	}
+	in := errors.New("NOAUTH in the text of an error that is not a reply")
+	if got := ExplainConnError(conn, in); got.Error() != in.Error() {
+		t.Errorf("an error that is not a reply was classified by its text: %v", got)
 	}
 }
 
@@ -205,9 +225,8 @@ func hangUpAddr(t *testing.T) string {
 
 func TestExplainHangUpWithTLSOffDoesNotBlameTLSSettings(t *testing.T) {
 	conn := Conn{Addr: hangUpAddr(t)}
-	c := NewClient(conn)
-	defer c.Close()
-	msg := ExplainConnError(conn, c.Ping(t.Context()).Err()).Error()
+	c := newTestClient(t, conn)
+	msg := ExplainConnError(conn, c.Ping(t.Context())).Error()
 	for _, want := range []string{"closed the connection", "Use TLS is off", "tls-port", "Docker", "redis-cli"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
@@ -222,7 +241,7 @@ func TestExplainHangUpWithTLSOffDoesNotBlameTLSSettings(t *testing.T) {
 
 func TestExplainHangUpWithTLSOnPointsAtAPlainServer(t *testing.T) {
 	conn := Conn{Addr: "cache:6379", TLS: true}
-	msg := ExplainConnError(conn, errors.New("EOF")).Error()
+	msg := ExplainConnError(conn, &redis.ConnError{Err: io.EOF}).Error()
 	for _, want := range []string{"closed the connection", "TLS is on", "rediss://", "Use TLS off"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
@@ -269,17 +288,19 @@ func refusingAddr(t *testing.T, reply string) string {
 	return l.Addr().String()
 }
 
-// go-redis reads Redis's refusal as HELLO's reply, takes it for a server
-// without HELLO, and reports the EOF of its next command instead.
+// Redis refuses some clients as soon as they connect, writing the reason and
+// hanging up. go-redis read that line as HELLO's reply, took it for a server
+// without HELLO, and reported the EOF of its next command instead, which
+// Hermod worked around with a hook on every dialled connection. caduceus
+// returns the refusal as the login's error; these keep it that way.
 func TestPingReportsProtectedModeInsteadOfEOF(t *testing.T) {
 	denied := "-DENIED Redis is running in protected mode because protected mode is enabled and no password is set for the default user."
 	for _, conn := range []Conn{
 		{Addr: refusingAddr(t, denied)},
 		{Addr: refusingAddr(t, denied), Username: "app", Password: "s3cret"},
 	} {
-		c := NewClient(conn)
-		err := ExplainConnError(conn, c.Ping(t.Context()).Err())
-		_ = c.Close()
+		c := newTestClient(t, conn)
+		err := ExplainConnError(conn, c.Ping(t.Context()))
 		msg := err.Error()
 		for _, want := range []string{"DENIED Redis is running in protected mode", "protected-mode", "requirepass"} {
 			if !strings.Contains(msg, want) {
@@ -294,24 +315,10 @@ func TestPingReportsProtectedModeInsteadOfEOF(t *testing.T) {
 
 func TestPingReportsMaxClientsInsteadOfEOF(t *testing.T) {
 	conn := Conn{Addr: refusingAddr(t, "-ERR max number of clients reached")}
-	c := NewClient(conn)
-	defer c.Close()
-	msg := ExplainConnError(conn, c.Ping(t.Context()).Err()).Error()
+	c := newTestClient(t, conn)
+	msg := ExplainConnError(conn, c.Ping(t.Context())).Error()
 	if !strings.Contains(msg, "maxclients") {
 		t.Errorf("message lacks maxclients:\n%s", msg)
-	}
-}
-
-func TestARefusalIsForgottenOnceACommandSucceeds(t *testing.T) {
-	g := &greeting{}
-	g.refusal.Store(new(string))
-	*g.refusal.Load() = "DENIED old"
-	if err := g.explain(nil); err != nil {
-		t.Fatalf("explain(nil) = %v", err)
-	}
-	var re *RefusedError
-	if got := g.explain(io.EOF); errors.As(got, &re) {
-		t.Fatalf("a refusal outlived a successful command: %v", got)
 	}
 }
 
@@ -323,19 +330,12 @@ func TestExplainBrokenPipeAsAHangUp(t *testing.T) {
 	}
 }
 
-func TestPingOnAnOldRedisIsNotARefusal(t *testing.T) {
-	g := &greeting{}
-	c := &greetingConn{Conn: fakeConn{data: "-ERR unknown command 'HELLO'\r\n"}, g: g}
-	_, _ = c.Read(make([]byte, 64))
-	var re *RefusedError
-	if got := g.explain(io.EOF); errors.As(got, &re) {
-		t.Fatalf("an unknown-command reply was kept as a refusal: %v", got)
+func newTestClient(t *testing.T, conn Conn) *redis.Client {
+	t.Helper()
+	c, err := NewClient(conn)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
 	}
+	t.Cleanup(c.Close)
+	return c
 }
-
-type fakeConn struct {
-	net.Conn
-	data string
-}
-
-func (f fakeConn) Read(p []byte) (int, error) { return copy(p, f.data), nil }

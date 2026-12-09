@@ -101,7 +101,7 @@ func (t *RedisSetTransformer) Transform(ctx context.Context, msg hermod.Message,
 
 	writeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := rediskv.Apply(writeCtx, t.clients.Get(settings.Conn), op); err != nil {
+	if err := t.apply(writeCtx, settings.Conn, op); err != nil {
 		// A cancelled record is not a failed write.
 		if ctx.Err() != nil {
 			return msg, ctx.Err()
@@ -112,4 +112,13 @@ func (t *RedisSetTransformer) Transform(ctx context.Context, msg hermod.Message,
 		return msg, err
 	}
 	return msg, nil
+}
+
+// apply writes op through conn's client.
+func (t *RedisSetTransformer) apply(ctx context.Context, conn rediskv.Conn, op rediskv.Op) error {
+	c, err := t.clients.Get(conn)
+	if err != nil {
+		return err
+	}
+	return rediskv.Apply(ctx, c, op)
 }
