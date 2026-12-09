@@ -51,6 +51,38 @@ test('a long flow name is shown whole in the Flows table', async ({ page }) => {
   await notCut(page, new RegExp(NAME));
 });
 
+// The route used to sit next to or under the name and squeezed it; it is gone.
+// A very long name wraps to at most two lines and never pushes the row wide.
+test('a very long flow name wraps to two lines, with no route beside it', async ({ page }) => {
+  const long = 'PANMAIL - Osiris Application Final Approval Reminder for Staff Members Who Have Not Responded Within Seven Business Days';
+  const wf = await post(page, '/api/workflows', {
+    name: long, vhost: 'default', active: false,
+    nodes: [
+      { id: 'a', type: 'source', ref_id: ids.src, x: 40, y: 150, config: { label: 'In' } },
+      { id: 'b', type: 'sink', ref_id: ids.snk, x: 400, y: 150, config: { label: 'Out' } },
+    ],
+    edges: [{ id: 'e', source_id: 'a', target_id: 'b', config: { label: '' } }],
+  });
+  try {
+    for (const [width, path] of [[1440, '/workflows'], [390, '/workflows'], [1440, '/'], [390, '/']] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      const name = page.locator('.hermod-table .hermod-name').filter({ hasText: 'PANMAIL - Osiris' }).first();
+      await expect(name).toBeVisible({ timeout: 20000 });
+      const box = await name.evaluate((e) => ({ h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) }));
+      expect(box.h, `at ${width}px the name takes at most two lines`).toBeLessThanOrEqual(box.line * 2 + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `nothing is wider than the page at ${width}px`).toBeLessThanOrEqual(0);
+      await expect(page.locator('.hermod-table .hermod-route')).toHaveCount(0);
+      // The table fits the screen rather than scrolling sideways, where the
+      // name used to run off the right edge.
+      const fits = await page.locator('.hermod-table').first().evaluate((t) => t.getBoundingClientRect().right <= innerWidth);
+      expect(fits, `the table fits the screen at ${width}px`).toBe(true);
+    }
+  } finally {
+    await apiRequest(page, `/api/workflows/${wf.id}`, { method: 'DELETE' }).catch(() => {});
+  }
+});
+
 test('a long connection name is shown whole in the Connections table', async ({ page }) => {
   await page.goto('/connections');
   await notCut(page, new RegExp(SOURCE));

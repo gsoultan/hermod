@@ -17,45 +17,46 @@ const flows = [
     nodes: [{ id: 'a', type: 'source', ref_id: 's1' }, { id: 'b', type: 'sink', ref_id: 'k1' }] },
   { id: 'f2', name: 'Invoices to ERP', active: false, status: '', nodes: [] },
 ]
-const connections = { s1: { name: 'orders-db', type: 'postgres' }, k1: { name: 'Warehouse', type: 'snowflake' } }
 
 function renderTable(props: Partial<React.ComponentProps<typeof FlowsTable>> = {}) {
   return render(
     <MantineProvider>
-      <FlowsTable flows={flows as any} connections={connections} rates={{ f1: 1284 }} lastEvent={{ f1: 1_000_000 }} now={1_005_000} {...props} />
+      <FlowsTable flows={flows as any} rates={{ f1: 1284 }} lastEvent={{ f1: 1_000_000 }} now={1_005_000} {...props} />
     </MantineProvider>,
   )
 }
 
 describe('the flows table', () => {
   // The route had a column of its own, and a long route kept its whole width
-  // while the name shrank to "Mu…". It rides under the name now.
-  it('has name, status, throughput and last event columns, with the route under the name', () => {
+  // while the name shrank to "Mu…". Moved under the name it still crowded the
+  // row, so the table shows no route at all: the name has the column.
+  it('has name, status, throughput and last event columns, and no route', () => {
     renderTable()
     const table = screen.getByRole('table', { name: 'Flows' })
     const head = within(table).getAllByRole('columnheader').map((h) => h.textContent)
     expect(head).toEqual(expect.arrayContaining(['Name', 'Status', 'Throughput', 'Last event']))
     expect(head).not.toContain('Route')
-    const nameCell = within(table).getByRole('link', { name: 'Orders to warehouse' }).closest('td')!
-    expect(within(nameCell).getByText('orders-db')).toBeInTheDocument()
-    expect(within(nameCell).getByText('Warehouse')).toBeInTheDocument()
+    expect(within(table).queryByText('orders-db')).toBeNull()
+    expect(within(table).queryByText('Warehouse')).toBeNull()
+    expect(within(table).queryByText('No steps yet')).toBeNull()
   })
 
-  it('shows one row per flow with its route by connection, its state, its rate and when it last moved', () => {
+  it('shows one row per flow with its name, its state, its rate and when it last moved', () => {
     renderTable()
     const rows = within(screen.getByRole('table', { name: 'Flows' })).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
     const first = within(rows[0])
     expect(first.getByRole('link', { name: 'Orders to warehouse' })).toHaveAttribute('href', '/workflows/f1')
-    expect(first.getByText('orders-db')).toBeInTheDocument()
-    expect(first.getByText('Warehouse')).toBeInTheDocument()
-    expect(first.getByText('PG')).toBeInTheDocument()
     expect(first.getByText('Running')).toBeInTheDocument()
     expect(first.getByText('1,284/s')).toBeInTheDocument()
     expect(first.getByText('just now')).toBeInTheDocument()
-    const second = within(rows[1])
-    expect(second.getByText('Off')).toBeInTheDocument()
-    expect(second.getByText('No steps yet')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Off')).toBeInTheDocument()
+  })
+
+  it('keeps the detail line under the name when the page gives one', () => {
+    renderTable({ detail: (f: any) => (f.id === 'f1' ? 'Virtual host prod' : null) })
+    const nameCell = screen.getByRole('link', { name: 'Orders to warehouse' }).closest('td')!
+    expect(within(nameCell).getByText('Virtual host prod')).toBeInTheDocument()
   })
 
   it('has a switch per flow only when it may turn them on and off', async () => {

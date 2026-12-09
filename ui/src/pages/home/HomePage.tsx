@@ -11,7 +11,6 @@ import { useDashboardStream } from '@/hooks/useDashboardStream';
 import type { Workflow } from '@/types';
 import { PageHeader, Row, RowList } from '@/components/rows';
 import { FlowsTable } from '@/components/flows/FlowsTable';
-import { useConnectionIndex } from '@/components/flows/useConnectionNames';
 import { useFlowActivity } from '@/components/flows/useFlowActivity';
 import { DataLineageModal } from '@/components/modals/DataLineageModal';
 import { useWaitingApprovals } from '@/lib/approvals';
@@ -128,7 +127,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
             {top.length > 0 && <TopProblems problems={top} />}
           </Section>
 
-          <HomeFlows flows={workflows} total={total} loading={flowsLoading} vhost={selectedVHost} />
+          <HomeFlows flows={workflows} total={total} loading={flowsLoading} />
         </>
       )}
 
@@ -210,9 +209,8 @@ function Section({ title, aside, children }: { title: string; aside?: React.Reac
 }
 
 /** The first few flows, as the table Flows shows them all in. */
-function HomeFlows({ flows, total, loading, vhost }: { flows: Workflow[]; total: number; loading: boolean; vhost: string }) {
+function HomeFlows({ flows, total, loading }: { flows: Workflow[]; total: number; loading: boolean }) {
   const shown = flows.slice(0, FLOWS_ON_HOME);
-  const connections = useConnectionIndex(vhost, shown.length > 0);
   const { rates, lastEvent } = useFlowActivity(flows);
   return (
     <Section
@@ -228,7 +226,7 @@ function HomeFlows({ flows, total, loading, vhost }: { flows: Workflow[]; total:
       ) : shown.length === 0 ? (
         <Text size="sm" c="dimmed">No flows in this virtual host yet.</Text>
       ) : (
-        <FlowsTable flows={shown} connections={connections} rates={rates} lastEvent={lastEvent} />
+        <FlowsTable flows={shown} rates={rates} lastEvent={lastEvent} />
       )}
     </Section>
   );

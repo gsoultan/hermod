@@ -20,7 +20,6 @@ import {
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { EmptyState, FilterBar, PageHeader } from '@/components/rows';
 import { FlowsTable } from '@/components/flows/FlowsTable';
-import { useConnectionIndex } from '@/components/flows/useConnectionNames';
 import { useFlowActivity } from '@/components/flows/useFlowActivity';
 import { FLOW_FILTERS, matchesFilter, type FlowFilter } from './flowsModel';
 const API_BASE = '/api';
@@ -109,7 +108,6 @@ export default function WorkflowsPage() {
   });
 
   const allWorkflows = workflowsResponse?.data || [];
-  const connections = useConnectionIndex(selectedVHost);
   const { rates, lastEvent } = useFlowActivity(allWorkflows);
   const countOf = (f: FlowFilter) => allWorkflows.filter((wf) => matchesFilter(wf, f)).length;
   const filterOptions = FLOW_FILTERS.map((f) => ({
@@ -494,7 +492,6 @@ export default function WorkflowsPage() {
       ) : (
         <FlowsTable
           flows={workflows}
-          connections={connections}
           rates={rates}
           lastEvent={lastEvent}
           detail={detailOf}
