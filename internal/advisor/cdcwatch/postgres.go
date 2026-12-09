@@ -40,7 +40,11 @@ type pgSnapshot struct {
 	MaxSlots  int
 	// MaxSlotWALKeep is max_slot_wal_keep_size in bytes, -1 or 0 for none.
 	MaxSlotWALKeep int64
-	Slots          []pgSlot
+	// IdleSlotTimeout is idle_replication_slot_timeout (PostgreSQL 18+):
+	// a slot nothing reads for this long is invalidated. 0 when off or
+	// before 18.
+	IdleSlotTimeout time.Duration
+	Slots           []pgSlot
 }
 
 // The columns that came later -- wal_status and safe_wal_size (13),
@@ -60,7 +64,9 @@ const pgSettingsSQL = `SELECT current_setting('wal_level'),
 	current_setting('max_replication_slots')::int,
 	(SELECT count(*) FROM pg_replication_slots)::int,
 	coalesce((SELECT CASE WHEN setting::bigint < 0 THEN -1 ELSE setting::bigint * 1024 * 1024 END
-		FROM pg_settings WHERE name = 'max_slot_wal_keep_size'), -1)`
+		FROM pg_settings WHERE name = 'max_slot_wal_keep_size'), -1),
+	coalesce((SELECT setting::float8 * CASE unit WHEN 'min' THEN 60 WHEN 'ms' THEN 0.001 ELSE 1 END
+		FROM pg_settings WHERE name = 'idle_replication_slot_timeout'), 0)`
 
 func readPostgres(ctx context.Context, db *sql.DB) (pgSnapshot, error) {
 	var s pgSnapshot
@@ -72,9 +78,11 @@ func readPostgres(ctx context.Context, db *sql.DB) (pgSnapshot, error) {
 	if _, err := tx.ExecContext(ctx, "SET LOCAL statement_timeout = '5s'"); err != nil {
 		return s, fmt.Errorf("could not reach the database: %w", err)
 	}
-	if err := tx.QueryRowContext(ctx, pgSettingsSQL).Scan(&s.WALLevel, &s.MaxSlots, &s.SlotsUsed, &s.MaxSlotWALKeep); err != nil {
+	var idleSeconds float64
+	if err := tx.QueryRowContext(ctx, pgSettingsSQL).Scan(&s.WALLevel, &s.MaxSlots, &s.SlotsUsed, &s.MaxSlotWALKeep, &idleSeconds); err != nil {
 		return s, fmt.Errorf("read replication settings: %w", err)
 	}
+	s.IdleSlotTimeout = time.Duration(idleSeconds * float64(time.Second))
 	rows, err := tx.QueryContext(ctx, pgSlotsSQL)
 	if err != nil {
 		return s, fmt.Errorf("read replication slots: %w", err)
@@ -107,7 +115,9 @@ func assessPostgres(s pgSnapshot, in Input) Report {
 	in = in.normalized()
 	r := Report{Engine: EnginePostgres}
 	for _, sl := range s.Slots {
-		r.Holders = append(r.Holders, assessSlot(sl, s.MaxSlotWALKeep, in))
+		h := assessSlot(sl, s.MaxSlotWALKeep, in)
+		warnIdleTimeout(&h, sl, s.IdleSlotTimeout)
+		r.Holders = append(r.Holders, h)
 	}
 	r.Notes = pgNotes(s)
 	r.finish()
@@ -119,10 +129,31 @@ func pgNotes(s pgSnapshot) []string {
 		"wal_level is " + s.WALLevel,
 		fmt.Sprintf("%d of %d replication slots in use", s.SlotsUsed, s.MaxSlots),
 	}
+	if s.IdleSlotTimeout > 0 {
+		notes = append(notes, "idle_replication_slot_timeout is "+durationText(s.IdleSlotTimeout)+
+			", so a slot nothing reads for that long is invalidated and its flow must re-read its tables")
+	}
 	if s.MaxSlotWALKeep > 0 {
 		return append(notes, "max_slot_wal_keep_size is "+bytesText(s.MaxSlotWALKeep))
 	}
 	return append(notes, "max_slot_wal_keep_size is not set, so a slot can keep WAL until the disk is full")
+}
+
+// warnIdleTimeout tells how long an unread slot has before PostgreSQL 18
+// invalidates it for idleness. Hermod resumes from such a slot only until
+// then; after it, the changes in between are gone.
+func warnIdleTimeout(h *Holder, sl pgSlot, timeout time.Duration) {
+	if timeout <= 0 || sl.Active || sl.WALStatus == "lost" || sl.InactiveSeconds < 0 {
+		return
+	}
+	left := timeout - time.Duration(sl.InactiveSeconds*float64(time.Second))
+	// A reader restarting leaves its slot inactive for a moment; that is
+	// worth a sentence, not an alert, until the deadline is near.
+	if left <= timeout/4 && h.Status == StatusOK {
+		h.Status, h.Alert = StatusWarn, true
+	}
+	h.Reason += " idle_replication_slot_timeout is " + durationText(timeout) + ": unless it is read again within " +
+		durationText(max(left, 0)) + ", PostgreSQL invalidates it and the changes since are lost."
 }
 
 // slotView is a slot plus everything decided about it, so the rules below

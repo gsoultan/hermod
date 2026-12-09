@@ -36,7 +36,7 @@ func TestANewOrNonPersistentSlotIsNotAGap(t *testing.T) {
 			if tc.state != nil {
 				s.SetState(tc.state)
 			}
-			if s.slotVanished() {
+			if s.slotVanished(t.Context()) {
 				t.Error("reported as a vanished slot")
 			}
 		})

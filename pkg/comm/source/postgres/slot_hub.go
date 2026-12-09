@@ -176,6 +176,9 @@ type slotHub struct {
 	// absent holds the workflows that stopped while others went on. See
 	// absence.
 	absent map[hubMember]*absence
+	// released holds, for each workflow whose hold ran out, where the slot
+	// was held for it: when it comes back, it missed what came after.
+	released map[hubMember]replication.LSN
 	// complete is the newest commit whose changes have all been dispatched.
 	complete  replication.LSN
 	holdLimit time.Duration
@@ -203,6 +206,7 @@ func newSlotHub(key, publication string, tables []string, newStream func(logs he
 		pending:     map[string][]*fanout{},
 		tables:      map[string]struct{}{},
 		absent:      map[hubMember]*absence{},
+		released:    map[hubMember]replication.LSN{},
 		holdLimit:   sharedSlotHoldLimit,
 	}
 	h.widenLocked(tables)
@@ -259,6 +263,10 @@ func (h *slotHub) join(ctx context.Context, publication string, tables []string,
 // position is confirmed in between, and the workflow is on the hub in the
 // same critical section, so no replayed change is dispatched without it.
 func (h *slotHub) returnLocked(sub *hubSubscription) {
+	if from, ok := h.released[sub.member]; ok && sub.member != "" {
+		delete(h.released, sub.member)
+		sub.missed = h.missedGapLocked(from)
+	}
 	away, ok := h.absent[sub.member]
 	if sub.member == "" || !ok {
 		return
@@ -294,11 +302,36 @@ func (h *slotHub) expire(member hubMember, away *absence) {
 		return
 	}
 	delete(h.absent, member)
+	h.released[member] = away.freeze
 	h.applyHoldLocked()
 	h.mu.Unlock()
 	h.logs.Warn("A workflow on a shared replication slot stayed stopped past the hold limit; "+
-		"the slot is no longer held for it, and when it starts again it misses the changes made meanwhile",
+		"the slot is no longer held for it, and when it starts again it stops with the changes it missed",
 		"workflow", string(member), "hold_limit", h.holdLimit.String())
+}
+
+// missedGapLocked is what a workflow whose hold ran out at from has missed:
+// everything the slot was confirmed past since.
+func (h *slotHub) missedGapLocked(from replication.LSN) *hermod.ChangesMissing {
+	slot := h.key[strings.IndexByte(h.key, 0)+1:]
+	return &hermod.ChangesMissing{
+		Engine:     "postgres",
+		LastRead:   from.String(),
+		OldestKept: h.stream.confirmed().String(),
+		Cause: "this flow stayed stopped longer than replication slot " + slot + " is held for a stopped flow (" +
+			durationWords(h.holdLimit) + "), and the other flows on the slot went on past the changes it had not read",
+		Fix: "Re-read the tables to recover them. A flow that may stay stopped for long should name a " +
+			"replication slot of its own, which keeps its place for as long as it is stopped.",
+		Accept: "shared slot " + slot + " released at " + from.String(),
+	}
+}
+
+// durationWords is d in whole hours, or minutes below two hours.
+func durationWords(d time.Duration) string {
+	if d >= 2*time.Hour {
+		return fmt.Sprintf("%d hours", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d minutes", int(d/time.Minute))
 }
 
 // applyHoldLocked holds the stream at the earliest place a stopped workflow
@@ -619,6 +652,25 @@ type hubSubscription struct {
 	// handedCommit and handedRow are the newest change it was handed.
 	handedCommit replication.LSN
 	handedRow    replication.LSN
+	// missed is what it missed while stopped, when the slot stopped being
+	// held for it before it came back.
+	missed *hermod.ChangesMissing
+}
+
+// missedGap is what this workflow missed while it was stopped, or nil.
+func (s *hubSubscription) missedGap() *hermod.ChangesMissing {
+	s.hub.mu.Lock()
+	defer s.hub.mu.Unlock()
+	return s.missed
+}
+
+// missedChanges is the gap sub must stop on, unless a person accepted it.
+func missedChanges(sub *hubSubscription, accepted string) *hermod.ChangesMissing {
+	gap := sub.missedGap()
+	if gap == nil || (accepted != "" && accepted == gap.Key()) {
+		return nil
+	}
+	return gap
 }
 
 // hasLocked reports whether this workflow has the change at row, in the
