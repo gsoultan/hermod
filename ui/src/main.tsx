@@ -1,3 +1,5 @@
+import { UpdateWatcher } from '@/components/layout/UpdateWatcher'
+import { recoverFromStaleChunk } from '@/lib/appUpdate'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MantineProvider, createTheme, type CSSVariablesResolver } from '@mantine/core'
@@ -141,10 +143,17 @@ const cssVariablesResolver: CSSVariablesResolver = () => ({
 // before rendering.
 document.getElementById('app-shell-fallback')?.remove()
 
+// A page whose code fails to load, after an update deleted the old build's
+// files, reloads into the new build instead of breaking.
+window.addEventListener('vite:preloadError', (event) => {
+  recoverFromStaleChunk(event, sessionStorage, () => window.location.reload())
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="dark" cssVariablesResolver={cssVariablesResolver}>
       <Notifications position="bottom-right" zIndex={2000} />
+      <UpdateWatcher />
       <ConfirmProvider>
         <App />
       </ConfirmProvider>

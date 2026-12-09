@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { setUnsavedWork } from '@/lib/appUpdate'
 
 /**
  * Warns before the user loses unsaved edits by closing or reloading the tab.
@@ -14,6 +15,9 @@ import { useEffect } from 'react'
 export function useUnsavedChanges(when: boolean) {
   useEffect(() => {
     if (!when) return
+    // Also holds back the reload into a new build after an update.
+    const token = Symbol('unsaved')
+    setUnsavedWork(token, true)
 
     const handler = (e: BeforeUnloadEvent) => {
       // Browsers ignore custom text now and show their own prompt; setting
@@ -24,7 +28,10 @@ export function useUnsavedChanges(when: boolean) {
     }
 
     window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
+    return () => {
+      window.removeEventListener('beforeunload', handler)
+      setUnsavedWork(token, false)
+    }
   }, [when])
 }
 
