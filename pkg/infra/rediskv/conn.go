@@ -13,13 +13,14 @@ package rediskv
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
 
-	"github.com/redis/go-redis/v9"
+	"github.com/gsoultan/caduceus/redis"
 )
 
 // defaultPort is the port Redis listens on unless redis.conf says otherwise.
@@ -29,8 +30,8 @@ const defaultPort = "6379"
 // password, db and tls. addr is host:port, a bare host (port 6379), or a
 // redis:// or rediss:// URL; a field that is set wins over the URL.
 //
-// An empty addr is an error. Passed on, go-redis would dial localhost:6379
-// and the user would read "connection refused" for a server they never named.
+// An empty addr is an error: the user would otherwise read a dial failure for
+// a server they never named.
 func ParseConn(get func(key string) string) (Conn, error) {
 	raw := strings.TrimSpace(get("addr"))
 	if raw == "" {
@@ -38,17 +39,13 @@ func ParseConn(get func(key string) string) (Conn, error) {
 	}
 	var c Conn
 	if strings.HasPrefix(raw, "redis://") || strings.HasPrefix(raw, "rediss://") {
-		opts, err := redis.ParseURL(raw)
+		cfg, err := redis.ParseConfig(raw)
 		if err != nil {
-			// A *url.Error quotes the whole URL, password included, and this
-			// error becomes the workflow status and its alert. Keep the cause only.
-			var ue *url.Error
-			if errors.As(err, &ue) {
-				err = ue.Err
-			}
+			// The parser never quotes the string, which may hold a password:
+			// this error becomes the workflow status and its alert.
 			return Conn{}, fmt.Errorf("address %s is not a valid Redis URL: %w", redactURL(raw), err)
 		}
-		c = Conn{Addr: opts.Addr, Username: opts.Username, Password: opts.Password, DB: opts.DB, TLS: opts.TLSConfig != nil}
+		c = Conn{Addr: cfg.Address, Username: cfg.User, Password: cfg.Password, DB: cfg.DB, TLS: cfg.TLS != nil}
 	} else {
 		c.Addr = withDefaultPort(raw)
 	}
@@ -179,34 +176,56 @@ func networkChecks(conn Conn, err error) []string {
 	return nil
 }
 
-// replyChecks covers the server's own refusals.
+// replyChecks covers the server's own refusals, told apart by the error
+// reply's kind, its first word, which Redis does not translate.
 func replyChecks(err error) []string {
-	upper := strings.ToUpper(err.Error())
-	switch {
-	case strings.HasPrefix(upper, "NOAUTH"):
+	var re *redis.Error
+	if !errors.As(err, &re) {
+		return nil
+	}
+	switch strings.ToUpper(re.Kind) {
+	case "NOAUTH":
 		return []string{
 			"Redis asks for a password (requirepass or an ACL user) and this sink sends none: enter it in Password.",
 		}
-	case strings.HasPrefix(upper, "WRONGPASS"), strings.Contains(upper, "INVALID PASSWORD"), strings.Contains(upper, "INVALID USERNAME-PASSWORD"):
-		return []string{
-			"The password matches requirepass in redis.conf, or the ACL user's password when Username is set.",
-			"With Redis 6+ ACLs, the user exists and is enabled: ACL LIST on the server shows it with 'on'.",
-			"Leave Username empty to log in as the default user, which uses requirepass.",
-		}
-	case strings.HasPrefix(upper, "DENIED"):
+	case "WRONGPASS":
+		return wrongPasswordChecks()
+	case "DENIED":
 		return []string{
 			"Redis is in protected-mode: it refuses clients from other machines while it has no password. Set requirepass (and enter it here), or bind Redis to the address Hermod connects to. Turning protected-mode off without a password leaves Redis open to anyone who can reach it.",
 		}
+	case "NOPERM":
+		return []string{
+			"The ACL user may not run this command or touch this key. Grant it, e.g. ACL SETUSER <user> +ping +xadd +set +hset +expire ~<key or stream pattern>.",
+		}
+	case "ERR":
+		return errReplyChecks(re.Message)
+	}
+	return nil
+}
+
+// errReplyChecks covers refusals Redis reports with the generic ERR kind: the
+// maxclients refusal, and a wrong password on a Redis before 6, which has no
+// WRONGPASS.
+func errReplyChecks(message string) []string {
+	upper := strings.ToUpper(message)
+	switch {
 	case strings.Contains(upper, "MAX NUMBER OF CLIENTS"):
 		return []string{
 			"Redis has reached maxclients (redis.conf, 10000 by default). Raise it, or find what holds the connections: CLIENT LIST on the server.",
 		}
-	case strings.HasPrefix(upper, "NOPERM"):
-		return []string{
-			"The ACL user may not run this command or touch this key. Grant it, e.g. ACL SETUSER <user> +ping +xadd +set +hset +expire ~<key or stream pattern>.",
-		}
+	case strings.Contains(upper, "INVALID PASSWORD"), strings.Contains(upper, "INVALID USERNAME-PASSWORD"):
+		return wrongPasswordChecks()
 	}
 	return nil
+}
+
+func wrongPasswordChecks() []string {
+	return []string{
+		"The password matches requirepass in redis.conf, or the ACL user's password when Username is set.",
+		"With Redis 6+ ACLs, the user exists and is enabled: ACL LIST on the server shows it with 'on'.",
+		"Leave Username empty to log in as the default user, which uses requirepass.",
+	}
 }
 
 // tlsChecks covers TLS failures, and a connection the server closed before
@@ -218,10 +237,10 @@ func tlsChecks(conn Conn, err error) []string {
 	if splitErr != nil {
 		host, port = conn.Addr, defaultPort
 	}
-	upper := strings.ToUpper(err.Error())
-	if upper == "EOF" || strings.HasSuffix(upper, ": EOF") || isHangUp(err) {
+	if isHangUp(err) {
 		return closedChecks(conn.TLS, host, port)
 	}
+	upper := strings.ToUpper(err.Error())
 	if strings.Contains(upper, "TLS") || strings.Contains(upper, "X509") || strings.Contains(upper, "CERTIFICATE") {
 		return []string{
 			"TLS on this sink matches the server: managed Redis (AWS ElastiCache with in-transit encryption, Azure Cache, Upstash, Redis Cloud) usually needs TLS on, or a rediss:// address; a plain redis-server needs it off.",
@@ -257,6 +276,12 @@ func isLoopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// isHangUp reports whether err is the server closing the connection.
+func isHangUp(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
 func isTimeout(err error) bool {

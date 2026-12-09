@@ -15,8 +15,11 @@ sink (`pkg/comm/sink/redisset`, type `redis_set`) and as a mid-flow transformati
 - **A key/field/value whose token has no value on the record is refused**, so
   records missing the field never all overwrite one shared key.
 - A batch is built in full before anything is sent, then written in one MULTI
-  (`ApplyAll` -> `TxPipelined`), so a hash is never left without its expiry;
-  it returns every write that failed.
+  (`ApplyAll`: one caduceus `Client.Pipeline` of MULTI, the commands, EXEC, which
+  takes a dedicated pooled connection), so a hash is never left without its expiry.
+  `execErrors` reports every write that failed: a queue-time refusal in its own
+  reply slot, a run-time one (WRONGTYPE) inside EXEC's array, each named set/hset/
+  expire. SET NX answering nil is not an error. TTLs go as PX/PEXPIRE milliseconds.
 - The transformation keeps one client per connection, resolves the connection
   from secrets and env only, fails the record on a write error unless
   `onError` is `passthrough`, and passes the record on unchanged.

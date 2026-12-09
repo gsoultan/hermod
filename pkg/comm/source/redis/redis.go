@@ -16,11 +16,10 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
 
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
-	"github.com/redis/go-redis/v9"
 )
 
 // RedisSource implements the hermod.Source interface for Redis Streams.
@@ -52,19 +51,18 @@ func (s *RedisSource) init(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	cl := redis.NewClient(&redis.Options{
-		Addr:     s.addr,
-		Password: s.password,
-	})
+	cl, err := s.newClient()
+	if err != nil {
+		return err
+	}
 
-	// Create consumer group if it doesn't exist
-	err := cl.XGroupCreateMkStream(ctx, s.stream, s.group, "0").Err()
-	if err != nil && err.Error() != "BUSYGROUP Consumer Group name already exists" {
+	// Create the consumer group, and the stream with it, unless it exists.
+	if _, err := cl.Do(ctx, "XGROUP", "CREATE", s.stream, s.group, "0", "MKSTREAM"); err != nil && !isBusyGroup(err) {
 		cl.Close()
 		return fmt.Errorf("failed to create redis consumer group: %w", err)
 	}
 
-	if err := cl.Ping(ctx).Err(); err != nil {
+	if err := cl.Ping(ctx); err != nil {
 		cl.Close()
 		return err
 	}
@@ -80,6 +78,8 @@ func (s *RedisSource) init(ctx context.Context) error {
 }
 
 func (s *RedisSource) Read(ctx context.Context) (hermod.Message, error) {
+	ctx, cancel := bounded(ctx, readBlock+callTimeout)
+	defer cancel()
 	s.mu.Lock()
 	client := s.client
 	s.mu.Unlock()
@@ -93,26 +93,20 @@ func (s *RedisSource) Read(ctx context.Context) (hermod.Message, error) {
 		s.mu.Unlock()
 	}
 
-	streams, err := client.XReadGroup(ctx, &redis.XReadGroupArgs{
-		Group:    s.group,
-		Consumer: s.consumer,
-		Streams:  []string{s.stream, ">"},
-		Count:    1,
-		Block:    time.Second,
-	}).Result()
-
+	reply, err := client.Do(ctx, "XREADGROUP", "GROUP", s.group, s.consumer,
+		"COUNT", 1, "BLOCK", readBlock.Milliseconds(), "STREAMS", s.stream, ">")
 	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil, nil // No new data
-		}
 		return nil, fmt.Errorf("failed to read from redis stream: %w", err)
 	}
-
-	if len(streams) == 0 || len(streams[0].Messages) == 0 {
-		return nil, nil
+	entries, err := streamEntries(reply, s.stream)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read from redis stream: %w", err)
+	}
+	if len(entries) == 0 {
+		return nil, nil // No new data
 	}
 
-	xmsg := streams[0].Messages[0]
+	xmsg := entries[0]
 	msg := message.AcquireMessage()
 	msg.SetID(xmsg.ID)
 	applyStreamValues(msg, xmsg.Values)
@@ -162,6 +156,8 @@ func streamDataBytes(v any) ([]byte, bool) {
 }
 
 func (s *RedisSource) Ack(ctx context.Context, msg hermod.Message) error {
+	ctx, cancel := bounded(ctx, callTimeout)
+	defer cancel()
 	if msg == nil {
 		return nil
 	}
@@ -172,10 +168,13 @@ func (s *RedisSource) Ack(ctx context.Context, msg hermod.Message) error {
 	if client == nil {
 		return errors.New("redis client not initialized")
 	}
-	return client.XAck(ctx, s.stream, s.group, msg.ID()).Err()
+	_, err := client.Do(ctx, "XACK", s.stream, s.group, msg.ID())
+	return err
 }
 
 func (s *RedisSource) IsReady(ctx context.Context) error {
+	ctx, cancel := bounded(ctx, callTimeout)
+	defer cancel()
 	if err := s.Ping(ctx); err != nil {
 		return fmt.Errorf("redis connection failed: %w", err)
 	}
@@ -184,17 +183,17 @@ func (s *RedisSource) IsReady(ctx context.Context) error {
 	client := s.client
 	s.mu.Unlock()
 
-	var err error
 	if client == nil {
-		client = redis.NewClient(&redis.Options{
-			Addr:     s.addr,
-			Password: s.password,
-		})
-		defer client.Close()
+		c, err := s.newClient()
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		client = c
 	}
 
 	// Check if stream exists
-	exists, err := client.Exists(ctx, s.stream).Result()
+	exists, err := client.Exists(ctx, s.stream)
 	if err != nil {
 		return fmt.Errorf("failed to check redis stream '%s': %w", s.stream, err)
 	}
@@ -203,7 +202,7 @@ func (s *RedisSource) IsReady(ctx context.Context) error {
 	}
 
 	// Check if it's actually a stream
-	typeInfo, err := client.Type(ctx, s.stream).Result()
+	typeInfo, err := keyType(ctx, client, s.stream)
 	if err != nil {
 		return fmt.Errorf("failed to check redis key type for '%s': %w", s.stream, err)
 	}
@@ -215,21 +214,26 @@ func (s *RedisSource) IsReady(ctx context.Context) error {
 }
 
 func (s *RedisSource) Ping(ctx context.Context) error {
+	ctx, cancel := bounded(ctx, callTimeout)
+	defer cancel()
 	s.mu.Lock()
 	client := s.client
 	s.mu.Unlock()
 
 	if client == nil {
-		client = redis.NewClient(&redis.Options{
-			Addr:     s.addr,
-			Password: s.password,
-		})
-		defer client.Close()
+		c, err := s.newClient()
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		client = c
 	}
-	return client.Ping(ctx).Err()
+	return client.Ping(ctx)
 }
 
 func (s *RedisSource) Sample(ctx context.Context, table string) (hermod.Message, error) {
+	ctx, cancel := bounded(ctx, callTimeout)
+	defer cancel()
 	s.mu.Lock()
 	client := s.client
 	s.mu.Unlock()
@@ -244,7 +248,11 @@ func (s *RedisSource) Sample(ctx context.Context, table string) (hermod.Message,
 	}
 
 	// Use XRevRange to get the latest message from the stream without affecting consumer groups
-	msgs, err := client.XRevRangeN(ctx, s.stream, "+", "-", 1).Result()
+	reply, err := client.Do(ctx, "XREVRANGE", s.stream, "+", "-", "COUNT", 1)
+	if err != nil {
+		return nil, fmt.Errorf("failed to peek redis stream: %w", err)
+	}
+	msgs, err := parseEntries(reply)
 	if err != nil {
 		return nil, fmt.Errorf("failed to peek redis stream: %w", err)
 	}
@@ -269,9 +277,8 @@ func (s *RedisSource) Close() error {
 	defer s.mu.Unlock()
 
 	if s.client != nil {
-		err := s.client.Close()
+		s.client.Close()
 		s.client = nil
-		return err
 	}
 	return nil
 }

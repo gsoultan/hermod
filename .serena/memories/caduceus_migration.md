@@ -171,3 +171,24 @@ tidb's parser tests).
 - A panic in a COPY's source/reader/writer closes the connection instead of leaving it busy.
 - Opt-in, unused by Hermod: `PoolConfig.LeakTimeout`/`OnLeak` (root, mysql, mssql pools),
   `mssql.Config.OnNotice`, `mssql.Conn.Cancel` (Attention without closing the connection).
+
+**Step 5 — Redis (done, caduceus v0.2.7). go.mod no longer requires go-redis.** caduceus
+`redis` (pure Go, RESP3 with RESP2 fallback, TLS, ACL AUTH, SELECT, pipelines, a pool
+plus auto-pipelined shared connections) already had everything Hermod used, so nothing
+was added to caduceus. Every user: `pkg/infra/rediskv` (`NewClient(Conn) (*redis.Client,
+error)`, `Pool.Get` returns an error too), both Redis sinks, the Redis Set transformation,
+Redis Lookup (`clientReader`), the Redis state store and the Redis Stream source
+(`stream_reply.go` parses XREADGROUP as a RESP3 map or RESP2 pairs; `BUSYGROUP` by
+error kind). Things to know:
+- caduceus has **no default read timeout**: a call is bounded only by its context
+  (connect by `ConnectTimeout`, 10s). The state store and the stream source, which on
+  go-redis had its 3s read timeout, wrap a deadline-less context in 3s (a stream Read
+  4s: BLOCK 1s plus 3s). The sinks, Set step and Lookup already ran context-only.
+- `Client.Close()` returns nothing; `ErrNil` replaces `redis.Nil`; a reply error is
+  `*redis.Error{Kind, Message}`, text `"redis: KIND message"`; a broken connection is
+  `*redis.ConnError` (unwraps to the net error).
+- Commands that block or change connection state (XREADGROUP, MULTI/EXEC, ...) take a
+  pooled connection of their own automatically.
+- Tests still use miniredis (a fake server, test-only); it speaks HELLO 3.
+- Not added: the stream source still takes only addr and password (no TLS/user/db), as
+  before.

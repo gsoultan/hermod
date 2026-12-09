@@ -19,9 +19,9 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/gsoultan/caduceus/redis"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/rediskv"
-	"github.com/redis/go-redis/v9"
 )
 
 // RedisSetSink writes records to Redis keys.
@@ -44,7 +44,7 @@ func New(cfg map[string]string, formatter hermod.Formatter) (*RedisSetSink, erro
 	return &RedisSetSink{settings: s, formatter: formatter}, nil
 }
 
-// conn returns the client, opening it on first use. go-redis connects lazily,
+// conn returns the client, making it on first use. The client connects lazily,
 // so opening one costs nothing until a command is sent.
 func (s *RedisSetSink) conn() (*redis.Client, error) {
 	s.mu.Lock()
@@ -53,7 +53,11 @@ func (s *RedisSetSink) conn() (*redis.Client, error) {
 		return nil, errors.New("redis set sink is closed")
 	}
 	if s.client == nil {
-		s.client = rediskv.NewClient(s.settings.Conn)
+		c, err := rediskv.NewClient(s.settings.Conn)
+		if err != nil {
+			return nil, err
+		}
+		s.client = c
 	}
 	return s.client, nil
 }
@@ -103,7 +107,7 @@ func (s *RedisSetSink) Ping(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return rediskv.ExplainConnError(s.settings.Conn, c.Ping(ctx).Err())
+	return rediskv.ExplainConnError(s.settings.Conn, c.Ping(ctx))
 }
 
 func (s *RedisSetSink) Close() error {
@@ -113,7 +117,7 @@ func (s *RedisSetSink) Close() error {
 	if s.client == nil {
 		return nil
 	}
-	err := s.client.Close()
+	s.client.Close()
 	s.client = nil
-	return err
+	return nil
 }
