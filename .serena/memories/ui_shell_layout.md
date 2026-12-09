@@ -50,6 +50,8 @@
 - Every page except flow pages is framed by `.hermod-page` in Layout (max-width 1120px, centred), so
   every h1 starts at the same left edge. Pages inside it do not set their own `mx="auto"`.
 - Tables with two flexible columns give both `maxWidth: 0` so they share the width and truncate.
-  The Flows table has no Route column: the route rides under the name (`.hermod-route-under`).
+  The Flows table (Home and Flows) shows no route at all, by the owner's call: a long name wraps to
+  two lines (`.hermod-name-wrap`, line-clamp). On a phone it fits the screen (`TableCard phoneFit`):
+  cells marked `hermod-wide-col` hide and `hermod-fit-col` shrinks to content.
 - Form cards (My account) use `.hermod-account-row` (not `.hermod-form-row`, which is FormRow's): a 180px label column and the field, one column
   on phones. Release notes Markdown is parsed by `pages/system/releaseNotes.ts`, never shown raw.

@@ -61,13 +61,14 @@ beforeEach(() => {
 })
 
 describe('Flows', () => {
-  it('is a table: name, route, workspace, state, a switch and an arrow', async () => {
+  // No route: it squeezed the name, first as a column, then under the name.
+  it('is a table: name, workspace, state, a switch and an arrow, and no route', async () => {
     renderPage()
     const list = await screen.findByRole('table', { name: 'Flows' })
     const row = within(list).getAllByRole('row').slice(1)[0]
     expect(within(row).getByRole('link', { name: /Orders to warehouse/ })).toHaveAttribute('href', '/workflows/wf1')
-    expect(within(row).getByText('orders-db')).toBeInTheDocument()
-    expect(within(row).getByText('snowflake')).toBeInTheDocument()
+    expect(within(row).queryByText('orders-db')).toBeNull()
+    expect(within(row).queryByText('snowflake')).toBeNull()
     expect(within(row).getByText('Sales ops')).toBeInTheDocument()
     expect(within(row).getByText('Running')).toBeInTheDocument()
     expect(within(row).getByRole('switch', { name: 'Turn off Orders to warehouse' })).toBeChecked()

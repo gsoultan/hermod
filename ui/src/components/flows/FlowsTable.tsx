@@ -1,18 +1,15 @@
-import { Box, Checkbox, Switch, Table, Text, VisuallyHidden } from '@mantine/core';
-import { IconArrowRight, IconChevronRight } from '@tabler/icons-react';
+import { Checkbox, Switch, Table, Text, VisuallyHidden } from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import type { Workflow } from '@/types';
 import { StatePill } from '@/components/rows';
 import { LinkRow, TableCard } from '@/components/table/TableCard';
-import { Endpoint } from '@/components/connections/ConnectionLogo';
-import { ago, flowEnds, rateText } from '@/pages/workflows/flowsModel';
+import { ago, rateText } from '@/pages/workflows/flowsModel';
 import { flowState } from './FlowRow';
 
 interface FlowsTableProps {
   flows: Workflow[];
-  /** Sources and sinks by id, to draw each route with its ends' marks. */
-  connections: Record<string, { name: string; type?: string }>;
   rates: Record<string, number>;
   lastEvent: Record<string, number>;
   now?: number;
@@ -35,20 +32,20 @@ function stateNote(flow: Workflow): string | null {
 }
 
 /**
- * Flows as a table: name, route (source → sink, each with its type's mark),
- * state, throughput, when it last moved, and optionally a switch, a ⋯ and a
+ * Flows as a table: name, state, throughput, when it last moved, and optionally a switch, a ⋯ and a
  * selection box. Home shows the first few; Flows shows them all.
  */
-export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.now(), onToggle, togglingId, selection, menu, detail }: FlowsTableProps) {
+export function FlowsTable({ flows, rates, lastEvent, now = Date.now(), onToggle, togglingId, selection, menu, detail }: FlowsTableProps) {
   const allSelected = selection && flows.length > 0 && flows.every((f) => selection.selected.includes(f.id));
   return (
     <TableCard
       label="Flows"
       minWidth={860}
+      phoneFit
       head={(
         <Table.Tr>
           {selection && (
-            <Table.Th w={44}>
+            <Table.Th w={44} className="hermod-wide-col">
               <Checkbox
                 size="xs"
                 aria-label="Select every flow shown"
@@ -58,29 +55,28 @@ export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.no
               />
             </Table.Th>
           )}
-          {/* The route rides under the name rather than in a column of its
-              own: as a column, a long route kept its whole width and the name
-              shrank to "Mu…". The name now has all the width the fixed
-              columns leave. */}
+          {/* No route, in a column or under the name: as a column a long
+              route kept its whole width and the name shrank to "Mu…", and
+              under the name it still crowded the row. The name has all the
+              width the fixed columns leave. */}
           <Table.Th>Name</Table.Th>
-          <Table.Th w={120}>Status</Table.Th>
-          <Table.Th w={100} className="hermod-num">Throughput</Table.Th>
-          <Table.Th w={110}>Last event</Table.Th>
-          {onToggle && <Table.Th w={56}><VisuallyHidden>On</VisuallyHidden></Table.Th>}
-          {menu && <Table.Th w={44}><VisuallyHidden>More</VisuallyHidden></Table.Th>}
+          <Table.Th w={120} className="hermod-fit-col">Status</Table.Th>
+          <Table.Th w={100} className="hermod-num hermod-wide-col">Throughput</Table.Th>
+          <Table.Th w={110} className="hermod-wide-col">Last event</Table.Th>
+          {onToggle && <Table.Th w={56} className="hermod-wide-col"><VisuallyHidden>On</VisuallyHidden></Table.Th>}
+          {menu && <Table.Th w={44} className="hermod-wide-col"><VisuallyHidden>More</VisuallyHidden></Table.Th>}
           <Table.Th className="hermod-chev"><VisuallyHidden>Open</VisuallyHidden></Table.Th>
         </Table.Tr>
       )}
     >
       {flows.map((flow) => {
         const state = flowState(flow);
-        const ends = flowEnds(flow, connections);
-        const note = stateNote(flow);
+                const note = stateNote(flow);
         const isSelected = selection?.selected.includes(flow.id);
         return (
           <LinkRow key={flow.id} to="/workflows/$id" params={{ id: flow.id }} selected={isSelected}>
             {selection && (
-              <Table.Td>
+              <Table.Td className="hermod-wide-col">
                 <Checkbox
                   size="xs"
                   aria-label={`Select ${flow.name}`}
@@ -90,36 +86,19 @@ export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.no
               </Table.Td>
             )}
             <Table.Td style={{ maxWidth: 0 }}>
-              <Text component={Link} to="/workflows/$id" params={{ id: flow.id } as never} className="hermod-name" truncate="end" display="block" title={flow.name}>
+              <Text component={Link} to="/workflows/$id" params={{ id: flow.id } as never} className="hermod-name hermod-name-wrap" title={flow.name}>
                 {flow.name}
               </Text>
-              <Box className="hermod-route hermod-route-under">
-                {ends.from || ends.to ? (
-                  <>
-                    {ends.from ? <Endpoint type={ends.from.type} name={ends.from.name} /> : <Text inherit>no source yet</Text>}
-                    <IconArrowRight size={13} aria-label="to" style={{ flex: 'none' }} />
-                    {ends.to ? <Endpoint type={ends.to.type} name={ends.to.name} /> : <Text inherit>no sink yet</Text>}
-                    {ends.moreSinks > 0 && <Text inherit style={{ flex: 'none' }}>+{ends.moreSinks}</Text>}
-                  </>
-                ) : (
-                  <Text inherit>No steps yet</Text>
-                )}
-                {detail?.(flow) && (
-                  <>
-                    <span aria-hidden style={{ flex: 'none' }}>·</span>
-                    <Text inherit style={{ flex: 'none' }}>{detail(flow)}</Text>
-                  </>
-                )}
-              </Box>
+              {detail?.(flow) && <Text className="hermod-sub" truncate="end">{detail(flow)}</Text>}
             </Table.Td>
-            <Table.Td>
+            <Table.Td className="hermod-fit-col">
               <StatePill tone={state.tone} quiet>{state.label}</StatePill>
               {note && <Text className="hermod-sub">{note}</Text>}
             </Table.Td>
-            <Table.Td className="hermod-num">{flow.active ? rateText(rates[flow.id]) : '—'}</Table.Td>
-            <Table.Td className="hermod-sub">{ago(lastEvent[flow.id], now)}</Table.Td>
+            <Table.Td className="hermod-num hermod-wide-col">{flow.active ? rateText(rates[flow.id]) : '—'}</Table.Td>
+            <Table.Td className="hermod-sub hermod-wide-col">{ago(lastEvent[flow.id], now)}</Table.Td>
             {onToggle && (
-              <Table.Td>
+              <Table.Td className="hermod-wide-col">
                 <Switch
                   size="sm"
                   checked={flow.active}
@@ -129,7 +108,7 @@ export function FlowsTable({ flows, connections, rates, lastEvent, now = Date.no
                 />
               </Table.Td>
             )}
-            {menu && <Table.Td>{menu(flow)}</Table.Td>}
+            {menu && <Table.Td className="hermod-wide-col">{menu(flow)}</Table.Td>}
             <Table.Td className="hermod-chev"><IconChevronRight size={16} aria-hidden /></Table.Td>
           </LinkRow>
         );
