@@ -8,7 +8,6 @@
 // It is proprietary and confidential to Gembit Soultan Shirazi.
 // There is no warranty of any kind; it is provided "AS IS".
 
-
 package api
 
 import "testing"
