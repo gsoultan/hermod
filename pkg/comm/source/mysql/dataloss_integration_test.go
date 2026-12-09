@@ -338,7 +338,12 @@ func (r *myRig) purgeAll() {
 	var file string
 	var pos int64
 	var a, b, c any
-	if err := r.db.QueryRowContext(context.Background(), "SHOW MASTER STATUS").Scan(&file, &pos, &a, &b, &c); err != nil {
+	// SHOW BINARY LOG STATUS from 8.2; 8.4 removed SHOW MASTER STATUS.
+	err := r.db.QueryRowContext(context.Background(), "SHOW BINARY LOG STATUS").Scan(&file, &pos, &a, &b, &c)
+	if err != nil {
+		err = r.db.QueryRowContext(context.Background(), "SHOW MASTER STATUS").Scan(&file, &pos, &a, &b, &c)
+	}
+	if err != nil {
 		r.t.Fatal(err)
 	}
 	deadline := time.Now().Add(30 * time.Second)

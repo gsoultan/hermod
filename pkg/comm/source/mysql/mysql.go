@@ -419,6 +419,26 @@ type mysqlEventHandler struct {
 	canal.DummyEventHandler
 	source *MySQLSource
 	gen    uint64
+	// opened is set by a transaction's GTID event and cleared by the next
+	// synced position. Only the reader's goroutine touches it.
+	opened bool
+}
+
+// OnGTID marks the start of a transaction: the next statement canal reports
+// as synced is its BEGIN.
+func (h *mysqlEventHandler) OnGTID(*replication.EventHeader, mysql.BinlogGTIDEvent) error {
+	h.opened = true
+	return nil
+}
+
+// beginOfTransaction reports whether a synced position is the BEGIN that
+// follows a GTID event. canal reports any parsed query as synced, BEGIN
+// included, but resuming there starts inside the transaction, past its GTID.
+// A DDL after a GTID is a statement of its own and is forced.
+func (h *mysqlEventHandler) beginOfTransaction(header *replication.EventHeader, force bool) bool {
+	opened := h.opened
+	h.opened = false
+	return opened && !force && header != nil && header.EventType == replication.QUERY_EVENT
 }
 
 // Hermod's binlog reader settings: see init.
@@ -443,7 +463,10 @@ func (m *MySQLSource) retireReader(c *canal.Canal) {
 
 // OnPosSynced records a position a reader may resume from: a commit, a
 // rotation or a statement, never the middle of a transaction.
-func (h *mysqlEventHandler) OnPosSynced(_ *replication.EventHeader, pos mysql.Position, _ mysql.GTIDSet, _ bool) error {
+func (h *mysqlEventHandler) OnPosSynced(header *replication.EventHeader, pos mysql.Position, _ mysql.GTIDSet, force bool) error {
+	if h.beginOfTransaction(header, force) {
+		return nil
+	}
 	m := h.source
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -786,19 +809,24 @@ func (m *MySQLSource) Close() error {
 	m.closeOnce.Do(func() { close(m.done) })
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	// Stop the backfill before the handle it reads through is closed, so a
 	// cancelled source does not leave a goroutine scanning tables.
 	if m.backfillCancel != nil {
 		m.backfillCancel()
 		m.backfillCancel = nil
 	}
+	c := m.canal
+	m.mu.Unlock()
 
-	if m.canal != nil {
-		m.canal.Close()
+	// Outside the lock: canal.Close reports the position it stopped at
+	// through OnPosSynced, which takes m.mu, so closing it under the lock
+	// deadlocked.
+	if c != nil {
+		c.Close()
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.db != nil {
 		err := m.db.Close()
 		m.db = nil
