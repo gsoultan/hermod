@@ -63,15 +63,33 @@ export default defineConfig(({ command }) => ({
         // were excluded, which left a freshly installed app with no icon until
         // it next reached the network.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/streams/, /^\/metrics/, /^\/livez/, /^\/readyz/],
-        // Deliberately empty. The precache above covers the whole shell, and
-        // every asset URL is content-hashed, so Workbox stores them with
+        // No precached navigation fallback. It answered every page load from the
+        // shell the worker installed, so the first load after an update showed
+        // the previous release (an old Flows table, after the upgrade that
+        // removed it) until a second reload. Pages come from the network
+        // first; see runtimeCaching.
+        navigateFallback: null,
+        // Only page loads, below. The precache covers the rest of the shell,
+        // and every asset URL is content-hashed, so Workbox stores them with
         // revision:null and a deploy re-fetches only the chunks whose hash
-        // actually changed — not the full 2.3MB. Anything dynamic here is live
-        // pipeline state, where a cached answer would show a stopped workflow
-        // as running.
-        runtimeCaching: [],
+        // actually changed. Nothing dynamic is cached: that is live pipeline
+        // state, where a cached answer would show a stopped workflow as running.
+        runtimeCaching: [
+          {
+            // A page load asks the server first, so it always gets the
+            // release the server runs, and falls back to the last shell it
+            // saw only when the server cannot be reached. Every route is the
+            // same index.html, so they share one cache entry.
+            urlPattern: ({ request, url }) => request.mode === 'navigate'
+              && !/^\/(api|streams|metrics|livez|readyz)(\/|$)/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'hermod-shell',
+              networkTimeoutSeconds: 5,
+              plugins: [{ cacheKeyWillBeUsed: async () => '/index.html' }],
+            },
+          },
+        ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       manifest: {

@@ -62,6 +62,9 @@
   editor holds unsaved changes (`useUnsavedChanges` and `registerUnsavedCheck`). `vite:preloadError`
   reloads once a minute at most. The server answers a missing file with a 404, never index.html
   (`servesIndexForMissingPath`), so a deleted old chunk is a failed import, not a MIME error.
+- Page loads are NetworkFirst in the service worker (cache `hermod-shell`, one key `/index.html`,
+  5 s timeout); there is no precached `navigateFallback`. With the fallback, the first load after
+  an upgrade rendered the previous release from the precache. Offline still loads the last shell.
 
 ## Flow tabs (Traces, Logs, Tuning)
 - Logs: `tabs/FlowLogsTable.tsx` on TableCard with `phoneFit`; levels are quiet StatePills (ERROR err, WARN warn, INFO info, DEBUG off).
