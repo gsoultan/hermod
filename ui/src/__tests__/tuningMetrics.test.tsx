@@ -55,7 +55,7 @@ describe('TuningMetrics', () => {
     expect(tile('Throughput')).toHaveTextContent('12.5 msg/s')
     expect(within(tile('Error rate')).getByText('25.00%')).toBeInTheDocument()
     expect(within(tile('Backpressure')).getByText('75%')).toBeInTheDocument()
-    expect(within(tile('Avg latency')).getByText('3 ms')).toBeInTheDocument()
+    expect(within(tile('Average latency')).getByText('3 ms')).toBeInTheDocument()
     expect(within(tile('Processed')).getByText('1,200')).toBeInTheDocument()
     expect(within(tile('Dead-lettered')).getByText('3')).toBeInTheDocument()
   })

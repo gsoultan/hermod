@@ -62,3 +62,9 @@
   editor holds unsaved changes (`useUnsavedChanges` and `registerUnsavedCheck`). `vite:preloadError`
   reloads once a minute at most. The server answers a missing file with a 404, never index.html
   (`servesIndexForMissingPath`), so a deleted old chunk is a failed import, not a MIME error.
+
+## Flow tabs (Traces, Logs, Tuning)
+- Logs: `tabs/FlowLogsTable.tsx` on TableCard with `phoneFit`; levels are quiet StatePills (ERROR err, WARN warn, INFO info, DEBUG off).
+- Traces: list rows `.hermod-trace-row` (selected = inset primary bar); journey steps (`traces/JourneyStep.tsx`) sit on a hairline timeline with a dot, name in sentence case, "Input"/"Output" labels. Heading is "Journey" (h2).
+- Tuning: each block is a `tabs/TuningSection` (h2 + lede + card; `bare` when the content brings its own cards). Live readings reuse Home's `.hermod-stats` strip (`.hermod-stats-6`: 6/3/2 across); Sinks and Steps are TableCards; breaker and impact are quiet StatePills.
+- Never pass `style` to StatePill: it replaces the pill's own style and drops the dot. Wrap it in a Box instead.

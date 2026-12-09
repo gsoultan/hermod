@@ -1,3 +1,4 @@
+import './tabs/flowTabs.css';
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
 import { PausedOnFailureCard } from '@/components/flows/PausedOnFailureCard';
@@ -10,9 +11,9 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { 
-  Title, Button, Group, Paper, Stack, Text, Box, Divider, Badge, ScrollArea, Flex,
+  Title, Button, Group, Paper, Stack, Text, Box, Badge, ScrollArea, Flex,
   Table, ActionIcon, Tooltip, Pagination, TextInput, Tabs, Modal, Code, Menu,
-  useMantineColorScheme, Loader, UnstyledButton, Alert
+  Loader, UnstyledButton, Alert
 } from '@mantine/core';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -22,8 +23,11 @@ import { formatDateTime } from '@/utils/dateUtils';
 import { JourneyStep, type TraceStep } from './traces/JourneyStep';
 import { traceOutcome, type SinkNode } from './traces/traceOutcome';
 import { TraceListStatus, TraceOutcomeBanner } from './traces/TraceOutcome';
+import { FlowLogsTable } from './tabs/FlowLogsTable';
+import { TuningSection } from './tabs/TuningSection';
+import { ago } from './flowsModel';
 import { 
-  IconArrowLeft, IconRotateDot, IconChevronRight, IconClock, IconCopy, IconDots, IconEye, IconHistory, IconInfoCircle, IconPencil, IconRefresh, IconSearch, IconTimeline,
+  IconArrowLeft, IconRotateDot, IconChevronRight, IconClock, IconCopy, IconDots, IconHistory, IconInfoCircle, IconPencil, IconRefresh, IconSearch, IconTimeline,
   IconPlayerPlay, IconFirstAidKit, IconShieldLock, IconTrash, IconChevronDown, IconSettings, IconEraser, IconRoute,
   IconDownload
 } from '@tabler/icons-react';
@@ -185,8 +189,6 @@ export function WorkflowDetailPage() {
     },
     enabled: !!selectedTraceID,
   });
-  const { colorScheme } = useMantineColorScheme();
-  const isDark = colorScheme === 'dark';
   const phone = useMediaQuery('(max-width: 47.99em)');
   
   // Logs state
@@ -664,44 +666,35 @@ export function WorkflowDetailPage() {
               <Box className="hermod-traces" data-pane={phone && selectedTraceID ? 'journey' : 'list'}>
                 <Box className="hermod-traces-list">
                   <Stack gap={0} h="100%">
-                    <Box p="md" style={{ borderBottom: `1px solid ${isDark ? 'var(--mantine-color-dark-4)' : 'var(--mantine-color-gray-3)'}` }}>
-                      <Text fw={700} size="sm">Recent Traces</Text>
+                    <Box className="hermod-traces-head">
+                      <Text fw={600} size="sm">Recent traces</Text>
                     </Box>
                     <FillScrollArea>
                       {isTracesLoading ? (
                         <Group justify="center" p="xl"><Loader size="sm" /></Group>
                       ) : (traces as any)?.length === 0 ? (
-                        <Text p="md" size="sm" c="dimmed" ta="center">No traces found.</Text>
+                        <Text p="md" size="sm" c="dimmed" ta="center">No traces yet. Each message this flow handles leaves one.</Text>
                       ) : (Array.isArray(traces) ? (traces as any[]).map((t: any) => (
-                        <UnstyledButton 
-                          key={t.message_id} 
+                        <UnstyledButton
+                          key={t.message_id}
+                          className="hermod-trace-row"
+                          data-selected={selectedTraceID === t.message_id || undefined}
                           onClick={() => setSelectedTraceID(t.message_id)}
-                          p="sm"
-                          style={{ 
-                            width: '100%', 
-                            borderBottom: `1px solid ${isDark ? 'var(--mantine-color-dark-4)' : 'var(--mantine-color-gray-2)'}`,
-                            backgroundColor: selectedTraceID === t.message_id ? (isDark ? 'var(--mantine-color-dark-5)' : 'var(--mantine-color-blue-0)') : 'transparent'
-                          }}
                         >
-                          <Group justify="space-between" wrap="nowrap">
-                            <Box style={{ flex: 1, overflow: 'hidden' }}>
-                              <Text size="sm" fw={600} truncate>{t.message_id}</Text>
-                              <Text size="xs" c="dimmed">{formatDateTime(t.created_at)}</Text>
-                            </Box>
-                            <TraceListStatus errorCount={t.error_count} />
-                            <IconChevronRight size="1rem" color="var(--mantine-color-gray-5)" />
-                          </Group>
+                          <Box style={{ flex: 1, minWidth: 0 }}>
+                            <Text className="hermod-mono" truncate title={t.message_id}>{t.message_id}</Text>
+                            <Text className="hermod-sub" title={formatDateTime(t.created_at)}>{ago(Date.parse(t.created_at), Date.now())}</Text>
+                          </Box>
+                          <TraceListStatus errorCount={t.error_count} />
+                          <IconChevronRight size={16} aria-hidden style={{ flex: 'none', color: 'var(--mantine-color-dimmed)' }} />
                         </UnstyledButton>
                       )) : null)}
                     </FillScrollArea>
-                    <Group
-                      justify="space-between"
-                      p="xs"
-                      style={{ borderTop: `1px solid ${isDark ? 'var(--mantine-color-dark-4)' : 'var(--mantine-color-gray-3)'}` }}
-                    >
+                    <Group justify="space-between" className="hermod-traces-foot">
                       <Button
                         size="xs"
-                        variant="default"
+                        variant="subtle"
+                        color="gray"
                         leftSection={<IconArrowLeft size="0.9rem" />}
                         disabled={traceCursors.length === 0 || isTracesLoading}
                         onClick={() => setTraceCursors((c) => c.slice(0, -1))}
@@ -711,7 +704,8 @@ export function WorkflowDetailPage() {
                       <Text size="xs" c="dimmed">Page {traceCursors.length + 1}</Text>
                       <Button
                         size="xs"
-                        variant="default"
+                        variant="subtle"
+                        color="gray"
                         rightSection={<IconChevronRight size="0.9rem" />}
                         disabled={!Array.isArray(traces) || (traces as any[]).length < TRACES_PER_PAGE || isTracesLoading}
                         onClick={() => {
@@ -749,17 +743,17 @@ export function WorkflowDetailPage() {
                     ) : selectedTrace ? (
                       <Stack gap={phone ? 'md' : 'xl'}>
                         <Box miw={0}>
-                          <Title order={phone ? 5 : 4} mb={phone ? 2 : 'xs'}>Message Journey</Title>
-                          <Text size={phone ? 'xs' : 'sm'} c="dimmed" truncate>Tracking ID: <Code>{selectedTraceID}</Code></Text>
+                          <Text component="h2" className="hermod-journey-title">Journey</Text>
+                          <Text fz={12.5} c="dimmed" truncate className="hermod-mono" title={selectedTraceID}>{selectedTraceID}</Text>
                         </Box>
 
                         {selectedOutcome && (
                           <TraceOutcomeBanner outcome={selectedOutcome} nodeName={(nid) => nodeNameById.get(nid) || sinkNodes.find((sn) => sn.refId === nid)?.name} />
                         )}
 
-                        {/* Inset by half a marker: each step's marker hangs
-                            13px left of its line and the scroll area clips it. */}
-                        <Stack gap={0} pl={phone ? 12 : 14}>
+                        {/* Inset by half a dot: each step's dot hangs left of
+                            its line and the scroll area would clip it. */}
+                        <Stack gap={0} pl={4}>
                           {Array.isArray((selectedTrace as any)?.steps) && ((selectedTrace as any).steps as TraceStep[]).map((step, idx) => (
                             <JourneyStep key={idx} step={step} nodeName={nodeNameById.get(step.node_id)} compact={!!phone} editorHref={`/workflows/${encodeURIComponent(id)}/edit`} />
                           ))}
@@ -832,54 +826,41 @@ export function WorkflowDetailPage() {
               <WorkflowDebugger workflowId={id} />
             </Tabs.Panel>
 
-            <Tabs.Panel value="tuning" p="md" style={{ flex: 1, overflow: 'hidden' }}>
+            <Tabs.Panel value="tuning" style={{ flex: 1, overflow: 'hidden' }}>
               <ScrollArea h="100%">
-                <Stack gap="xl">
-                  <Box>
-                    <Title order={4} mb="xs">Stability and optimization</Title>
-                    <Text size="sm" c="dimmed">Live readings from the running engine, refreshed every second.</Text>
-                  </Box>
-
-                  <TuningMetrics
-                    active={Boolean(workflow.active)}
-                    status={engineStatus}
-                    nodeNames={nodeNameById}
-                    connectionNames={connectionNames}
-                  />
-                  <Divider />
-                  <Box>
-                    <Title order={4} mb="xs">Recommendations</Title>
-                    <Text size="sm" c="dimmed" mb="md">What Hermod would change to make this flow faster or steadier, read from its recent readings. Nothing changes on its own.</Text>
+                {/* One column of titled cards, like My account: it was five
+                    full-width headings and dividers, a wall of text. */}
+                <Box className="hermod-tuning">
+                  <TuningSection bare id="tuning-live" title="Live readings" lede="From the running engine, refreshed every second.">
+                    <TuningMetrics
+                      active={Boolean(workflow.active)}
+                      status={engineStatus}
+                      nodeNames={nodeNameById}
+                      connectionNames={connectionNames}
+                    />
+                  </TuningSection>
+                  <TuningSection id="tuning-recommendations" title="Recommendations" lede="What Hermod would change to make this flow faster or steadier. Nothing changes on its own.">
                     <Recommendations workflowId={id} canApply={canEdit} report={insights.data} isLoading={insights.isLoading} error={insights.error as Error | null} />
-                  </Box>
-                  <Divider />
-                  <Box>
-                    <Title order={4} mb="xs">Databases</Title>
-                    <Text size="sm" c="dimmed" mb="md">What Hermod did by itself on each database this flow reaches, and what only you can change.</Text>
+                  </TuningSection>
+                  <TuningSection id="tuning-databases" title="Databases" lede="What Hermod did by itself on each database this flow reaches, and what only you can change.">
                     <DatabaseCards workflowId={id} nodeNames={nodeNameById} enabled={activeTab === 'tuning'} />
-                  </Box>
-                  <Divider />
-                  <Box>
-                    <Title order={4} mb="xs">Lookup queries and indexes</Title>
-                    <Text size="sm" c="dimmed" mb="md">Hermod plans each DB Lookup step&apos;s query on its source, without running it, and says which index it uses, of what type, and which would serve it better. Nothing changes on its own.</Text>
+                  </TuningSection>
+                  <TuningSection id="tuning-lookups" title="Lookup queries and indexes" lede="Hermod plans each DB Lookup query without running it, and says which index would serve it better.">
                     <LookupPlans workflowId={id} canCheck={canEdit} />
-                  </Box>
-                  <Divider />
+                  </TuningSection>
                   {/* Proposals and Optimization were two tabs; both are Hermod suggesting how the flow could run better, so they are one. */}
-                  <Box>
-                    <Title order={4} mb="xs">Suggested fixes</Title>
-                    <Text size="sm" c="dimmed" mb="md">Settings changes Hermod proposes, after repeated failures or from a recommendation above. Nothing changes until an editor approves one.</Text>
+                  <TuningSection id="tuning-fixes" title="Suggested fixes" lede="Settings changes Hermod proposes after repeated failures. Nothing changes until an editor approves one.">
                     {activeTab === 'tuning' && <ProposalsPanel workflowId={id} canDecide={canEdit} />}
-                  </Box>
-                </Stack>
+                  </TuningSection>
+                </Box>
               </ScrollArea>
             </Tabs.Panel>
 
             <Tabs.Panel value="logs" p="md" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                <Stack gap="md" style={{ height: '100%' }}>
                   <Group justify="space-between">
-                    <TextInput 
-                      placeholder="Search logs..." 
+                    <TextInput
+                      placeholder="Search logs"
                       leftSection={<IconSearch size="0.8rem" />}
                       value={search}
                       onChange={(e) => {
@@ -891,10 +872,10 @@ export function WorkflowDetailPage() {
                     />
                     <Group>
                        {activePage === 1 && !search && (
-                         <Badge variant="dot" color="green" size="sm">Live</Badge>
+                         <StatePill tone="ok" quiet>Live</StatePill>
                        )}
                        <Tooltip label="Refresh">
-                          <ActionIcon aria-label="Refresh workflow logs" variant="light" onClick={() => queryClient.invalidateQueries({ queryKey: ['logs', 'workflow', id] })} loading={isLogsFetching}>
+                          <ActionIcon aria-label="Refresh workflow logs" variant="default" size="lg" onClick={() => queryClient.invalidateQueries({ queryKey: ['logs', 'workflow', id] })} loading={isLogsFetching}>
                             <IconRefresh size="1rem" />
                           </ActionIcon>
                        </Tooltip>
@@ -902,51 +883,7 @@ export function WorkflowDetailPage() {
                   </Group>
 
                   <FillScrollArea>
-                    <Table.ScrollContainer minWidth={700}>
-                      <Table verticalSpacing="xs" layout="fixed">
-                      <Table.Thead>
-                        <Table.Tr>
-                          <Table.Th w={180}>Timestamp</Table.Th>
-                          <Table.Th w={100}>Level</Table.Th>
-                          <Table.Th>Message</Table.Th>
-                          <Table.Th w={150}>Action</Table.Th>
-                          <Table.Th w={50}></Table.Th>
-                        </Table.Tr>
-                      </Table.Thead>
-                      <Table.Tbody>
-                        {Array.isArray(logs) && logs.map((log: any) => (
-                          <Table.Tr key={log.id}>
-                            <Table.Td>
-                              <Text size="xs" truncate="end">{formatDateTime(log.timestamp)}</Text>
-                            </Table.Td>
-                            <Table.Td>
-                              <Badge color={getLevelColor(log.level)} variant="light" size="sm">
-                                {log.level}
-                              </Badge>
-                            </Table.Td>
-                            <Table.Td>
-                              <Text size="sm" fw={500} truncate="end" title={log.message}>{log.message}</Text>
-                            </Table.Td>
-                            <Table.Td>
-                              {log.action && <Badge variant="outline" size="xs">{log.action}</Badge>}
-                            </Table.Td>
-                            <Table.Td>
-                              <ActionIcon aria-label="View log details" variant="subtle" onClick={() => viewDetails(log)}>
-                                <IconEye size="1rem" />
-                              </ActionIcon>
-                            </Table.Td>
-                          </Table.Tr>
-                        ))}
-                        {logs.length === 0 && !isLogsFetching && (
-                          <Table.Tr>
-                            <Table.Td colSpan={5}>
-                              <Text ta="center" c="dimmed" py="xl">No logs found for this workflow.</Text>
-                            </Table.Td>
-                          </Table.Tr>
-                        )}
-                      </Table.Tbody>
-                    </Table>
-                    </Table.ScrollContainer>
+                    <FlowLogsTable logs={Array.isArray(logs) ? logs : []} onOpen={viewDetails} />
                   </FillScrollArea>
 
                   {totalPages > 1 && (

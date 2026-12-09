@@ -1,0 +1,47 @@
+/* The flow page's Traces and Tuning tabs. Loaded with the page, not on the
+   login route, so it does not count against the critical-path budget. */
+.hermod-traces-head { padding: 14px 16px 10px; }
+.hermod-traces-foot { padding: 8px 10px; border-top: 1px solid var(--hermod-line); }
+.hermod-trace-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 16px; border-top: 1px solid var(--hermod-line);
+}
+.hermod-trace-row:hover { background: var(--hermod-hover); }
+.hermod-trace-row[data-selected] { background: var(--hermod-hover); box-shadow: inset 2px 0 0 var(--mantine-primary-color-filled); }
+.hermod-trace-row .hermod-mono { font-family: var(--mantine-font-family-monospace); font-size: 12.5px; }
+.hermod-trace-row .hermod-sub { color: var(--mantine-color-dimmed); font-size: 12.5px; }
+
+/* A flow's Tuning tab: one column of titled cards, like My account. */
+.hermod-tuning { max-width: 880px; padding: 4px 24px 40px; }
+.hermod-tuning-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+.hermod-tuning-lede { font-size: 13px; color: var(--mantine-color-dimmed); }
+.hermod-tuning-card { padding: 16px 18px; }
+.hermod-tuning-card:has(> :only-child:is(p)) { color: var(--mantine-color-dimmed); }
+@media (max-width: 47.99em) { .hermod-tuning { padding: 4px 12px 32px; } }
+
+/* Tuning's live readings: Home's figure strip, six across, then three, then two. */
+.hermod-stats.hermod-stats-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.hermod-stats-6 .hermod-stat-value[data-alert] { color: var(--mantine-color-red-6); }
+@media (max-width: 75em) {
+  .hermod-stats.hermod-stats-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hermod-stats-6 .hermod-stat:nth-child(n) { border-left: 1px solid var(--hermod-line); border-top: 0; }
+  .hermod-stats-6 .hermod-stat:nth-child(3n + 1) { border-left: 0; }
+  .hermod-stats-6 .hermod-stat:nth-child(n + 4) { border-top: 1px solid var(--hermod-line); }
+}
+@media (max-width: 48em) {
+  .hermod-stats.hermod-stats-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hermod-stats-6 .hermod-stat:nth-child(n) { border-left: 1px solid var(--hermod-line); border-top: 0; }
+  .hermod-stats-6 .hermod-stat:nth-child(2n + 1) { border-left: 0; }
+  .hermod-stats-6 .hermod-stat:nth-child(n + 3) { border-top: 1px solid var(--hermod-line); }
+}
+
+/* A trace's journey: a hairline timeline, a small dot per step, quiet cards. */
+.hermod-journey-step { position: relative; padding: 0 0 16px 22px; border-left: 1px solid var(--hermod-line); margin-left: 5px; }
+.hermod-journey-step:last-child { border-left-color: transparent; }
+.hermod-journey-dot { position: absolute; left: -5px; top: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--mantine-color-green-6); box-shadow: 0 0 0 3px var(--mantine-color-body); }
+.hermod-journey-step[data-failed] .hermod-journey-dot { background: var(--mantine-color-red-6); }
+.hermod-journey-step[data-compact] { padding-left: 16px; }
+.hermod-journey-step .hermod-name { font-weight: 500; }
+.hermod-journey-step .hermod-mono { font-family: var(--mantine-font-family-monospace); font-size: 12px; }
+.hermod-payload { background: var(--hermod-subtle); }
+.hermod-journey-title { font-size: 16px; font-weight: 600; margin: 0 0 2px; }

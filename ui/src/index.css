@@ -470,7 +470,7 @@
    journey. Both panes are bounded by the tab so each scrolls on its own. */
 .hermod-traces {
   display: grid;
-  grid-template-columns: minmax(16rem, 1fr) 2fr;
+  grid-template-columns: minmax(18rem, 26rem) 1fr;
   height: 100%;
   min-height: 0;
 }
@@ -481,7 +481,7 @@
   min-width: 0;
   min-height: 0;
 }
-.hermod-traces-list { border-right: 1px solid var(--mantine-color-default-border); }
+.hermod-traces-list { border-right: 1px solid var(--hermod-line); background: var(--hermod-sidebar); }
 /* On a phone one pane at a time, at full width: the list, then the journey. */
 @media (max-width: 47.99em) {
   .hermod-traces { grid-template-columns: 1fr; }

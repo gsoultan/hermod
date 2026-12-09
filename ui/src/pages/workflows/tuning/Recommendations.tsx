@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Alert, Badge, Box, Button, Group, Loader, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core'
+import { Alert, Box, Button, Group, Loader, Paper, SimpleGrid, Stack, Text } from '@mantine/core'
+import { StatePill, type Tone } from '@/components/rows'
 import { IconAlertCircle, IconBulb, IconCircleCheck, IconHourglass, IconSparkles, IconTool } from '@tabler/icons-react'
 import { explainInsights, type Insight, type InsightSeverity, type InsightsReport } from '@/lib/insights'
 import { proposalsKey, proposeFix } from '@/lib/proposals'
@@ -16,10 +17,10 @@ interface RecommendationsProps {
 
 const count = new Intl.NumberFormat()
 
-const severity: Record<InsightSeverity, { label: string; color: string }> = {
-  high: { label: 'High impact', color: 'red' },
-  medium: { label: 'Medium impact', color: 'orange' },
-  low: { label: 'Low impact', color: 'gray' },
+const severity: Record<InsightSeverity, { label: string; tone: Tone }> = {
+  high: { label: 'High impact', tone: 'err' },
+  medium: { label: 'Medium impact', tone: 'warn' },
+  low: { label: 'Low impact', tone: 'off' },
 }
 const rank: Record<InsightSeverity, number> = { high: 0, medium: 1, low: 2 }
 
@@ -127,11 +128,11 @@ function Explain({ workflowId }: { workflowId: string }) {
 function FindingCard({ finding, workflowId, canApply }: { finding: Insight; workflowId: string; canApply: boolean }) {
   const sev = severity[finding.severity] ?? severity.low
   return (
-    <Paper withBorder p={{ base: 'sm', sm: 'md' }} radius="md" data-finding={finding.rule}>
+    <Paper withBorder p={{ base: 'sm', sm: 'md' }} radius={10} data-finding={finding.rule}>
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start" gap="xs" wrap="nowrap">
-          <Title order={5} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{finding.title}</Title>
-          <Badge variant="light" color={sev.color} size="sm" style={{ flexShrink: 0 }}>{sev.label}</Badge>
+          <Text component="h3" fz={15} fw={600} m={0} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{finding.title}</Text>
+          <Box component="span" style={{ flexShrink: 0 }}><StatePill tone={sev.tone} quiet>{sev.label}</StatePill></Box>
         </Group>
         <Text size="sm" c="dimmed">{finding.detail}</Text>
         <Group gap="xs" wrap="nowrap" align="flex-start">
