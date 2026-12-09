@@ -55,6 +55,13 @@
   cells marked `hermod-wide-col` hide and `hermod-fit-col` shrinks to content.
 - Form cards (My account) use `.hermod-account-row` (not `.hermod-form-row`, which is FormRow's): a 180px label column and the field, one column
   on phones. Release notes Markdown is parsed by `pages/system/releaseNotes.ts`, never shown raw.
+- Updates reach open tabs by themselves. Each UI build has an id (`HERMOD_BUILD_ID`, random if unset):
+  the bundle carries it as `__HERMOD_BUILD__` and the build writes `/build.json` (not precached by
+  the service worker). `UpdateWatcher` (main.tsx) compares the two on open, on focus or visibility,
+  and every minute, and reloads into the new build, or shows a Reload notice when a form or the flow
+  editor holds unsaved changes (`useUnsavedChanges` and `registerUnsavedCheck`). `vite:preloadError`
+  reloads once a minute at most. The server answers a missing file with a 404, never index.html
+  (`servesIndexForMissingPath`), so a deleted old chunk is a failed import, not a MIME error.
 
 ## Flow tabs (Traces, Logs, Tuning)
 - Logs: `tabs/FlowLogsTable.tsx` on TableCard with `phoneFit`; levels are quiet StatePills (ERROR err, WARN warn, INFO info, DEBUG off).
