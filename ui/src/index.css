@@ -230,11 +230,11 @@
 
 /*
  * The shell: a sidebar, a slim top header and the page, separated by one soft
- * line each rather than boxed into cards. --hermod-line and --hermod-sidebar
- * come from the theme's CSS variables resolver (main.tsx).
+ * line each rather than boxed into cards. --hermod-shell-line and --hermod-sidebar
+ * come from the theme's CSS variables resolver (lib/cssVariablesResolver.ts).
  */
 .mantine-AppShell-root {
-  --app-shell-border-color: var(--hermod-line);
+  --app-shell-border-color: var(--hermod-shell-line);
 }
 
 .hermod-sidebar {

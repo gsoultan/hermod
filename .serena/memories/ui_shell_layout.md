@@ -2,10 +2,12 @@
 
 - Theme tokens live in `ui/src/main.tsx`: neutral `gray`/`dark` scales, Tailwind's indigo as
   primary (`primaryShade` light 6, dark 5), font sizes 12/13/14/16/18, headings weight 600.
-  `cssVariablesResolver` there sets body/text/default-border and two Hermod variables,
+  `cssVariablesResolver` (`ui/src/lib/cssVariablesResolver.ts`) sets body/text/default-border and
+  the Hermod variables: `--hermod-shell-line` (the shell's own edges: sidebar, header, bottom tabs;
+  one step softer than `--hermod-line`, kept so by `shellLine.test.ts`),
   `--hermod-line` (soft region lines), `--hermod-line2` (control borders), `--hermod-sidebar`,
   and the design's surfaces `--hermod-surface` / `--hermod-subtle` / `--hermod-hover`. `index.css` maps them to Tailwind
-  names in `@theme inline` (`bg-sidebar`, `border-line`, …) and sets `--app-shell-border-color`.
+  names in `@theme inline` (`bg-sidebar`, `border-line`, …) and sets `--app-shell-border-color` to `--hermod-shell-line`.
 - `Layout.tsx`: AppShell `layout="alt"`; a 52px `AppShell.Header` (breadcrumb, then a Live pill
   driven by the layout's own dashboard socket, the bordered `ThemeToggle`, and a bell linking to
   Activity › Errors with a dot when errors need fixing) on every page except flow pages.
