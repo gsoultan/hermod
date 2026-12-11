@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core'
-import { Notifications } from '@mantine/notifications'
+import { Notifications, notifications } from '@mantine/notifications'
 import { UpdateWatcher } from '@/components/layout/UpdateWatcher'
 import { setUnsavedWork } from '@/lib/appUpdate'
 
@@ -23,6 +23,9 @@ describe('UpdateWatcher', () => {
   afterEach(() => {
     setUnsavedWork(token, false)
     sessionStorage.clear()
+    // The notification store outlives a render: a notice left by one test
+    // would answer the next test's queries.
+    act(() => { notifications.clean() })
   })
 
   it('reloads into a new build as soon as the tab sees it', async () => {
@@ -55,6 +58,27 @@ describe('UpdateWatcher', () => {
     expect(screen.getByText('Save your changes, then reload to use the new version.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  // A reload was already tried and the tab still runs the old build: an old
+  // service worker keeps answering with its stored page. The tab clears it
+  // instead of showing a notice whose Reload only brought the old page back.
+  it('clears the old service worker when a reload already failed to move the tab', async () => {
+    sessionStorage.setItem('hermod-update-tried-for', 'b2')
+    const reload = vi.fn()
+    const force = vi.fn()
+    renderWatcher({ running: 'b1', fetchImpl: serving('b2'), reload, force })
+    await waitFor(() => expect(force).toHaveBeenCalledWith('b2'))
+    expect(reload).not.toHaveBeenCalled()
+    expect(screen.queryByText('Hermod was updated')).not.toBeInTheDocument()
+  })
+
+  it("makes the notice's Reload clear the old service worker, not just reload", async () => {
+    setUnsavedWork(token, true)
+    const force = vi.fn()
+    renderWatcher({ running: 'b1', fetchImpl: serving('b2'), reload: vi.fn(), force })
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }))
+    expect(force).toHaveBeenCalledWith('b2')
   })
 
   it('stays out of the way under the dev server', async () => {

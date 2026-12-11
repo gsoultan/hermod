@@ -61,7 +61,12 @@
   the bundle carries it as `__HERMOD_BUILD__` and the build writes `/build.json` (not precached by
   the service worker). `UpdateWatcher` (main.tsx) compares the two on open, on focus or visibility,
   and every minute, and reloads into the new build, or shows a Reload notice when a form or the flow
-  editor holds unsaved changes (`useUnsavedChanges` and `registerUnsavedCheck`). `vite:preloadError`
+  editor holds unsaved changes (`useUnsavedChanges` and `registerUnsavedCheck`). If the reload did not
+  move the tab (session key `hermod-update-tried-for` already holds the served build), an old service
+  worker is answering with its stored page: `forceIntoBuild` unregisters every worker, deletes every
+  Cache Storage entry and reloads, once per build (`hermod-update-forced-for`); only then the notice.
+  The notice's Reload button calls `forceIntoBuild` too: a plain `location.reload()` went back
+  through the old worker, so the notice reappeared after every click. `vite:preloadError`
   reloads once a minute at most. The server answers a missing file with a 404, never index.html
   (`servesIndexForMissingPath`), so a deleted old chunk is a failed import, not a MIME error.
 - Page loads are NetworkFirst in the service worker (cache `hermod-shell`, one key `/index.html`,
