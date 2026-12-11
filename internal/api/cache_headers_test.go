@@ -42,6 +42,9 @@ func TestCacheControlForPath(t *testing.T) {
 		// A service worker that got cached forever could never be replaced,
 		// permanently freezing the app for that user.
 		{"service worker must revalidate", "sw.js", "no-cache"},
+		// The worker imports this; "-takeover.js" looks like a content hash, and a
+		// year-long cache would keep the old copy in every browser after a fix.
+		{"script the service worker imports must revalidate", "sw-takeover.js", "no-cache"},
 	}
 
 	for _, tc := range tests {

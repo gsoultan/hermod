@@ -51,7 +51,8 @@ func cacheControlForPath(p string) string {
 
 	// A service worker must always be re-checked: caching one indefinitely
 	// would leave a user permanently pinned to an old application shell.
-	if base == "sw.js" || base == "service-worker.js" || base == "registerSW.js" {
+	// sw-takeover.js is a script it imports, which browsers cache like any other.
+	if base == "sw.js" || base == "service-worker.js" || base == "registerSW.js" || base == "sw-takeover.js" {
 		return cacheRevalidate
 	}
 	// index.html is the entry point and names no hash of its own.
