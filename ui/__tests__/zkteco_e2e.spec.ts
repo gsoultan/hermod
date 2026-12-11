@@ -96,7 +96,12 @@ test('punches a clock pushes over ADMS reach a flow as attendance JSON', async (
     type: 'attendance', device_sn: sn, user_id: '1024', name: 'Siti Rahma', time: '2026-12-02T08:57:13+07:00',
     state: 'check_in', verify: 'face',
   });
-  expect(JSON.stringify(delivery.body)).not.toContain('99');
+  // The user's password (Passwd=99 above) must not travel with the punch.
+  // Checked field by field: the serial number is built from Date.now(), which
+  // has contained "99" since late 2026, so a search of the whole body failed
+  // on every run.
+  expect(Object.values(punch as Record<string, unknown>)).not.toContain('99');
+  expect(JSON.stringify(delivery.body)).not.toMatch(/passw/i);
 
   expect((await clock(`/iclock/cdata?SN=NOBODY${sn}&table=ATTLOG`, { method: 'POST', body: '1\t2026-12-02 08:00:00\t0\t1\n' })).status()).toBe(404);
 });
