@@ -330,7 +330,9 @@ find a claim that outruns the code, fix the claim.
   simulation used to keep is how a simulated router came to take every route.
 - [Pebble time keys](pebble_time_keys.md) — log and audit rows are
   `<prefix>:<MaxInt64 - nanos>:<id>`, newest first; purge is one `DeleteRange`;
-  the first scheme went negative and is rekeyed on open.
+  the first scheme went negative and is rekeyed on open. The store is on caduceus's
+  `pebble` driver; a Pebble v1 store is upgraded in place on open (caduceus_migration.md,
+  step 6).
 - [A failed request's error quotes its URL](connector_errors_quote_their_url.md) —
   net/http strips only a userinfo password, so a token in the path or query, or a
   webhook URL, rode every network error into the workflow status and the alert

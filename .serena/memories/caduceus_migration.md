@@ -211,3 +211,22 @@ error kind). Things to know:
 - Tests still use miniredis (a fake server, test-only); it speaks HELLO 3.
 - Not added: the stream source still takes only addr and password (no TLS/user/db), as
   before.
+
+**caduceus v0.3.0 and step 6 — Pebble (done). go.mod no longer requires cockroachdb/pebble
+directly.** `internal/storage/pebble` is on caduceus's `pebble` module (Pebble v2), required by
+pseudo-version because the submodules are untagged. v0.2.8 -> v0.3.0 changed no API Hermod uses;
+outside a batch a wide row's `Values`/`RawValues` now borrow a buffer the connection keeps and
+are emptied once the rows close, so decode each row before the next query (every caller does).
+- **Pebble v2 cannot open format 1**, the format Pebble v1 gave every store Hermod made.
+  `NewDB` returns `pebble.ErrFormatTooOld` (caduceus PR #71); `openStore` then runs
+  `caduceus/pebble/upgrade.Upgrade`, which links Pebble v1, ratchets the store in place to v1's
+  newest format (16, v2 reads from 13) and keeps every key. Not reversible: Pebble v1 < v1.1
+  cannot open it afterwards, so a rollback to a Hermod before this change needs the folder
+  restored from a backup. `testdata/v1-store` is a real store from the old code.
+- The driver refuses `Close` while a batch or iterator is open (`ErrOpenHandles`); use
+  `db.Write(ctx, fn)` and `db.Scan`, which release on every path. Commit inside a `Scan` takes
+  the store's read lock twice, so `rekeyLegacyTimeKeys` uses an `Iterator` instead.
+- Bounds kept: 32 MiB cache (`HERMOD_PEBBLE_CACHE_MB`), 8 MiB memtable, 256 open files,
+  `L0CompactionThreshold` 2; v2's defaults already stop writes at two memtables and run one
+  compaction. New from the driver: a 10-bit Bloom filter per table and zstd on the two lowest
+  levels. Every write is still synced.

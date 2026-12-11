@@ -11,13 +11,14 @@
 package pebble
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cockroachdb/pebble"
+	"github.com/gsoultan/caduceus/pebble"
 )
 
 const (
@@ -47,56 +48,58 @@ func timeKey(prefix string, ts time.Time, id string) []byte {
 // purgeTimeKeysBefore removes every row of a family whose timestamp is earlier
 // than before. Old rows are one contiguous run at the end of the family, so it
 // is a single range tombstone: no row is read and none is held in memory.
-func (s *pebbleStorage) purgeTimeKeysBefore(prefix string, before time.Time) error {
+func (s *pebbleStorage) purgeTimeKeysBefore(ctx context.Context, prefix string, before time.Time) error {
 	rev := reverseNanos(before)
 	if rev == math.MaxInt64 {
 		return nil // nothing is older than the earliest time a key can hold
 	}
 	start := fmt.Appendf(nil, "%s:%020d", prefix, rev+1)
-	return s.db.DeleteRange(start, []byte(prefix+";"), pebble.Sync)
+	return s.db.DeleteRange(ctx, start, []byte(prefix+";"))
 }
 
 // rekeyLegacyTimeKeys moves the rows of a family written under the first key
 // scheme to the current one. Those keys are the only ones whose number starts
 // with a minus sign, so a database with none of them costs one empty seek, and
 // an interrupted run is finished by the next start.
-func (s *pebbleStorage) rekeyLegacyTimeKeys(prefix string) error {
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte(prefix + ":-"),
-		UpperBound: []byte(prefix + ":."),
+func (s *pebbleStorage) rekeyLegacyTimeKeys(ctx context.Context, prefix string) error {
+	// An Iterator rather than a Scan: a batch is committed part way, and a
+	// Scan holds the store open for its whole length, which a commit inside
+	// it would take again.
+	iter, err := s.db.NewIterator(ctx, pebble.Range{
+		Lower: []byte(prefix + ":-"),
+		Upper: []byte(prefix + ":."),
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = iter.Close() }()
 
-	batch := s.db.NewBatch()
+	batch, err := s.db.NewBatch(ctx)
+	if err != nil {
+		return err
+	}
 	defer func() { _ = batch.Close() }()
-	for iter.First(); iter.Valid(); iter.Next() {
+	for iter.Next() {
 		ts, id, ok := parseLegacyTimeKey(prefix, string(iter.Key()))
 		if !ok {
 			continue
 		}
-		if err := batch.Set(timeKey(prefix, ts, id), iter.Value(), nil); err != nil {
+		if err := batch.Set(timeKey(prefix, ts, id), iter.Value()); err != nil {
 			return err
 		}
-		if err := batch.Delete(iter.Key(), nil); err != nil {
+		if err := batch.Delete(iter.Key()); err != nil {
 			return err
 		}
 		if batch.Count() >= 2*rekeyBatchSize {
-			if err := batch.Commit(pebble.Sync); err != nil {
+			if err := batch.Commit(ctx); err != nil {
 				return err
 			}
-			batch.Reset()
 		}
 	}
-	if err := iter.Error(); err != nil {
+	if err := iter.Err(); err != nil {
 		return err
 	}
-	if batch.Empty() {
-		return nil
-	}
-	return batch.Commit(pebble.Sync)
+	return batch.Commit(ctx)
 }
 
 // parseLegacyTimeKey reads the timestamp and id out of a first-scheme key.

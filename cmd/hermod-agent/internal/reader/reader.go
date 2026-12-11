@@ -166,13 +166,16 @@ func readConn(ctx context.Context, rc io.ReadCloser, port string, fr framing.Fra
 				emitAll(cfg, [][]byte{c.b}, port)
 				continue
 			}
-			emitAll(cfg, fr.Feed(c.b), port)
-			if idle > 0 {
-				timer = time.After(idle)
-			}
+			records := fr.Feed(c.b)
+			// Counted before the records go out, so whoever sees a record
+			// also sees every oversize one dropped ahead of it in the stream.
 			if n := fr.Oversize(); n != seenOversize && cfg.Oversize != nil {
 				cfg.Oversize.Add(n - seenOversize)
 				seenOversize = n
+			}
+			emitAll(cfg, records, port)
+			if idle > 0 {
+				timer = time.After(idle)
 			}
 		}
 	}
