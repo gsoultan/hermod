@@ -12,10 +12,9 @@ package pebble
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
-	"github.com/cockroachdb/pebble"
+	"github.com/gsoultan/caduceus/pebble"
 	"github.com/gsoultan/hermod/internal/storage"
 )
 
@@ -29,28 +28,13 @@ func (s *pebbleStorage) PurgeAuditLogsForVHost(ctx context.Context, vhost string
 	if vhost == "" {
 		return nil
 	}
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte("a:"),
-		UpperBound: []byte("b:"),
+	return s.db.Write(ctx, func(batch *pebble.Batch) error {
+		return s.db.Scan(ctx, pebble.Range{Lower: []byte("a:"), Upper: []byte("b:")}, func(key, value []byte) error {
+			var a storage.AuditLog
+			if !decodes(value, &a) || a.VHost != vhost || !a.Timestamp.Before(before) {
+				return nil
+			}
+			return batch.Delete(key)
+		})
 	})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = iter.Close() }()
-
-	batch := s.db.NewBatch()
-	defer func() { _ = batch.Close() }()
-	for iter.First(); iter.Valid(); iter.Next() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		var a storage.AuditLog
-		if err := json.Unmarshal(iter.Value(), &a); err != nil || a.VHost != vhost || !a.Timestamp.Before(before) {
-			continue
-		}
-		if err := batch.Delete(iter.Key(), pebble.Sync); err != nil {
-			return err
-		}
-	}
-	return batch.Commit(pebble.Sync)
 }

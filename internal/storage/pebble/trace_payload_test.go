@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 )
@@ -219,20 +218,17 @@ func bytesContain(haystack []byte, needle string) bool {
 func rawTraceValue(t *testing.T, s storage.Storage, wf, msg string) []byte {
 	t.Helper()
 	db := s.(*pebbleStorage).db
-	val, closer, err := db.Get([]byte(fmt.Sprintf("t:%s:%s", wf, msg)))
+	out, err := db.Get(context.Background(), []byte(fmt.Sprintf("t:%s:%s", wf, msg)))
 	if err != nil {
 		t.Fatalf("reading the stored trace: %v", err)
 	}
-	defer func() { _ = closer.Close() }()
-	out := make([]byte, len(val))
-	copy(out, val)
 	return out
 }
 
 func writeRawTrace(t *testing.T, s storage.Storage, wf, msg string, data []byte) {
 	t.Helper()
 	db := s.(*pebbleStorage).db
-	if err := db.Set([]byte(fmt.Sprintf("t:%s:%s", wf, msg)), data, pebble.Sync); err != nil {
+	if err := db.Set(context.Background(), []byte(fmt.Sprintf("t:%s:%s", wf, msg)), data); err != nil {
 		t.Fatalf("writing a legacy trace: %v", err)
 	}
 }
