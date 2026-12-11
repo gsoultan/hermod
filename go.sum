@@ -679,10 +679,10 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePC
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/gsoultan/caduceus v0.3.0 h1:2oJG8trQGJ756WplMvST4BJKTyHofJIvS35T/Sep0gg=
 github.com/gsoultan/caduceus v0.3.0/go.mod h1:37L3T/0qyCdbQ+9hlocS8/2YC5FK79qAiHJW7f2FPHA=
-github.com/gsoultan/caduceus/pebble v0.0.0-20261211135250-b2629ddfe155 h1:sU1APCNjBzS1gAvK8IuoGbg2izIoIAjZG3jPkfQ8KD0=
-github.com/gsoultan/caduceus/pebble v0.0.0-20261211135250-b2629ddfe155/go.mod h1:o392avs2hLhbAp1oae/nMMEIUzJ7ArY+c/mZ5UJoYuY=
-github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211135250-b2629ddfe155 h1:QEORJDBu00gTVcYvf4LJ+hnnfcMJKB6uPY0u2+30sLw=
-github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211135250-b2629ddfe155/go.mod h1:wzMlZdeFr83mjRMJcmh+v3yYVSAyUaX0dV9KRqgEl6Y=
+github.com/gsoultan/caduceus/pebble v0.0.0-20261211164226-e297ee3cf2c7 h1:50NAqVkXy2yzLf4gq3L+x7Vhv8UxcU7Pk8ExHwDsApE=
+github.com/gsoultan/caduceus/pebble v0.0.0-20261211164226-e297ee3cf2c7/go.mod h1:o392avs2hLhbAp1oae/nMMEIUzJ7ArY+c/mZ5UJoYuY=
+github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211164226-e297ee3cf2c7 h1:sCCpo7g8e4jQ115Knnifu/5G8q37iAObcSj/akxJbBY=
+github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211164226-e297ee3cf2c7/go.mod h1:wzMlZdeFr83mjRMJcmh+v3yYVSAyUaX0dV9KRqgEl6Y=
 github.com/gsoultan/gsmail v0.4.0 h1:lLYBXWWALzLrwIrccui54E665O+OXe/Cu3VLC1AqRVo=
 github.com/gsoultan/gsmail v0.4.0/go.mod h1:COW0DPV278W/Ja056UdY+4Z0QsuIDWnXFEAqXjADicE=
 github.com/gsoultan/metis-sdk v0.3.1 h1:GgXtLEgt9TGAAlBsx8lKyNxR8CnVdt+YXZi86TPQm4w=

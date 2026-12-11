@@ -69,8 +69,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/gsoultan/caduceus v0.3.0
-	github.com/gsoultan/caduceus/pebble v0.0.0-20261211135250-b2629ddfe155
-	github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211135250-b2629ddfe155
+	github.com/gsoultan/caduceus/pebble v0.0.0-20261211164226-e297ee3cf2c7
+	github.com/gsoultan/caduceus/pebble/upgrade v0.0.0-20261211164226-e297ee3cf2c7
 	github.com/gsoultan/gsmail v0.4.0
 	github.com/gsoultan/metis-sdk v0.3.1
 	github.com/gsoultan/mimir-server v0.3.0
