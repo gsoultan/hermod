@@ -487,7 +487,7 @@ func (r *Runner) checkHealth(interval time.Duration) {
 		}
 	}
 
-	srcStatus, _, engStatus, _, _, _, _, _ := r.engine.statusTracker.GetStatus()
+	srcStatus, engStatus := r.engine.statusTracker.SourceAndEngineStatus()
 	if allSinksOk && srcStatus == "running" {
 		// Not while stalled. The stall watchdog owns that status: it sets it
 		// when nothing completes while work is outstanding, and clears it again
@@ -623,7 +623,7 @@ func (r *Runner) runSourceToBuffer(ctx context.Context) {
 
 		reconnectAttempts = 0
 		r.engine.setSourceStatusOnChange("running")
-		_, _, engStatus, _, _, _, _, _ := r.engine.statusTracker.GetStatus()
+		_, engStatus := r.engine.statusTracker.SourceAndEngineStatus()
 		if engStatus == "reconnecting:source" || engStatus == "connecting" {
 			if engStatus == "reconnecting:source" {
 				r.engine.logger.Info("Source reconnected successfully", "workflow_id", r.engine.workflowID, "source_id", r.engine.sourceID, "action", "reconnect")
@@ -844,17 +844,20 @@ func (r *Runner) runBufferToSink(ctx context.Context, sinkWg *sync.WaitGroup) {
 	}
 }
 
-// bundle is every row one event produced for one sink.
+// bundle is every row one event produced for one sink. The first row is held
+// apart so that the usual bundle, one row, needs no slice of its own.
 type bundle struct {
 	sinkIndex int
-	rows      []hermod.Message
+	first     hermod.Message
+	more      []hermod.Message
 }
 
 // bundleTargets groups routed messages by sink, in the order the sinks were
-// first reached. Targets outside [0, writers) are dropped, as they always were.
-// Targets are few, so a scan beats a map here: this runs once per event.
-func bundleTargets(targets []RoutedMessage, writers int) []bundle {
-	out := make([]bundle, 0, len(targets))
+// first reached, appending to out. Targets outside [0, writers) are dropped,
+// as they always were. Targets are few, so a scan beats a map here: this runs
+// once per event, and the caller passes a small array to append to so that an
+// event reaching a few sinks allocates nothing for the grouping.
+func bundleTargets(out []bundle, targets []RoutedMessage, writers int) []bundle {
 	for _, t := range targets {
 		if t.SinkIndex < 0 || t.SinkIndex >= writers || t.Message == nil {
 			continue
@@ -862,16 +865,72 @@ func bundleTargets(targets []RoutedMessage, writers int) []bundle {
 		placed := false
 		for i := range out {
 			if out[i].sinkIndex == t.SinkIndex {
-				out[i].rows = append(out[i].rows, t.Message)
+				out[i].more = append(out[i].more, t.Message)
 				placed = true
 				break
 			}
 		}
 		if !placed {
-			out = append(out, bundle{sinkIndex: t.SinkIndex, rows: []hermod.Message{t.Message}})
+			out = append(out, bundle{sinkIndex: t.SinkIndex, first: t.Message})
 		}
 	}
 	return out
+}
+
+// writeBundles hands each bundle to its sink's writer and waits for every
+// outcome. It returns the first error reported, or nil when every write
+// returned without one.
+//
+// One bundle — one sink, the common case — is written on this goroutine.
+// Several are written concurrently, one goroutine each, so a slow sink does
+// not hold up the others. Both wait for each write in the same way
+// (writeBundle), so the only difference is where the wait runs.
+func (r *Runner) writeBundles(ctx context.Context, bundles []bundle) error {
+	switch len(bundles) {
+	case 0:
+		return nil
+	case 1:
+		return r.writeBundle(ctx, bundles[0])
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(bundles))
+	for _, b := range bundles {
+		wg.Go(func() {
+			if err := r.writeBundle(ctx, b); err != nil {
+				errs <- err
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	return <-errs
+}
+
+// writeBundle queues one bundle on its sink's writer and waits for the
+// writer's answer.
+func (r *Runner) writeBundle(ctx context.Context, b bundle) error {
+	sw := r.engine.sinkWriters[b.sinkIndex]
+	pm := acquireBundle(b.first, b.more)
+	defer releasePendingMessage(pm)
+	sw.enqueueWithStrategy(ctx, pm, sw.snapshotConfig().BackpressureStrategy)
+	select {
+	case err := <-pm.done:
+		return err
+	case <-ctx.Done():
+		// Shutdown. Abandoning the wait here reports a failure for a message
+		// the writer is still draining and will deliver, so the
+		// acknowledgement is skipped: the message goes out *and* replays on
+		// the next start. Wait out the drain budget for a real answer instead
+		// — the same budget the writer honours, so this cannot outlive it.
+		drainCtx, cancelDrain := drainWriteContext(ctx, drainBudget(r.engine))
+		defer cancelDrain()
+		select {
+		case err := <-pm.done:
+			return err
+		case <-drainCtx.Done():
+			return drainCtx.Err()
+		}
+	}
 }
 
 // handledWithoutTarget reports whether a message that routed to no sink was
@@ -1187,52 +1246,13 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 		return
 	}
 
-	// Concurrent writes to multiple sinks
-	var swg sync.WaitGroup
-	serrCh := make(chan error, len(targets))
-
 	// The rows this event produced for one sink go to that sink's writer as
 	// one bundle, so they land in one batch however the writer cuts it. Two
 	// branches each building a row for a group that commits together is the
 	// case that needs it: queued one by one, the writer could commit one row
 	// and then the other, and the group would have kept its promise to neither.
-	for _, b := range bundleTargets(targets, len(r.engine.sinkWriters)) {
-		sw := r.engine.sinkWriters[b.sinkIndex]
-		pm := acquireBundle(b.rows)
-		swg.Go(func() {
-			sw.enqueueWithStrategy(ctx, pm, sw.snapshotConfig().BackpressureStrategy)
-			select {
-			case err := <-pm.done:
-				if err != nil {
-					serrCh <- err
-				}
-			case <-ctx.Done():
-				// Shutdown. Abandoning the wait here reports a failure for a
-				// message the writer is still draining and will deliver, so the
-				// acknowledgement below is skipped: the message goes out *and*
-				// replays on the next start. Wait out the drain budget for a
-				// real answer instead — the same budget the writer honours, so
-				// this cannot outlive it.
-				drainCtx, cancelDrain := drainWriteContext(ctx, drainBudget(r.engine))
-				select {
-				case err := <-pm.done:
-					if err != nil {
-						serrCh <- err
-					}
-				case <-drainCtx.Done():
-					serrCh <- drainCtx.Err()
-				}
-				cancelDrain()
-			}
-			releasePendingMessage(pm)
-		})
-	}
-	swg.Wait()
-	close(serrCh)
-	for err := range serrCh {
-		if err == nil {
-			continue
-		}
+	var bundleBuf [4]bundle
+	if err := r.writeBundles(ctx, bundleTargets(bundleBuf[:0], targets, len(r.engine.sinkWriters))); err != nil {
 		// A dry run skipped the write deliberately. Returning here is still
 		// correct — it is what keeps the acknowledgement below from running,
 		// and a message nothing wrote must not advance the source — but it is

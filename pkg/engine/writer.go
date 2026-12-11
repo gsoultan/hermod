@@ -108,12 +108,13 @@ func acquirePendingMessage(msg hermod.Message) *pendingMessage {
 
 // acquireBundle is acquirePendingMessage for every row one event produced for
 // one sink. The rows are retained here and released with the bundle.
-func acquireBundle(rows []hermod.Message) *pendingMessage {
-	for _, m := range rows {
+func acquireBundle(first hermod.Message, more []hermod.Message) *pendingMessage {
+	first.Retain()
+	for _, m := range more {
 		m.Retain()
 	}
-	pm := acquirePendingMessage(rows[0])
-	pm.more = append(pm.more[:0], rows[1:]...)
+	pm := acquirePendingMessage(first)
+	pm.more = append(pm.more[:0], more...)
 	return pm
 }
 

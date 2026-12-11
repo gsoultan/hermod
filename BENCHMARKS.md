@@ -280,8 +280,25 @@ is not.
 
 | Budget | Recorded allocations/message |
 |---|---|
-| engine, 64 B / 1 KB / 16 KB payload | 39 / 39 / 40 |
-| workflow, 8 / 32 / 128 columns | 116 / 158 / 326 |
+| engine, 64 B / 1 KB / 16 KB payload | 9 / 9 / 9 (was 28 / 28 / 29) |
+| workflow, 8 / 32 / 128 columns | 35 / 47 / 95 |
+
+Re-measured 2026-12-11 on a 4-core linux/amd64 VM, go1.27.4. The engine path fell
+from 27.5 to 8.5 allocations per message:
+
+| change | allocations removed per message |
+|---|---|
+| a body that cannot start a JSON value is no longer parsed (`canBeJSON`); the failed parse built and formatted a syntax error that was thrown away | ~11 |
+| one sink is written on the message's goroutine (`writeBundles`): no goroutine, error channel or `WaitGroup`; bundles group into a stack array, and a one-row bundle has no slice | ~7 |
+| the source loop reads two status strings (`SourceAndEngineStatus`) instead of copying every sink's status (`GetStatus`) | 1 |
+
+The workflow budgets had drifted to 42.5 / 54.4 / 102.5 (inside the +25%
+headroom) since per-sink bundling landed; the same change brings them back to
+34.5 / 46.3 / 94.3. `json.Valid` is **not** a cheap pre-check: on a failing
+input it builds the same error (10 allocations measured). `canBeJSON` only rules
+out a first byte no JSON value can start with, and
+`FuzzDecodePayloadFieldsMatchesTheUnguardedDecoder` keeps it equivalent to the
+unguarded decoder.
 
 Both are **mutation-tested**: reintroducing the regression they exist for (a
 logger that claims Debug is on, so the per-write line marshals the message)

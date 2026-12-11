@@ -80,6 +80,26 @@ func canBeJSONObject(payload []byte) bool {
 	return false
 }
 
+// canBeJSON reports whether payload could be a JSON value at all: its first
+// byte after JSON whitespace must be one a JSON value can start with. It only
+// rules out bytes that json.Unmarshal would reject outright, so skipping the
+// parse when it returns false never changes a result. (json.Valid is not a
+// cheaper test: it builds the same error on a failing input.)
+func canBeJSON(payload []byte) bool {
+	for _, c := range payload {
+		switch c {
+		case ' ', '\t', '\n', '\r':
+			continue
+		case '{', '[', '"', '-', 't', 'f', 'n',
+			'0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // SanitizeValue converts special types (like UUIDs) to JSON-friendly strings.
 func SanitizeValue(v any) any {
 	if v == nil {
@@ -352,6 +372,13 @@ const NonObjectPayloadKey = "payload"
 func decodePayloadFields(payload []byte) map[string]any {
 	if len(payload) == 0 {
 		return nil
+	}
+
+	// A body that cannot start a JSON value fails every parse below, and a
+	// failed parse builds and formats an error that is thrown away. For a
+	// text, CSV or file source that was every message.
+	if !canBeJSON(payload) {
+		return map[string]any{NonObjectPayloadKey: string(payload)}
 	}
 
 	if canBeJSONObject(payload) {
