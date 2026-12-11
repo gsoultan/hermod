@@ -65,6 +65,13 @@
 - Page loads are NetworkFirst in the service worker (cache `hermod-shell`, one key `/index.html`,
   5 s timeout); there is no precached `navigateFallback`. With the fallback, the first load after
   an upgrade rendered the previous release from the precache. Offline still loads the last shell.
+- The service worker has no precache (only the web manifest, which the plugin always adds): built
+  files are cached as used (`hermod-assets`, CacheFirst on `/assets/`). A precache made one failed
+  download keep the old worker, and the old UI, forever. `public/sw-takeover.js` (importScripts)
+  reloads open tabs once when the new worker replaces one whose precache holds `index.html`
+  (v1.30.4 and older), because builds before v1.30.3 have no `UpdateWatcher` and a browser stayed on
+  them (old Flows table with Route, sidebar showing the server's newer version). It must not await
+  the reloads in `activate`: a page load waits for activation. Served `no-cache` (cache_headers.go).
 
 ## Flow tabs (Traces, Logs, Tuning)
 - Logs: `tabs/FlowLogsTable.tsx` on TableCard with `phoneFit`; levels are quiet StatePills (ERROR err, WARN warn, INFO info, DEBUG off).

@@ -44,6 +44,8 @@ export default defineConfig(({ command }) => ({
       },
     },
     VitePWA({
+      // The manifest's icons would be precached otherwise; see globPatterns.
+      includeManifestIcons: false,
       // autoUpdate + skipWaiting + clientsClaim: a new build takes over on the
       // next load with no "waiting worker" state. The classic service-worker
       // failure mode is a user stranded on a stale shell whose chunks have been
@@ -54,27 +56,35 @@ export default defineConfig(({ command }) => ({
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,
-        // Precache only the application shell. Hermod monitors live pipelines,
-        // so a cached API response would show stale throughput or a stopped
-        // workflow as running — actively misleading in an operations tool.
-        // Nothing under /api is ever cached, and navigations there are excluded
-        // from the SPA fallback.
-        // png included so the install-prompt icons are available offline; they
-        // were excluded, which left a freshly installed app with no icon until
-        // it next reached the network.
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // No precache (the plugin still adds the small web manifest). Workbox
+        // installs a worker only once every precached file has downloaded, so one file that failed to fetch left the
+        // previous worker, and the previous release's UI, in place for good.
+        // Files are cached as they are used instead (runtimeCaching), and
+        // nothing under /api is ever cached: Hermod shows live pipelines, where
+        // a cached answer would show a stopped workflow as running.
+        globPatterns: [],
+        // Runs first: when this worker replaces one that precached the page
+        // (v1.30.4 and older), it reloads open tabs onto this build.
+        importScripts: ['/sw-takeover.js'],
         // No precached navigation fallback. It answered every page load from the
         // shell the worker installed, so the first load after an update showed
         // the previous release (an old Flows table, after the upgrade that
         // removed it) until a second reload. Pages come from the network
         // first; see runtimeCaching.
         navigateFallback: null,
-        // Only page loads, below. The precache covers the rest of the shell,
-        // and every asset URL is content-hashed, so Workbox stores them with
-        // revision:null and a deploy re-fetches only the chunks whose hash
-        // actually changed. Nothing dynamic is cached: that is live pipeline
-        // state, where a cached answer would show a stopped workflow as running.
+        // Two runtime caches: built assets as they are used, and the last
+        // page shell for when the server cannot be reached.
         runtimeCaching: [
+          {
+            // Built files have the content hash in their name, so a cached one
+            // is never stale: served from the cache, fetched on first use.
+            urlPattern: ({ url }) => url.pathname.startsWith('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'hermod-assets',
+              expiration: { maxEntries: 400, purgeOnQuotaError: true },
+            },
+          },
           {
             // A page load asks the server first, so it always gets the
             // release the server runs, and falls back to the last shell it
@@ -90,7 +100,6 @@ export default defineConfig(({ command }) => ({
             },
           },
         ],
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       manifest: {
         // An explicit id pins the app's identity. Derived from start_url
