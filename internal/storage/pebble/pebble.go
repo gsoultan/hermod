@@ -21,8 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cockroachdb/pebble"
 	"github.com/google/uuid"
+	"github.com/gsoultan/caduceus/pebble"
+	"github.com/gsoultan/caduceus/pebble/upgrade"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 )
@@ -36,8 +37,13 @@ const (
 	defaultMemTableBytes uint64 = 8 << 20 // 8 MB
 	// defaultMaxOpenFiles caps the number of open SSTable file descriptors.
 	defaultMaxOpenFiles = 256
+	// defaultL0CompactionThreshold compacts level 0 at two files rather than
+	// Pebble's four, so fewer small tables and overwritten values are held.
+	defaultL0CompactionThreshold = 2
 )
 
+// pebbleStorage keeps logs, audit rows and message traces in an embedded
+// Pebble store, through caduceus's driver.
 type pebbleStorage struct {
 	db *pebble.DB
 }
@@ -49,18 +55,14 @@ func NewPebbleStorage(path string) (storage.Storage, error) {
 	if err := os.MkdirAll(path, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create pebble directory %s: %w", path, err)
 	}
-	cache := pebble.NewCache(cacheBytesFromEnv())
-	// Open retains its own reference to the cache; release ours so the cache is
-	// freed when the database is closed.
-	defer cache.Unref()
-
-	db, err := pebble.Open(path, newPebbleOptions(cache))
+	ctx := context.Background()
+	db, err := openStore(ctx, newConfig(path))
 	if err != nil {
 		return nil, err
 	}
 	s := &pebbleStorage{db: db}
 	for _, prefix := range []string{logKeyPrefix, auditKeyPrefix} {
-		if err := s.rekeyLegacyTimeKeys(prefix); err != nil {
+		if err := s.rekeyLegacyTimeKeys(ctx, prefix); err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("rekeying pebble %q rows: %w", prefix, err)
 		}
@@ -68,18 +70,33 @@ func NewPebbleStorage(path string) (storage.Storage, error) {
 	return s, nil
 }
 
-// newPebbleOptions returns conservative, explicitly-bounded options so the
-// engine's off-heap footprint (block cache, memtables, compaction buffers,
-// open files) stays small and predictable instead of using Pebble's larger
-// machine-scaled defaults.
-func newPebbleOptions(cache *pebble.Cache) *pebble.Options {
-	return &pebble.Options{
-		Cache:                       cache,
-		MemTableSize:                defaultMemTableBytes,
-		MemTableStopWritesThreshold: 2,
-		MaxOpenFiles:                defaultMaxOpenFiles,
-		L0CompactionThreshold:       2,
-		MaxConcurrentCompactions:    func() int { return 1 },
+// openStore opens the store, first moving one written by Pebble v1 (every
+// store Hermod made before it used caduceus's driver, at Pebble v1's default
+// format) to a format the driver's Pebble v2 reads. The upgrade is in place
+// and keeps every key; a store that needs none costs a directory listing.
+func openStore(ctx context.Context, config *pebble.Config) (*pebble.DB, error) {
+	db, err := pebble.NewDB(ctx, config)
+	if !errors.Is(err, pebble.ErrFormatTooOld) {
+		return db, err
+	}
+	if _, err := upgrade.Upgrade(ctx, config.Dir); err != nil {
+		return nil, fmt.Errorf("upgrading the pebble store in %s from Pebble v1's format: %w", config.Dir, err)
+	}
+	return pebble.NewDB(ctx, config)
+}
+
+// newConfig returns conservative, explicitly-bounded options so the engine's
+// off-heap footprint (block cache, memtables, compaction buffers, open files)
+// stays small and predictable instead of using the driver's larger defaults.
+// Pebble's own defaults already stop writes at two queued memtables and run
+// one compaction at a time, which is what Hermod set before.
+func newConfig(path string) *pebble.Config {
+	return &pebble.Config{
+		Dir:                   path,
+		CacheSize:             cacheBytesFromEnv(),
+		MemTableSize:          defaultMemTableBytes,
+		MaxOpenFiles:          defaultMaxOpenFiles,
+		L0CompactionThreshold: defaultL0CompactionThreshold,
 	}
 }
 
@@ -101,7 +118,7 @@ func (s *pebbleStorage) Init(ctx context.Context) error {
 }
 
 func (s *pebbleStorage) Ping(ctx context.Context) error {
-	return nil
+	return s.db.Ping(ctx)
 }
 
 func (s *pebbleStorage) Close() error {
@@ -125,72 +142,62 @@ func (s *pebbleStorage) CreateLog(ctx context.Context, l storage.Log) error {
 		return err
 	}
 	// Key: l:<reverse_timestamp>:<uuid>
-	return s.db.Set(timeKey(logKeyPrefix, l.Timestamp, l.ID), data, pebble.Sync)
+	return s.db.Set(ctx, timeKey(logKeyPrefix, l.Timestamp, l.ID), data)
 }
 
 func (s *pebbleStorage) CreateLogs(ctx context.Context, logs []storage.Log) error {
-	batch := s.db.NewBatch()
-	defer batch.Close()
-
-	for _, l := range logs {
-		if l.ID == "" {
-			l.ID = uuid.New().String()
+	return s.db.Write(ctx, func(batch *pebble.Batch) error {
+		for _, l := range logs {
+			if l.ID == "" {
+				l.ID = uuid.New().String()
+			}
+			if l.Timestamp.IsZero() {
+				l.Timestamp = time.Now()
+			}
+			data, err := json.Marshal(l)
+			if err != nil {
+				return err
+			}
+			if err := batch.Set(timeKey(logKeyPrefix, l.Timestamp, l.ID), data); err != nil {
+				return err
+			}
 		}
-		if l.Timestamp.IsZero() {
-			l.Timestamp = time.Now()
-		}
-		data, err := json.Marshal(l)
-		if err != nil {
-			return err
-		}
-		if err := batch.Set(timeKey(logKeyPrefix, l.Timestamp, l.ID), data, pebble.Sync); err != nil {
-			return err
-		}
-	}
-	return batch.Commit(pebble.Sync)
+		return nil
+	})
 }
 
 func (s *pebbleStorage) ListLogs(ctx context.Context, filter storage.LogFilter) ([]storage.Log, int, error) {
 	var logs []storage.Log
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte("l:"),
-		UpperBound: []byte("m:"),
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer iter.Close()
-
-	for iter.First(); iter.Valid(); iter.Next() {
+	err := s.db.Scan(ctx, pebble.Range{Lower: []byte("l:"), Upper: []byte("m:")}, func(key, value []byte) error {
 		var l storage.Log
-		if err := json.Unmarshal(iter.Value(), &l); err != nil {
-			continue
+		if !decodes(value, &l) {
+			return nil
 		}
 
 		// Apply filters
 		if !filter.Since.IsZero() && l.Timestamp.Before(filter.Since) {
-			continue
+			return nil
 		}
 		if !filter.Until.IsZero() && !l.Timestamp.Before(filter.Until) {
-			continue
+			return nil
 		}
 		if filter.SourceID != "" && l.SourceID != filter.SourceID {
-			continue
+			return nil
 		}
 		if filter.SinkID != "" && l.SinkID != filter.SinkID {
-			continue
+			return nil
 		}
 		if filter.WorkflowID != "" && l.WorkflowID != filter.WorkflowID {
-			continue
+			return nil
 		}
 		if filter.WithoutWorkflow && l.WorkflowID != "" {
-			continue
+			return nil
 		}
 		if filter.Level != "" && l.Level != filter.Level {
-			continue
+			return nil
 		}
 		if filter.Action != "" && l.Action != filter.Action {
-			continue
+			return nil
 		}
 		if filter.Search != "" {
 			search := strings.ToLower(filter.Search)
@@ -199,11 +206,15 @@ func (s *pebbleStorage) ListLogs(ctx context.Context, filter storage.LogFilter) 
 				!strings.Contains(strings.ToLower(l.SourceID), search) &&
 				!strings.Contains(strings.ToLower(l.SinkID), search) &&
 				!strings.Contains(strings.ToLower(l.WorkflowID), search) {
-				continue
+				return nil
 			}
 		}
 
 		logs = append(logs, l)
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
 	}
 
 	total := len(logs)
@@ -226,61 +237,46 @@ func (s *pebbleStorage) ListLogs(ctx context.Context, filter storage.LogFilter) 
 }
 
 func (s *pebbleStorage) DeleteLogs(ctx context.Context, filter storage.LogFilter) error {
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte("l:"),
-		UpperBound: []byte("m:"),
-	})
-	if err != nil {
-		return err
-	}
-	defer iter.Close()
-
-	batch := s.db.NewBatch()
-	defer batch.Close()
-	for iter.First(); iter.Valid(); iter.Next() {
-		var l storage.Log
-		if err := json.Unmarshal(iter.Value(), &l); err != nil {
-			continue
-		}
-
-		// Check if matches filter
-		matches := true
-		if !filter.Since.IsZero() && l.Timestamp.Before(filter.Since) {
-			matches = false
-		}
-		if !filter.Until.IsZero() && !l.Timestamp.Before(filter.Until) {
-			matches = false
-		}
-		if filter.SourceID != "" && l.SourceID != filter.SourceID {
-			matches = false
-		}
-		if filter.SinkID != "" && l.SinkID != filter.SinkID {
-			matches = false
-		}
-		if filter.WorkflowID != "" && l.WorkflowID != filter.WorkflowID {
-			matches = false
-		}
-		if filter.WithoutWorkflow && l.WorkflowID != "" {
-			matches = false
-		}
-		if filter.Level != "" && l.Level != filter.Level {
-			matches = false
-		}
-		if filter.Action != "" && l.Action != filter.Action {
-			matches = false
-		}
-
-		if matches {
-			if err := batch.Delete(iter.Key(), pebble.Sync); err != nil {
-				return err
+	return s.db.Write(ctx, func(batch *pebble.Batch) error {
+		return s.db.Scan(ctx, pebble.Range{Lower: []byte("l:"), Upper: []byte("m:")}, func(key, value []byte) error {
+			var l storage.Log
+			if !decodes(value, &l) {
+				return nil
 			}
-		}
+
+			if !deleteFilterMatches(l, filter) {
+				return nil
+			}
+			return batch.Delete(key)
+		})
+	})
+}
+
+// decodes reads a stored row into v and reports whether it could. A row that
+// does not decode is skipped by every scan, not an error that ends it.
+func decodes(value []byte, v any) bool {
+	return json.Unmarshal(value, v) == nil
+}
+
+// deleteFilterMatches reports whether DeleteLogs removes l. Unlike ListLogs it
+// ignores Search: a delete is by what a row is, not by free text.
+func deleteFilterMatches(l storage.Log, filter storage.LogFilter) bool {
+	switch {
+	case !filter.Since.IsZero() && l.Timestamp.Before(filter.Since),
+		!filter.Until.IsZero() && !l.Timestamp.Before(filter.Until),
+		filter.SourceID != "" && l.SourceID != filter.SourceID,
+		filter.SinkID != "" && l.SinkID != filter.SinkID,
+		filter.WorkflowID != "" && l.WorkflowID != filter.WorkflowID,
+		filter.WithoutWorkflow && l.WorkflowID != "",
+		filter.Level != "" && l.Level != filter.Level,
+		filter.Action != "" && l.Action != filter.Action:
+		return false
 	}
-	return batch.Commit(pebble.Sync)
+	return true
 }
 
 func (s *pebbleStorage) PurgeLogs(ctx context.Context, before time.Time) error {
-	return s.purgeTimeKeysBefore(logKeyPrefix, before)
+	return s.purgeTimeKeysBefore(ctx, logKeyPrefix, before)
 }
 
 // Audit Log methods
@@ -297,49 +293,44 @@ func (s *pebbleStorage) CreateAuditLog(ctx context.Context, a storage.AuditLog) 
 		return err
 	}
 	// Key: a:<reverse_timestamp>:<uuid>
-	return s.db.Set(timeKey(auditKeyPrefix, a.Timestamp, a.ID), data, pebble.Sync)
+	return s.db.Set(ctx, timeKey(auditKeyPrefix, a.Timestamp, a.ID), data)
 }
 
 func (s *pebbleStorage) ListAuditLogs(ctx context.Context, filter storage.AuditFilter) ([]storage.AuditLog, int, error) {
 	var logs []storage.AuditLog
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte("a:"),
-		UpperBound: []byte("b:"),
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer iter.Close()
-
-	for iter.First(); iter.Valid(); iter.Next() {
+	err := s.db.Scan(ctx, pebble.Range{Lower: []byte("a:"), Upper: []byte("b:")}, func(key, value []byte) error {
 		var a storage.AuditLog
-		if err := json.Unmarshal(iter.Value(), &a); err != nil {
-			continue
+		if !decodes(value, &a) {
+			return nil
 		}
 
 		if filter.From != nil && a.Timestamp.Before(*filter.From) {
-			continue
+			return nil
 		}
 		if filter.To != nil && !a.Timestamp.Before(*filter.To) {
-			continue
+			return nil
 		}
 		if filter.VHost != "" && a.VHost != filter.VHost {
-			continue
+			return nil
 		}
 		if filter.UserID != "" && a.UserID != filter.UserID {
-			continue
+			return nil
 		}
 		if filter.Action != "" && a.Action != filter.Action {
-			continue
+			return nil
 		}
 		if filter.EntityType != "" && a.EntityType != filter.EntityType {
-			continue
+			return nil
 		}
 		if filter.EntityID != "" && a.EntityID != filter.EntityID {
-			continue
+			return nil
 		}
 
 		logs = append(logs, a)
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
 	}
 
 	total := len(logs)
@@ -359,25 +350,25 @@ func (s *pebbleStorage) ListAuditLogs(ctx context.Context, filter storage.AuditF
 }
 
 func (s *pebbleStorage) PurgeAuditLogs(ctx context.Context, before time.Time) error {
-	return s.purgeTimeKeysBefore(auditKeyPrefix, before)
+	return s.purgeTimeKeysBefore(ctx, auditKeyPrefix, before)
 }
 
 // Trace methods
 
 func (s *pebbleStorage) RecordTraceStep(ctx context.Context, workflowID, messageID string, step hermod.TraceStep) error {
 	key := fmt.Sprintf("t:%s:%s", workflowID, messageID)
-	val, closer, err := s.db.Get([]byte(key))
 	var trace storage.StoredTrace
-	if err == nil {
-		defer func() { _ = closer.Close() }()
+	err := s.db.GetFunc(ctx, []byte(key), func(val []byte) error {
 		_ = json.Unmarshal(val, &trace)
-	} else if errors.Is(err, pebble.ErrNotFound) {
+		return nil
+	})
+	if errors.Is(err, pebble.ErrNotFound) {
 		trace = storage.StoredTrace{
 			WorkflowID: workflowID,
 			MessageID:  messageID,
 			CreatedAt:  time.Now(),
 		}
-	} else {
+	} else if err != nil {
 		return err
 	}
 
@@ -402,21 +393,19 @@ func (s *pebbleStorage) RecordTraceStep(ctx context.Context, workflowID, message
 	if err != nil {
 		return err
 	}
-	return s.db.Set([]byte(key), data, pebble.Sync)
+	return s.db.Set(ctx, []byte(key), data)
 }
 
 func (s *pebbleStorage) GetMessageTrace(ctx context.Context, workflowID, messageID string) (storage.MessageTrace, error) {
 	key := fmt.Sprintf("t:%s:%s", workflowID, messageID)
-	val, closer, err := s.db.Get([]byte(key))
-	if err != nil {
-		if errors.Is(err, pebble.ErrNotFound) {
-			return storage.MessageTrace{}, storage.ErrNotFound
-		}
-		return storage.MessageTrace{}, err
-	}
-	defer func() { _ = closer.Close() }()
 	var trace storage.StoredTrace
-	if err := json.Unmarshal(val, &trace); err != nil {
+	err := s.db.GetFunc(ctx, []byte(key), func(val []byte) error {
+		return json.Unmarshal(val, &trace)
+	})
+	if errors.Is(err, pebble.ErrNotFound) {
+		return storage.MessageTrace{}, storage.ErrNotFound
+	}
+	if err != nil {
 		return storage.MessageTrace{}, err
 	}
 	return trace.UnpackTrace(), nil
@@ -426,19 +415,10 @@ func (s *pebbleStorage) ListMessageTraces(ctx context.Context, workflowID string
 	limit, offset := f.Limit, f.Offset
 	var traces []storage.MessageTrace
 	prefix := []byte(fmt.Sprintf("t:%s:", workflowID))
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: prefix,
-		UpperBound: append(prefix, 0xFF),
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = iter.Close() }()
-
-	for iter.First(); iter.Valid(); iter.Next() {
+	err := s.db.Scan(ctx, pebble.Range{Prefix: prefix}, func(key, value []byte) error {
 		var doc storage.StoredTrace
-		if err := json.Unmarshal(iter.Value(), &doc); err != nil {
-			continue
+		if !decodes(value, &doc) {
+			return nil
 		}
 		// Summary only. The list shows when a trace started and how big it is;
 		// decompressing every payload of every trace to answer that would be
@@ -451,6 +431,10 @@ func (s *pebbleStorage) ListMessageTraces(ctx context.Context, workflowID string
 			StepCount:  len(doc.Steps),
 			ErrorCount: doc.ErrorCount(),
 		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	// Sort by CreatedAt desc before applying paging so the order is stable.
 	sort.Slice(traces, func(i, j int) bool {
@@ -471,42 +455,31 @@ func (s *pebbleStorage) ListMessageTraces(ctx context.Context, workflowID string
 }
 
 func (s *pebbleStorage) PurgeMessageTraces(ctx context.Context, retention storage.TraceRetention) error {
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: []byte("t:"),
-		UpperBound: []byte("u:"),
-	})
-	if err != nil {
-		return err
-	}
-	defer iter.Close()
-
-	batch := s.db.NewBatch()
-	for iter.First(); iter.Valid(); iter.Next() {
-		var trace storage.StoredTrace
-		if err := json.Unmarshal(iter.Value(), &trace); err != nil {
-			continue
-		}
-		// Per workflow: a cutoff only ever decides its own workflow's
-		// traces. A workflow with no window keeps everything.
-		if cutoff, ok := retention.Keep[trace.WorkflowID]; ok &&
-			trace.CreatedAt.Before(cutoff) {
-			if err := batch.Delete(iter.Key(), pebble.Sync); err != nil {
-				return err
+	return s.db.Write(ctx, func(batch *pebble.Batch) error {
+		return s.db.Scan(ctx, pebble.Range{Lower: []byte("t:"), Upper: []byte("u:")}, func(key, value []byte) error {
+			var trace storage.StoredTrace
+			if !decodes(value, &trace) {
+				return nil
 			}
-			continue
-		}
-		// Traces of a workflow that no longer exists are unreachable and
-		// nothing else reclaims them — but only act when the caller could
-		// see every workflow.
-		if retention.LiveIsComplete && writtenBefore(trace.CreatedAt, retention) {
-			if _, alive := retention.Live[trace.WorkflowID]; !alive {
-				if err := batch.Delete(iter.Key(), pebble.Sync); err != nil {
-					return err
+			// Per workflow: a cutoff only ever decides its own workflow's
+			// traces. A workflow with no window keeps everything.
+			if cutoff, ok := retention.Keep[trace.WorkflowID]; ok &&
+				trace.CreatedAt.Before(cutoff) {
+				return batch.Delete(key)
+			}
+			// Traces of a workflow that no longer exists are unreachable and
+			// nothing else reclaims them — but only act when the caller could
+			// see every workflow.
+			if retention.LiveIsComplete && writtenBefore(trace.CreatedAt, retention) {
+				if _, alive := retention.Live[trace.WorkflowID]; !alive {
+					if err := batch.Delete(key); err != nil {
+						return err
+					}
 				}
 			}
-		}
-	}
-	return batch.Commit(pebble.Sync)
+			return nil
+		})
+	})
 }
 
 // writtenBefore reports whether a trace predates the sweep's workflow list,
@@ -518,23 +491,10 @@ func writtenBefore(at time.Time, retention storage.TraceRetention) bool {
 }
 
 func (s *pebbleStorage) DeleteWorkflowMessageTraces(ctx context.Context, workflowID string) error {
+	// One range tombstone over the workflow's keys, the same range the loop
+	// that read and deleted each one covered.
 	prefix := []byte("t:" + workflowID + ":")
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: prefix,
-		UpperBound: append(append([]byte{}, prefix...), 0xff),
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = iter.Close() }()
-
-	batch := s.db.NewBatch()
-	for iter.First(); iter.Valid(); iter.Next() {
-		if err := batch.Delete(iter.Key(), pebble.Sync); err != nil {
-			return err
-		}
-	}
-	return batch.Commit(pebble.Sync)
+	return s.db.DeleteRange(ctx, prefix, append(append([]byte{}, prefix...), 0xff))
 }
 
 // Stubs for non-log methods

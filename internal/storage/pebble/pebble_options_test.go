@@ -10,11 +10,7 @@
 
 package pebble
 
-import (
-	"testing"
-
-	"github.com/cockroachdb/pebble"
-)
+import "testing"
 
 func TestCacheBytesFromEnv(t *testing.T) {
 	tests := []struct {
@@ -39,22 +35,30 @@ func TestCacheBytesFromEnv(t *testing.T) {
 	}
 }
 
-func TestNewPebbleOptions_Bounds(t *testing.T) {
-	cache := pebble.NewCache(defaultCacheBytes)
-	defer cache.Unref()
+// The store's off-heap footprint stays as small as it was on Pebble's own
+// package: the same block cache, memtable, open-file and level-0 bounds.
+// caduceus's driver defaults are larger (a 64 MiB cache, Pebble's 1000 open
+// files), so each bound has to be set, and this holds it there.
+func TestNewConfigBounds(t *testing.T) {
+	t.Setenv("HERMOD_PEBBLE_CACHE_MB", "")
+	c := newConfig("/var/lib/hermod")
 
-	opts := newPebbleOptions(cache)
-
-	if opts.Cache != cache {
-		t.Fatalf("Cache not wired into options")
+	if c.Dir != "/var/lib/hermod" {
+		t.Fatalf("Dir = %q", c.Dir)
 	}
-	if opts.MemTableSize != defaultMemTableBytes {
-		t.Fatalf("MemTableSize = %d; want %d", opts.MemTableSize, defaultMemTableBytes)
+	if c.CacheSize != defaultCacheBytes {
+		t.Fatalf("CacheSize = %d; want %d", c.CacheSize, defaultCacheBytes)
 	}
-	if opts.MaxOpenFiles != defaultMaxOpenFiles {
-		t.Fatalf("MaxOpenFiles = %d; want %d", opts.MaxOpenFiles, defaultMaxOpenFiles)
+	if c.MemTableSize != defaultMemTableBytes {
+		t.Fatalf("MemTableSize = %d; want %d", c.MemTableSize, defaultMemTableBytes)
 	}
-	if opts.MaxConcurrentCompactions == nil || opts.MaxConcurrentCompactions() != 1 {
-		t.Fatalf("MaxConcurrentCompactions should be bounded to 1")
+	if c.MaxOpenFiles != defaultMaxOpenFiles {
+		t.Fatalf("MaxOpenFiles = %d; want %d", c.MaxOpenFiles, defaultMaxOpenFiles)
+	}
+	if c.L0CompactionThreshold != defaultL0CompactionThreshold {
+		t.Fatalf("L0CompactionThreshold = %d; want %d", c.L0CompactionThreshold, defaultL0CompactionThreshold)
+	}
+	if c.NoSync || c.DisableWAL || c.InMemory || c.ReadOnly {
+		t.Fatalf("every write must still reach the disk before it returns: %+v", c)
 	}
 }

@@ -1,6 +1,7 @@
 # Pebble time keys (logs and audit rows)
 
-`internal/storage/pebble/time_key.go`.
+`internal/storage/pebble/time_key.go`, on caduceus's pebble driver (see caduceus_migration.md,
+step 6).
 
 - Key: `l:<%020d of MaxInt64 - UnixNano>:<id>` for logs, `a:` for audit rows. The number is
   never negative, so a fixed-width print sorts newest first. `ListLogs` and `ListAuditLogs`

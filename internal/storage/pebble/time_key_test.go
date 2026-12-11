@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble"
+	"github.com/gsoultan/caduceus/pebble"
 	"github.com/gsoultan/hermod/internal/storage"
 )
 
@@ -139,7 +139,8 @@ func TestRowsUnderTheEarlierKeyAreRekeyedOnOpen(t *testing.T) {
 	now := time.Now().UTC()
 	ages := map[string]time.Duration{"old": 48 * time.Hour, "mid": 30 * time.Hour, "new": time.Hour}
 
-	db, err := pebble.Open(dir, &pebble.Options{})
+	ctx := context.Background()
+	db, err := pebble.NewDB(ctx, &pebble.Config{Dir: dir})
 	if err != nil {
 		t.Fatalf("opening the raw database: %v", err)
 	}
@@ -147,10 +148,10 @@ func TestRowsUnderTheEarlierKeyAreRekeyedOnOpen(t *testing.T) {
 		ts := now.Add(-age)
 		l, _ := json.Marshal(storage.Log{ID: id, Timestamp: ts})
 		a, _ := json.Marshal(storage.AuditLog{ID: id, Timestamp: ts})
-		if err := db.Set(legacyTimeKey("l", ts, id), l, pebble.Sync); err != nil {
+		if err := db.Set(ctx, legacyTimeKey("l", ts, id), l); err != nil {
 			t.Fatalf("writing a legacy log: %v", err)
 		}
-		if err := db.Set(legacyTimeKey("a", ts, id), a, pebble.Sync); err != nil {
+		if err := db.Set(ctx, legacyTimeKey("a", ts, id), a); err != nil {
 			t.Fatalf("writing a legacy audit log: %v", err)
 		}
 	}
@@ -163,7 +164,6 @@ func TestRowsUnderTheEarlierKeyAreRekeyedOnOpen(t *testing.T) {
 		t.Fatalf("opening pebble: %v", err)
 	}
 	t.Cleanup(func() { _ = s.(*pebbleStorage).Close() })
-	ctx := context.Background()
 	if err := s.CreateLog(ctx, storage.Log{ID: "latest", Timestamp: now}); err != nil {
 		t.Fatalf("creating a log: %v", err)
 	}
