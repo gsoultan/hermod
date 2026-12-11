@@ -145,9 +145,10 @@ describe('a node on a live run', () => {
     expect(within(node).getByRole('note', { name: /problem: no progress for 45s/i })).toBeInTheDocument()
   })
 
-  it('says nothing on a healthy node', async () => {
+  it('reports no problem on a healthy node, only its state', async () => {
     renderCanvas()
     const node = await screen.findByTestId('rf__node-lookup')
-    expect(within(node).queryByRole('note')).toBeNull()
+    expect(within(node).queryByRole('note', { name: /^Problem/ })).toBeNull()
+    expect(within(node).getByRole('note', { name: /^Step state: (Active|Idle)$/ })).toBeInTheDocument()
   })
 })

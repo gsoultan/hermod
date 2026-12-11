@@ -50,6 +50,26 @@ editor's live store from the same feed (`useWorkflowWebSockets`):
 - `SampleInspector.tsx` is shared by both pages.
 - The phone layout uses each card's measured height.
 
+## A step's own state on a streaming flow
+
+Healthy steps used to stay plain whether records passed or not; only lines
+moved. `nodeLiveState` (`WorkflowEditor/live/liveHealth.ts`) now gives every
+step on a live, non-scheduled flow a state, read by `useStepLive` and drawn by
+`StepState` in both the editor's and the view's card header:
+- **Active**: a line into or out of it moved in the last 3 s (the edge's own
+  quiet window, `edgeFlows[...].band > 0`) or a run is in flight there.
+- **Idle**: otherwise; "Idle 2m" once quiet a minute or more, from the newest
+  `movedAt` on its lines (whole minutes, so cards do not re-render every
+  second). `movedAt` is null until the page has seen a line move.
+- A problem from `nodeLiveProblem` wins, with a short word (Failing, Behind,
+  Stopped, Stuck, Held, Blocked, Reconnecting); its ring and note are unchanged.
+- None while the flow is off, the feed is stale, a simulation is shown or
+  `runView` is on (a scheduled run draws its own step state, in blue).
+- The card carries `data-live`; index.css gives `active` a green edge and left
+  bar. Green, not blue: blue is a scheduled run's working step and a moving line.
+- `LiveInputs.edges` is optional so older callers and tests still type-check;
+  the store passes its edges.
+
 ## Node settings width (#338)
 
 The drawer width is a `clamp()` with a floor (a phone gets the whole width), and

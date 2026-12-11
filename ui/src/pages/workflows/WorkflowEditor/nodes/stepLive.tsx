@@ -4,7 +4,7 @@ import { IconEye } from '@tabler/icons-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
 import { nodeSimulationResult } from '@/pages/workflows/WorkflowEditor/simulation/simulationPath';
-import { nodeLiveProblem } from '@/pages/workflows/WorkflowEditor/live/liveHealth';
+import { nodeLiveProblem, nodeLiveState, type StepLiveState } from '@/pages/workflows/WorkflowEditor/live/liveHealth';
 import { latestRecord } from './latestRecord';
 
 /**
@@ -32,6 +32,10 @@ function problemFields(p: ReturnType<typeof nodeLiveProblem>) {
   };
 }
 
+function stateFields(v: ReturnType<typeof nodeLiveState>) {
+  return { liveState: v?.state ?? null, liveLabel: v?.label ?? null };
+}
+
 /**
  * One step's live telemetry, from the store the status feed fills, falling
  * back to what the node's own data carries.
@@ -57,6 +61,9 @@ export function useStepLive(id: string, data: any) {
       // What is wrong here on a live run, as plain fields so useShallow
       // compares them; null fields when nothing is.
       ...problemFields(state.testResults ? null : nodeLiveProblem(state, id)),
+      // Active, Idle or what is wrong, on a streaming flow. A scheduled flow's
+      // run and a simulation say what each step did in their own way.
+      ...stateFields(state.testResults || state.runView ? null : nodeLiveState(state, id, Date.now())),
     }))
   );
   return {
@@ -124,5 +131,24 @@ export function StepProblem({ color, text }: { color: string; text: string }) {
     >
       {text}
     </Badge>
+  );
+}
+
+/** Whether a step's state is something wrong with it, rather than Active or Idle. */
+export function problemState(state: StepLiveState | null | undefined): boolean {
+  return state === 'warning' || state === 'error';
+}
+
+/**
+ * A streaming step's own state, in its header: Active (green, its dot beating),
+ * Idle (grey), or what is wrong (orange or red). The card's data-live, set from
+ * the same state, gives an active step its green edge (index.css).
+ */
+export function StepState({ state, label }: { state: StepLiveState; label: string }) {
+  return (
+    <span className="hermod-step-state" data-state={state} role="note" aria-label={`Step state: ${label}`}>
+      <i aria-hidden />
+      {label}
+    </span>
   );
 }

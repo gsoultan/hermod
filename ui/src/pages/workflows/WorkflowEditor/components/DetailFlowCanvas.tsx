@@ -23,7 +23,7 @@ import { layoutPositions } from '@/workers/layoutPositions';
 import { CanvasControls } from '@/components/flows/CanvasControls';
 import { stepTitle } from '@/components/flows/stepTitle';
 import { transformationLabel } from '../nodes/transformationLabel';
-import { StepProblem, StepSample, stepStats, useStepLive } from '../nodes/stepLive';
+import { StepProblem, StepSample, StepState, problemState, stepStats, useStepLive } from '../nodes/stepLive';
 import { RunBadge, RunFoot, useStepRun } from '../nodes/stepRun';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 import { isEngineLive } from '../live/liveHealth';
@@ -68,6 +68,7 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
       className="hermod-step"
       data-simulation={simulation?.status}
       data-run={run?.state}
+      data-live={live.liveState ?? undefined}
       style={{
         border: ring ? `${live.problemColor || data.pausedHere ? 3 : 2}px solid var(--mantine-color-${ring}-6)` : undefined,
         boxShadow: reached ? `0 0 0 4px var(--mantine-color-${simulationColor}-light)` : undefined,
@@ -85,9 +86,13 @@ function StepCard({ id, data, color, icon: Icon, kind, title, detail, inbound, o
             </ThemeIcon>
             <Text size="xs" fw={600} c="dimmed" tt="uppercase" truncate style={{ letterSpacing: rem(0.6) }}>{kind}</Text>
           </Group>
-          {status && status !== 'running' && (
-            <Badge size="xs" variant="light" color={status.startsWith('error') ? 'red' : 'blue'}>{status}</Badge>
-          )}
+          <Group gap={4} wrap="nowrap">
+            {/* A problem's pill already says what the endpoint's status would. */}
+            {status && status !== 'running' && !problemState(live.liveState) && (
+              <Badge size="xs" variant="light" color={status.startsWith('error') ? 'red' : 'blue'}>{status}</Badge>
+            )}
+            {live.liveState && live.liveLabel && <StepState state={live.liveState} label={live.liveLabel} />}
+          </Group>
         </Group>
         <Text size="sm" fw={600} lh={1.3} lineClamp={2} title={title}>{title}</Text>
         {detail && <Text size="xs" c="dimmed" truncate>{detail}</Text>}
