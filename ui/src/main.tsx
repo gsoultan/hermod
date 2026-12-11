@@ -2,11 +2,12 @@ import { UpdateWatcher } from '@/components/layout/UpdateWatcher'
 import { recoverFromStaleChunk } from '@/lib/appUpdate'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MantineProvider, createTheme, type CSSVariablesResolver } from '@mantine/core'
+import { MantineProvider, createTheme } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
 import '@mantine/notifications/styles.css'
 import './index.css'
 import App from './App.tsx'
+import { cssVariablesResolver } from './lib/cssVariablesResolver'
 import { ConfirmProvider } from './components/common/ConfirmProvider'
 
 // The palette is quiet on purpose: neutral greys carry the page and one
@@ -108,34 +109,6 @@ const theme = createTheme({
     },
   },
 });
-
-// Lines between regions are drawn one step lighter than Mantine's default, so
-// the header, sidebar and page are separated without boxing anything in.
-const cssVariablesResolver: CSSVariablesResolver = () => ({
-  variables: {},
-  light: {
-    '--mantine-color-body': '#FFFFFF',
-    '--mantine-color-text': '#1B1D22',
-    '--mantine-color-default-border': '#E2E4E8',
-    '--hermod-sidebar': '#FAFAFB',
-    '--hermod-line': '#ECEDF0',
-    '--hermod-surface': '#FFFFFF',
-    '--hermod-subtle': '#F6F7F9',
-    '--hermod-hover': '#F1F2F5',
-    '--hermod-line2': '#E2E4E8',
-  },
-  dark: {
-    '--mantine-color-body': '#0E0F11',
-    '--mantine-color-text': '#E7E8EA',
-    '--mantine-color-default-border': '#2A2C31',
-    '--hermod-sidebar': '#0B0C0E',
-    '--hermod-line': '#1F2125',
-    '--hermod-surface': '#141518',
-    '--hermod-subtle': '#17181C',
-    '--hermod-hover': '#1C1D21',
-    '--hermod-line2': '#2A2C31',
-  },
-})
 
 // The pre-hydration shell in index.html lives inside #root. createRoot clears
 // its container on first mount, but removing it explicitly does not depend on
