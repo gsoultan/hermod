@@ -34,8 +34,13 @@ const dist = path.resolve(here, '..', 'dist');
  *
  *  The growth is Mantine's own global stylesheet (@mantine/core/styles.layer.css),
  *  not a vendor bucket or an eager page import, so the gate still sits within
- *  a few kilobytes of the measured figure. */
-const BUDGET_RAW = 880_000;
+ *  a few kilobytes of the measured figure.
+ *
+ *  Raised to 882,000 for the update check's recovery from an old service
+ *  worker (forceIntoBuild in src/lib/appUpdate.ts), measured in CI at 859.1 kB
+ *  before and 859.8 kB after. It has to ship in the entry bundle: it runs when
+ *  the tab is on an old build, whose lazy chunks the server may have deleted. */
+const BUDGET_RAW = 882_000;
 
 const report = process.argv.includes('--report');
 
