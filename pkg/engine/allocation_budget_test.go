@@ -42,13 +42,13 @@ type engineAllocBudget struct {
 	perMessage float64
 }
 
-// Measured 2026-09-19 on Apple M5 Pro, go1.27.1, from BenchmarkEngineThroughput
+// Measured 2026-12-11 on a 4-core linux/amd64 VM, go1.27.4, from BenchmarkEngineThroughput
 // with benchLogger reporting DebugEnabled() == false, which is what every
 // logger the engine actually runs with reports by default.
 var engineAllocBudgets = []engineAllocBudget{
-	{payloadBytes: 64, perMessage: 28},
-	{payloadBytes: 1024, perMessage: 28},
-	{payloadBytes: 16384, perMessage: 29},
+	{payloadBytes: 64, perMessage: 9},
+	{payloadBytes: 1024, perMessage: 9},
+	{payloadBytes: 16384, perMessage: 9},
 }
 
 func TestEngineAllocationBudget(t *testing.T) {

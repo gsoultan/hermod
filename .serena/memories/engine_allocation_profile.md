@@ -262,3 +262,26 @@ it needs its own design. `ExpandSettings` still walks the settings map per
 message (~5% CPU); precomputing "has any reference" per node would remove it,
 but must still re-read a rotated secret, so the cache key is the config, not
 the node.
+
+## Fourth pass (2026-12-11): the engine path, 27.5 -> 8.5 per message
+
+- **A failed JSON parse is not free.** `decodePayloadFields` tried
+  `json.Unmarshal` into `any` on every non-JSON body; the failure builds and
+  formats a syntax error (~11 allocations) that was discarded. `canBeJSON`
+  skips the parse when the first non-whitespace byte cannot start a JSON value.
+  `json.Valid` is not a substitute: it allocates the same error on failure, and
+  disagrees with `Unmarshal` on `1e999`. Parity with the unguarded decoder is
+  pinned by an oracle test and a fuzz target.
+- **One sink is written inline.** `writeBundles` takes one bundle on the
+  message's goroutine and fans out only for several; both go through
+  `writeBundle`, so the shutdown drain wait is one piece of code. Bundles
+  append into a `[4]bundle` stack array and hold their first row apart, so a
+  one-row bundle needs no slice. This removed most of the workflow drift
+  (42.5/54.4/102.5 back to 34.5/46.3/94.3) that per-sink bundling had added.
+- **`GetStatus` copies the sink map.** Per-message and per-tick callers that
+  need only the source or engine string use `SourceAndEngineStatus()`.
+
+What is left is mostly inherent: the `map[string]any` row (every value boxed),
+cloning `Data()`/`Metadata()` for race safety, goroutine-per-node traversal,
+and random message IDs. Literal zero allocation is not a goal; "no allocation
+that does no work" is, held by the two budget gates.

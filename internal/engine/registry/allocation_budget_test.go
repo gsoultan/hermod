@@ -65,6 +65,12 @@ type allocBudget struct {
 // work were removed: trace propagation for messages nobody traces, the
 // registry put on the context per node, condition lists rebuilt per message,
 // and node settings re-boxed by the secret expander when nothing changed.
+//
+// Re-measured 2026-12-11 on linux/amd64, go1.27.4: 34.5/46.3/94.3. Main had
+// drifted to 42.5/54.4/102.5, inside the headroom again. Most of it came with
+// per-sink bundling, which built a goroutine, an error channel and slices per
+// event even for one sink; one sink is now written inline. The source loop
+// also stopped copying every sink's status to read the engine's.
 var workflowAllocBudgets = []allocBudget{
 	{cols: 8, perMessage: 35},
 	{cols: 32, perMessage: 47},

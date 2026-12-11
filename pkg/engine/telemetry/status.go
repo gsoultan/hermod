@@ -171,6 +171,14 @@ func (s *StatusTracker) GetLastMsgTime() time.Time {
 	return time.Unix(0, nanos)
 }
 
+// SourceAndEngineStatus reads the source and engine status alone. Unlike
+// GetStatus it copies nothing, so it suits a per-message caller.
+func (s *StatusTracker) SourceAndEngineStatus() (sourceStatus, engineStatus string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sourceStatus, s.engineStatus
+}
+
 func (s *StatusTracker) GetStatus() (sourceStatus string, sinkStatuses map[string]string, engineStatus string, lastMsgTime time.Time, processed uint64, dlq uint64, latency time.Duration, lag uint64) {
 	s.mu.RLock()
 	sourceStatus = s.sourceStatus
