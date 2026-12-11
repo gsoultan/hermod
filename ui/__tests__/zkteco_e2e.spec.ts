@@ -85,7 +85,7 @@ test('punches a clock pushes over ADMS reach a flow as attendance JSON', async (
   expect(options).toContain(`GET OPTION FROM: ${sn}`);
   expect(options).not.toMatch(/FP|FACE|Photo/);
 
-  expect(await (await clock(`/iclock/cdata?SN=${sn}&table=OPERLOG`, { method: 'POST', body: 'USER PIN=1024\tName=Siti Rahma\tPasswd=99\n' })).text()).toBe('OK: 1');
+  expect(await (await clock(`/iclock/cdata?SN=${sn}&table=OPERLOG`, { method: 'POST', body: 'USER PIN=1024\tName=Siti Rahma\tPasswd=pin-secret\n' })).text()).toBe('OK: 1');
   expect(await (await clock(`/iclock/cdata?SN=${sn}&table=ATTLOG`, { method: 'POST', body: '1024\t2026-12-02 08:57:13\t0\t15\t0\n' })).text()).toBe('OK: 1');
 
   const [delivery] = await receiver.waitFor('/punches');
@@ -96,7 +96,9 @@ test('punches a clock pushes over ADMS reach a flow as attendance JSON', async (
     type: 'attendance', device_sn: sn, user_id: '1024', name: 'Siti Rahma', time: '2026-12-02T08:57:13+07:00',
     state: 'check_in', verify: 'face',
   });
-  expect(JSON.stringify(delivery.body)).not.toContain('99');
+  // The clock's stored password must never reach a flow. It is a word rather
+  // than digits so this cannot match the serial, which embeds Date.now().
+  expect(JSON.stringify(delivery.body)).not.toContain('pin-secret');
 
   expect((await clock(`/iclock/cdata?SN=NOBODY${sn}&table=ATTLOG`, { method: 'POST', body: '1\t2026-12-02 08:00:00\t0\t1\n' })).status()).toBe(404);
 });
