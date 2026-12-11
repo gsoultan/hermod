@@ -34,18 +34,45 @@ export function formatPercent(rate: number): string {
   return `${Math.round(pct)}%`;
 }
 
+/** A latency's figure and unit, kept apart for a tile that styles them apart. */
+export interface LatencyParts {
+  value: string;
+  unit: string;
+}
+
+/** Units past a minute, largest first, so the first one a value reaches is used. */
+const LATENCY_UNITS: ReadonlyArray<[string, number]> = [
+  ['d', 86_400_000],
+  ['h', 3_600_000],
+  ['min', 60_000],
+];
+
 /**
- * Renders a millisecond latency.
+ * Splits a millisecond latency into a figure and the unit that reads best at
+ * its size: milliseconds under a second, seconds under a minute, then minutes,
+ * hours and days. "282,188 ms" is four and a half minutes, and nobody reads it
+ * as that.
  *
- * Zero means "no engine reported a latency", not "instantaneous", so it shows
- * as no reading. Claiming a pipeline that is not running has zero latency is
- * the most flattering possible lie.
+ * Zero means "no engine reported a latency", not "instantaneous", so it is no
+ * reading. Claiming a pipeline that is not running has zero latency is the
+ * most flattering possible lie.
  */
+export function latencyParts(ms: number): LatencyParts | null {
+  if (!isReadable(ms) || ms <= 0) return null;
+  if (ms < 10) return { value: ms.toFixed(1), unit: 'ms' };
+  if (ms < 1000) return { value: String(Math.round(ms)), unit: 'ms' };
+  if (ms < 60_000) {
+    const s = ms / 1000;
+    return { value: s.toFixed(s < 10 ? 2 : 1), unit: 's' };
+  }
+  const [unit, size] = LATENCY_UNITS.find(([, size]) => ms >= size) ?? ['min', 60_000];
+  return { value: (ms / size).toFixed(1), unit };
+}
+
+/** Renders a millisecond latency in the unit that reads best at its size. */
 export function formatLatency(ms: number): string {
-  if (!isReadable(ms) || ms <= 0) return NO_READING;
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
-  if (ms < 10) return `${ms.toFixed(1)} ms`;
-  return `${Math.round(ms)} ms`;
+  const parts = latencyParts(ms);
+  return parts ? `${parts.value} ${parts.unit}` : NO_READING;
 }
 
 /** Abbreviates a counter for a card that has room for about five characters. */

@@ -9,6 +9,7 @@ import {
   type DriftLevel, type MLModel, type MLMonitoring, type PredictionLog,
 } from '@/lib/mlModels'
 import { feedbackSummaryKey, getFeedbackSummary } from '@/lib/mlRecommend'
+import { formatLatency } from '@/utils/metricFormat'
 
 const LEVEL_COLOR: Record<DriftLevel, string> = { ok: 'green', warn: 'yellow', alert: 'red' }
 
@@ -93,7 +94,7 @@ function PredictionLogPanel({ vhost, model }: { vhost: string; model: MLModel })
               </Table.Td>
               <Table.Td><Code block fz="xs">{compact(l.inputs)}</Code></Table.Td>
               <Table.Td><Code block fz="xs">{compact(l.outputs)}</Code></Table.Td>
-              <Table.Td><Text size="xs">{l.latency_ms.toFixed(1)} ms</Text></Table.Td>
+              <Table.Td><Text size="xs">{l.latency_ms < 1000 ? `${l.latency_ms.toFixed(1)} ms` : formatLatency(l.latency_ms)}</Text></Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

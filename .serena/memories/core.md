@@ -75,6 +75,9 @@ find a claim that outruns the code, fix the claim.
 - [The Tuning tab and the optimizer](tuning_metrics_and_optimizer.md) — how
   ErrorRate and Backpressure are computed, the optimizer's AI pass is off by
   default, and the chaos monkey that injected 10s sink failures (removed).
+- [Average latency](latency_figure.md) — per-message processing time less any
+  time paused on a failure, averaged across workflows; shown in ms, s, min or h
+  by size (`latencyParts`).
 - [Public endpoint limits](public_endpoint_limits.md) — webhook bodies capped
   before and after decompression, history saved only after auth with
   credentials redacted, the 16 MiB API body ceiling, FTPS certificate checks.

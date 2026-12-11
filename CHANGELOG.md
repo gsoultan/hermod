@@ -7,6 +7,18 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — average latency counted time spent paused on a failure
+
+- **Average latency included the time a message sat paused waiting for someone to retry or skip
+  it.** A flow set to pause on a failure that was held for 47 minutes read about 4.7 minutes of
+  average latency afterwards, and kept reading it while the flow was quiet, because the average
+  only moves when messages arrive. The paused time is now left out of each message's latency, of
+  the processing-time metric and of the latency-spike check.
+- **Large latencies read in a unit that fits.** Home's Average latency tile, the Tuning tab, the
+  proposal before/after table, the model call log and the steps of a message trace go from ms to
+  seconds, minutes and hours as the figure grows, instead of "282,188 ms". The tile's note now
+  says "per message", which is what the figure is.
+
 ### Changed — Redis runs on caduceus
 
 - **Every Redis connection now goes through caduceus's Redis client instead of go-redis**, which

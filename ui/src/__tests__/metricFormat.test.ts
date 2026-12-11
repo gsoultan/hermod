@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatCapacity, formatCount, formatLatency, formatPercent, formatUptime, usageFraction } from '@/utils/metricFormat';
+import { formatBytes, formatCapacity, formatCount, formatLatency, formatPercent, formatUptime, latencyParts, usageFraction } from '@/utils/metricFormat';
 
 // These all render straight into a stat card, and every one of them is fed by
 // a number that arrives over the network. A dashboard that prints "NaN%" or
@@ -39,6 +39,15 @@ describe('formatLatency', () => {
 
   it('switches to seconds once past a second', () => {
     expect(formatLatency(1500)).toBe('1.50 s');
+    expect(formatLatency(42_300)).toBe('42.3 s');
+  });
+
+  // Home showed "282,188 ms". Nobody reads that as four and a half minutes;
+  // past a minute the figure goes to minutes, past an hour to hours.
+  it('goes to minutes, hours and days as the figure grows', () => {
+    expect(formatLatency(282_188)).toBe('4.7 min');
+    expect(formatLatency(5_400_000)).toBe('1.5 h');
+    expect(formatLatency(2 * 86_400_000)).toBe('2.0 d');
   });
 
   // An engine that is idle reports no latency at all. "0 ms" would claim it is
@@ -46,6 +55,20 @@ describe('formatLatency', () => {
   it('shows no reading rather than zero', () => {
     expect(formatLatency(0)).toBe('—');
     expect(formatLatency(Number.NaN)).toBe('—');
+  });
+});
+
+// A stat tile sets the unit apart from the figure, so it needs the two apart.
+describe('latencyParts', () => {
+  it('splits the figure from its unit', () => {
+    expect(latencyParts(282_188)).toEqual({ value: '4.7', unit: 'min' });
+    expect(latencyParts(4.25)).toEqual({ value: '4.3', unit: 'ms' });
+    expect(latencyParts(1500)).toEqual({ value: '1.50', unit: 's' });
+  });
+
+  it('has nothing to split when there is no reading', () => {
+    expect(latencyParts(0)).toBeNull();
+    expect(latencyParts(Number.NaN)).toBeNull();
   });
 });
 

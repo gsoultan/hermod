@@ -55,9 +55,18 @@ describe('TuningMetrics', () => {
     expect(tile('Throughput')).toHaveTextContent('12.5 msg/s')
     expect(within(tile('Error rate')).getByText('25.00%')).toBeInTheDocument()
     expect(within(tile('Backpressure')).getByText('75%')).toBeInTheDocument()
-    expect(within(tile('Average latency')).getByText('3 ms')).toBeInTheDocument()
+    expect(within(tile('Average latency')).getByText('3.0 ms')).toBeInTheDocument()
     expect(within(tile('Processed')).getByText('1,200')).toBeInTheDocument()
     expect(within(tile('Dead-lettered')).getByText('3')).toBeInTheDocument()
+  })
+
+  // Past a minute the figure goes to minutes; it used to stop at seconds and
+  // read "282.2 s".
+  it('shows a latency past a minute in minutes', () => {
+    renderMetrics({ status: status({ avg_latency: 282_188 * MS, node_latencies: { slow: 90_000 * MS } }) })
+    const tile = screen.getByText('Average latency').closest('[data-metric]') as HTMLElement
+    expect(within(tile).getByText('4.7 min')).toBeInTheDocument()
+    expect(screen.getByText('1.5 min')).toBeInTheDocument()
   })
 
   it('lists each sink by connection name with its buffer and breaker', () => {

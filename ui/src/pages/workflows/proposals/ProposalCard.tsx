@@ -6,6 +6,7 @@ import { IconAlertCircle, IconArrowBackUp, IconCheck, IconX } from '@tabler/icon
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { formatDateTime } from '@/utils/dateUtils'
 import { ApiRequestError } from '@/lib/executions'
+import { formatLatency } from '@/utils/metricFormat'
 import {
   approveProposal, formatPatchValue, proposalsKey, rejectProposal, rollbackWorkflow, type Proposal, type ProposalEffect,
 } from '@/lib/proposals'
@@ -47,7 +48,9 @@ const verdictMeta: Record<ProposalEffect['verdict'], { text: string; color: stri
   same: { text: 'No measurable change since this fix.', color: 'dimmed' },
 }
 
-const ms = (v: number) => `${v.toFixed(1)} ms`
+// A tenth of a millisecond matters when judging a fix; past a second, the unit
+// that reads best at the size does.
+const ms = (v: number) => (v < 1000 ? `${v.toFixed(1)} ms` : formatLatency(v))
 const share = (v: number) => `${(v * 100).toFixed(1)}%`
 const rate = (v: number) => `${v.toFixed(1)} msg/s`
 
