@@ -6,6 +6,7 @@ import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWork
 import { nodeSimulationResult } from '@/pages/workflows/WorkflowEditor/simulation/simulationPath';
 import { nodeLiveProblem, nodeLiveState, type StepLiveState } from '@/pages/workflows/WorkflowEditor/live/liveHealth';
 import { latestRecord } from './latestRecord';
+import './stepState.css';
 
 /**
  * What a step card shows of a live run: its counts, the newest record it
