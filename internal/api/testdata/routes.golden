@@ -161,6 +161,8 @@ GET /api/ws/live
 GET /api/ws/logs
 GET /api/ws/out/{workflowID}
 GET /api/ws/status
+GET /forms/_hermod/form.js
+GET /forms/_preview/{id}
 GET /forms/{path...}
 GET /healthz
 GET /livez
@@ -226,6 +228,7 @@ POST /api/environments/sent/{id}/rollback
 POST /api/environments/vhost-requests/{id}/allow
 POST /api/files/upload
 POST /api/forgot-password
+POST /api/form-preview
 POST /api/forms/{path...}
 POST /api/graphql/{path...}
 POST /api/login
