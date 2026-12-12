@@ -104,18 +104,22 @@ func mergeExtraParams(answers map[string]any, extra string) {
 // turnstileOrigin serves the Turnstile captcha's script and frame.
 const turnstileOrigin = "https://challenges.cloudflare.com"
 
-// setPageSecurityHeaders: a page Hermod serves to the public runs no script,
-// loads nothing from elsewhere, and posts only back to Hermod. Escaping keeps
+// setPageSecurityHeaders: a page Hermod serves to the public runs only
+// Hermod's own form script (never inline script), loads nothing from elsewhere, and posts only back to Hermod. Escaping keeps
 // configured text from becoming markup; this keeps markup that slipped through
 // from doing anything. The one exception is the captcha, when the form uses
 // one: its script and frame, from its own origin and nowhere else.
 func setPageSecurityHeaders(w http.ResponseWriter, captcha bool) {
-	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'"
+	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; script-src 'self'; frame-ancestors *"
 	if captcha {
-		csp += "; script-src " + turnstileOrigin + "; frame-src " + turnstileOrigin + "; connect-src " + turnstileOrigin
+		csp = strings.Replace(csp, "script-src 'self'", "script-src "+turnstileOrigin+" 'self'", 1)
+		csp += "; frame-src " + turnstileOrigin + "; connect-src " + turnstileOrigin
 	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", csp)
+	// The embed script frames this page on the form owner's own site; the
+	// app-wide DENY would draw it as a refused, blank frame.
+	h.Del("X-Frame-Options")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 }

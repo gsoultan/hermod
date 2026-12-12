@@ -39,8 +39,10 @@ func handlerFor(cfg map[string]string) (*FormHandler, *recordingStore) {
 	return NewFormHandler(&handlers.Handler{Storage: store, LogStorage: store}), store
 }
 
-func page(t *testing.T, h *FormHandler, path string) string {
+// page fetches the contact form every test here serves.
+func page(t *testing.T, h *FormHandler) string {
 	t.Helper()
+	const path = "contact"
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/forms/"+path, nil)
 	r.SetPathValue("path", path)
 	rec := httptest.NewRecorder()
@@ -59,7 +61,7 @@ func TestThePublicPageShowsTheTitleTheBuilderSaved(t *testing.T) {
 	h, _ := handlerFor(map[string]string{
 		"path": "/api/forms/contact", "form_title": "Contact us", "form_description": "We reply in a day",
 	})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	if !strings.Contains(body, "<h1>Contact us</h1>") || !strings.Contains(body, "We reply in a day") {
 		t.Errorf("the page does not show the title and description saved by the builder:\n%s", body)
 	}

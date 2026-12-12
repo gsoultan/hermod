@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +57,18 @@ type FormField struct {
 	EndLabel  string   `json:"end_label"`
 	// Layout metadata
 	Section string `json:"section"`
-	Width   string `json:"width"` // auto | half | full
+	Width   string `json:"width"`   // auto | half | full
+	ColSpan int    `json:"colSpan"` // 1..12 grid columns; overrides Width
+	// Repeating group (type table), calculated field
+	Table    *TableConfig `json:"table"`
+	MaxRows  int          `json:"max_rows"`
+	AddLabel string       `json:"add_label"`
+	Formula  string       `json:"formula"`
+	Decimals *int         `json:"decimals"`
+	// Show the field only when another field's answer meets a condition
+	DependsOn string `json:"dependsOn"`
+	Operator  string `json:"operator"` // eq | ne | gt | lt | includes | set | unset
+	Value     any    `json:"value"`
 	// Layout-only content
 	Content string `json:"content"` // for heading/text_block
 	Level   int    `json:"level"`   // 1..3 for heading
@@ -68,6 +80,11 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/forms/{path...}", h.HandleForm)
 	// Public generated form page
 	mux.HandleFunc("GET /forms/{path...}", h.ServeFormPage)
+	mux.HandleFunc("GET "+formScriptPath, serveFormScript)
+	// The builder's preview: created by a signed-in user (this path is not
+	// public), shown by an unguessable link the builder frames.
+	mux.HandleFunc("POST /api/form-preview", h.CreatePreview)
+	mux.HandleFunc("GET /forms/_preview/{id}", h.ServePreview)
 }
 
 func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +168,9 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A field its rule hides was not asked: none of its checks apply, and
+	// whatever a post carries for it is not stored.
+	fields = askedFields(fields, payload)
 	maxText, _ := strconv.Atoi(srcCfg["max_text_length"])
 	answers, err := checkAnswers(fields, payload, paramKeys(srcCfg["form_param_keys"]), maxText)
 	if err != nil {
@@ -245,7 +265,30 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	h.renderPage(w, r, sourceID, fullPath, cfg, false)
+}
 
+// writeHead opens the page: its styles, then the card's logo, title and
+// description.
+func (h *FormHandler) writeHead(sb *strings.Builder, title, description string, style formStyle) {
+	sb.WriteString("<!DOCTYPE html><html><head>")
+	sb.WriteString("<title>" + h.HtmlEscape(title) + "</title>")
+	sb.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+	sb.WriteString("<style>" + style.css() + "</style></head>")
+	sb.WriteString("<body class=\"" + style.bodyClass() + "\"><div class=\"card\"><div class=\"head\">")
+	if style.Logo != "" {
+		sb.WriteString("<img class=\"hf-logo\" src=\"" + style.Logo + "\" alt=\"\">")
+	}
+	sb.WriteString("<h1>" + h.HtmlEscape(title) + "</h1>")
+	if description != "" {
+		sb.WriteString("<p class=\"desc\">" + h.HtmlEscape(description) + "</p>")
+	}
+	sb.WriteString("</div>")
+}
+
+// renderPage draws a form. A preview draws the same page with nothing to
+// post it with: no token, and a script that stops the submit.
+func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceID, fullPath string, cfg map[string]string, preview bool) {
 	title := cmp.Or(cfg["form_title"], cfg["title"], "Submit Form")
 	description := cmp.Or(cfg["form_description"], cfg["description"])
 
@@ -263,32 +306,19 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	// The token that proves the form was sent from this page, and when it was
 	// served. It travels in the form rather than in cookies, which a browser
 	// withholds from a form embedded on another site.
-	token := issueFormToken(sourceID, time.Now())
+	token := ""
+	if !preview {
+		token = issueFormToken(sourceID, time.Now())
+	}
 
 	var sb strings.Builder
-	sb.WriteString("<!DOCTYPE html><html><head>")
-	sb.WriteString("<title>" + h.HtmlEscape(title) + "</title>")
-	sb.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-	sb.WriteString("<style>")
-	sb.WriteString("body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.5; color: #333; max-width: 600px; margin: 40px auto; padding: 0 20px; background: #f9f9f9; }")
-	sb.WriteString(".card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }")
-	sb.WriteString("h1 { margin-top: 0; font-size: 24px; }")
-	sb.WriteString(".desc { color: #666; margin-bottom: 25px; }")
-	sb.WriteString(".field { margin-bottom: 20px; }")
-	sb.WriteString("label { display: block; margin-bottom: 5px; font-weight: 500; font-size: 14px; }")
-	sb.WriteString("input[type=text], input[type=email], input[type=number], input[type=date], textarea, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 16px; }")
-	sb.WriteString("textarea { min-height: 100px; resize: vertical; font-family: inherit; line-height: 1.5; }")
-	sb.WriteString("button { background: #007bff; color: white; border: none; padding: 12px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: 600; width: 100%; }")
-	sb.WriteString("button:hover { background: #0056b3; }")
-	sb.WriteString(".help { font-size: 12px; color: #888; margin-top: 4px; }")
-	sb.WriteString(".row { display: flex; gap: 15px; } .row > div { flex: 1; }")
-	sb.WriteString("</style></head><body><div class=\"card\">")
-	sb.WriteString("<h1>" + h.HtmlEscape(title) + "</h1>")
-	if description != "" {
-		sb.WriteString("<p class=\"desc\">" + h.HtmlEscape(description) + "</p>")
+	h.writeHead(&sb, title, description, parseStyle(cfg["form_style"]))
+	sb.WriteString("<form data-hermod method=\"POST\" action=\"" + h.HtmlEscape(fullPath) + "\" enctype=\"multipart/form-data\">")
+	if preview {
+		sb.WriteString("<input type=\"hidden\" data-preview>")
+	} else {
+		sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
 	}
-	sb.WriteString("<form method=\"POST\" action=\"" + h.HtmlEscape(fullPath) + "\" enctype=\"multipart/form-data\">")
-	sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
 	// Honeypot: a text box people never see or reach, which form-filling bots
 	// fill in. A hidden input is skipped by most of them.
 	sb.WriteString("<div aria-hidden=\"true\" style=\"position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden\"><label>Leave this empty<input type=\"text\" name=\"website\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>")
@@ -298,23 +328,18 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for _, f := range fields {
-		sb.WriteString(h.RenderField(f))
-	}
+	h.writeFields(&sb, fields)
 
-	submitLabel := cfg["submit_label"]
-	if submitLabel == "" {
-		submitLabel = "Submit"
-	}
+	submitLabel := cmp.Or(cfg["submit_label"], "Submit")
 	// The captcha the server checks when a secret is set, drawn only when the
 	// site key that goes with it is set too.
 	captcha := cfg["turnstile_secret"] != "" && cfg["turnstile_site_key"] != ""
 	if captcha {
-		sb.WriteString("<div class=\"cf-turnstile\" data-sitekey=\"" + h.HtmlEscape(cfg["turnstile_site_key"]) + "\"></div>")
+		sb.WriteString("<div class=\"hf-captcha\"><div class=\"cf-turnstile\" data-sitekey=\"" + h.HtmlEscape(cfg["turnstile_site_key"]) + "\"></div></div>")
 		sb.WriteString("<script src=\"" + turnstileOrigin + "/turnstile/v0/api.js\" async defer></script>")
 	}
-	sb.WriteString("<div style=\"margin-top:30px;\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
-	sb.WriteString("</form></div></body></html>")
+	sb.WriteString("<div class=\"hf-actions\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
+	sb.WriteString("</form></div><script src=\"" + formScriptPath + "\" defer></script></body></html>")
 
 	setPageSecurityHeaders(w, captcha)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -371,6 +396,9 @@ func (h *FormHandler) ServeFormScript(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *FormHandler) RenderField(f FormField) string {
+	if item, ok := h.layoutItem(f); ok {
+		return item
+	}
 	if f.Name == "" {
 		return ""
 	}
@@ -381,7 +409,7 @@ func (h *FormHandler) RenderField(f FormField) string {
 	star := ""
 	requiredAttr := ""
 	if f.Required {
-		star = " *"
+		star = " <span class=\"req\">*</span>"
 		requiredAttr = " required"
 	}
 	placeholderAttr := ""
@@ -392,14 +420,59 @@ func (h *FormHandler) RenderField(f FormField) string {
 	if f.Help != "" {
 		helpHTML = "<div class=\"help\">" + h.HtmlEscape(f.Help) + "</div>"
 	}
-	colClass := "col-12"
-	if strings.EqualFold(f.Width, "half") {
-		colClass = "col-6"
-	}
+	colClass := columnClass(f)
 	var sb strings.Builder
-	sb.WriteString("<div class=\"field " + colClass + "\">")
-	sb.WriteString("<label for=\"" + h.HtmlEscape(f.Name) + "\">" + h.HtmlEscape(label) + star + "</label>")
-	switch strings.ToLower(f.Type) {
+	ifAttr := ""
+	if r := ruleAttr(f); r != "" {
+		ifAttr = " data-if=\"" + h.HtmlEscape(r) + "\""
+	}
+	name := h.HtmlEscape(f.Name)
+	kind := strings.ToLower(f.Type)
+	if kind == "hidden" {
+		return "<input type=\"hidden\" name=\"" + name + "\" value=\"" + h.HtmlEscape(ruleValue(f.Value)) + "\">"
+	}
+	sb.WriteString("<div class=\"field " + colClass + "\"" + ifAttr + ">")
+	switch kind {
+	case "consent":
+		sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" id=\"" + name + "\" name=\"" + name + "\" value=\"yes\"" + requiredAttr + "> " + h.HtmlEscape(label) + star + "</label>")
+		sb.WriteString(helpHTML + "</div>")
+		return sb.String()
+	case "table":
+		sb.WriteString("<fieldset class=\"hf-group-set\"><legend>" + h.HtmlEscape(label) + star + "</legend>")
+		h.writeGroup(&sb, f)
+		sb.WriteString("</fieldset>" + helpHTML + "</div>")
+		return sb.String()
+	case "signature":
+		sb.WriteString("<label>" + h.HtmlEscape(label) + star + "</label><div class=\"hf-sig\">")
+		sb.WriteString("<canvas class=\"hf-pad\" width=\"600\" height=\"180\" aria-label=\"" + h.HtmlEscape(label) + ": draw with a finger or mouse\"></canvas>")
+		sb.WriteString("<input type=\"hidden\" name=\"" + name + "\" data-signature" + requiredAttr + ">")
+		sb.WriteString("<button type=\"button\" class=\"hf-clear\">Clear</button></div>" + helpHTML + "</div>")
+		return sb.String()
+	case "calculated":
+		decimals := 2
+		if f.Decimals != nil {
+			decimals = min(max(*f.Decimals, 0), 10)
+		}
+		sb.WriteString("<label for=\"" + name + "\">" + h.HtmlEscape(label) + "</label>")
+		sb.WriteString("<output class=\"hf-calc\" id=\"" + name + "\" data-formula=\"" + h.HtmlEscape(f.Formula) + "\" data-decimals=\"" + strconv.Itoa(decimals) + "\">0</output>")
+		sb.WriteString(helpHTML + "</div>")
+		return sb.String()
+	case "rating":
+		sb.WriteString("<fieldset class=\"hf-rating\"><legend>" + h.HtmlEscape(label) + star + "</legend><div class=\"hf-stars\">")
+		top := ratingMax(f)
+		for n := top; n >= 1; n-- {
+			id := name + "-" + strconv.Itoa(n)
+			sb.WriteString("<input type=\"radio\" id=\"" + id + "\" name=\"" + name + "\" value=\"" + strconv.Itoa(n) + "\"" + requiredAttr + "><label for=\"" + id + "\" title=\"" + strconv.Itoa(n) + " of " + strconv.Itoa(top) + "\">★</label>")
+		}
+		sb.WriteString("</div></fieldset>" + helpHTML + "</div>")
+		return sb.String()
+	}
+	sb.WriteString("<label for=\"" + name + "\">" + h.HtmlEscape(label) + star + "</label>")
+	switch kind {
+	case "phone":
+		sb.WriteString("<input type=\"tel\" id=\"" + name + "\" name=\"" + name + "\" autocomplete=\"tel\" inputmode=\"tel\" maxlength=\"20\"" + placeholderAttr + requiredAttr + "/>")
+	case "url":
+		sb.WriteString("<input type=\"url\" id=\"" + name + "\" name=\"" + name + "\" inputmode=\"url\" maxlength=\"2048\"" + placeholderAttr + requiredAttr + "/>")
 	case "textarea":
 		rows := ""
 		if f.Rows > 0 {
@@ -444,6 +517,12 @@ func (h *FormHandler) RenderField(f FormField) string {
 		}
 		sb.WriteString("<input type=\"file\" accept=\"" + h.HtmlEscape(strings.Join(accept, ",")) + "\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + multiple + requiredAttr + "/>")
 	case "multiple":
+		if f.Render == "checkbox" {
+			for _, opt := range f.Options {
+				sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" name=\"" + name + "\" value=\"" + h.HtmlEscape(opt) + "\"> " + h.HtmlEscape(opt) + "</label>")
+			}
+			break
+		}
 		sb.WriteString("<select multiple id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
 		for _, opt := range f.Options {
 			sb.WriteString("<option value=\"" + h.HtmlEscape(opt) + "\">" + h.HtmlEscape(opt) + "</option>")
@@ -452,7 +531,7 @@ func (h *FormHandler) RenderField(f FormField) string {
 	case "one":
 		if f.Render == "radio" {
 			for _, opt := range f.Options {
-				sb.WriteString("<label style=\"display:flex;gap:8px;align-items:center;margin:6px 0;\"><input type=\"radio\" name=\"" + h.HtmlEscape(f.Name) + "\" value=\"" + h.HtmlEscape(opt) + "\"" + requiredAttr + ">" + h.HtmlEscape(opt) + "</label>")
+				sb.WriteString("<label class=\"choice\"><input type=\"radio\" name=\"" + h.HtmlEscape(f.Name) + "\" value=\"" + h.HtmlEscape(opt) + "\"" + requiredAttr + ">" + h.HtmlEscape(opt) + "</label>")
 			}
 		} else {
 			sb.WriteString("<select id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
@@ -509,4 +588,98 @@ func lengthAttrs(f FormField) string {
 		a += " maxlength=\"" + strconv.Itoa(f.MaxLength) + "\""
 	}
 	return a
+}
+
+// columnClass is the grid span a field takes: its column count when set,
+// else half or the full row. A phone always gives every field the full row.
+func columnClass(f FormField) string {
+	if f.ColSpan >= 1 && f.ColSpan <= 12 {
+		return "col-" + strconv.Itoa(f.ColSpan)
+	}
+	if strings.EqualFold(f.Width, "half") {
+		return "col-6"
+	}
+	return "col-12"
+}
+
+// layoutItem draws the parts of a form that ask nothing: headings,
+// paragraphs and separators. Page breaks are drawn by the page itself.
+func (h *FormHandler) layoutItem(f FormField) (string, bool) {
+	switch strings.ToLower(f.Type) {
+	case "heading":
+		level := strconv.Itoa(min(max(f.Level, 1), 3) + 1) // h1 is the form's title
+		return "<h" + level + " class=\"hf-heading\">" + h.HtmlEscape(f.Content) + "</h" + level + ">", true
+	case "text_block":
+		return "<p class=\"hf-text\">" + strings.ReplaceAll(h.HtmlEscape(f.Content), "\n", "<br>") + "</p>", true
+	case "divider":
+		return "<hr class=\"hf-divider\">", true
+	}
+	return "", false
+}
+
+// writeFields draws the form's fields, in pages when it has page breaks.
+func (h *FormHandler) writeFields(sb *strings.Builder, fields []FormField) {
+	paged := slices.ContainsFunc(fields, func(f FormField) bool { return strings.EqualFold(f.Type, "page_break") })
+	if !paged {
+		for _, f := range fields {
+			sb.WriteString(h.RenderField(f))
+		}
+		return
+	}
+	n := 1
+	sb.WriteString("<section class=\"hf-page\" data-page=\"1\">")
+	for _, f := range fields {
+		if strings.EqualFold(f.Type, "page_break") {
+			n++
+			sb.WriteString("</section><section class=\"hf-page\" data-page=\"" + strconv.Itoa(n) + "\">")
+			continue
+		}
+		sb.WriteString(h.RenderField(f))
+	}
+	sb.WriteString("</section>")
+}
+
+// writeGroup draws a repeating group's first row; the page's script adds
+// more from it, up to the group's limit, renumbering each row's names.
+func (h *FormHandler) writeGroup(sb *strings.Builder, f FormField) {
+	limit := maxTableRows
+	if f.MaxRows > 0 && f.MaxRows < limit {
+		limit = f.MaxRows
+	}
+	name := h.HtmlEscape(f.Name)
+	sb.WriteString("<div class=\"hf-group\" data-group=\"" + name + "\" data-max=\"" + strconv.Itoa(limit) + "\">")
+	sb.WriteString("<div class=\"hf-row\">")
+	if f.Table != nil {
+		for _, c := range f.Table.Columns {
+			cell := name + ".0." + h.HtmlEscape(c.Key)
+			title := h.HtmlEscape(cmpText(c.Label, c.Key))
+			sb.WriteString("<div class=\"hf-cell\"><span class=\"hf-cell-label\" aria-hidden=\"true\">" + title + "</span>")
+			switch columnType(c.Type) {
+			case "one", "multiple":
+				multiple := ""
+				if columnType(c.Type) == "multiple" {
+					multiple = " multiple"
+				}
+				sb.WriteString("<select name=\"" + cell + "\" aria-label=\"" + title + "\"" + multiple + ">")
+				if multiple == "" {
+					sb.WriteString("<option value=\"\"></option>")
+				}
+				for _, o := range c.Options {
+					sb.WriteString("<option value=\"" + h.HtmlEscape(o) + "\">" + h.HtmlEscape(o) + "</option>")
+				}
+				sb.WriteString("</select>")
+			case "number":
+				sb.WriteString("<input type=\"number\" name=\"" + cell + "\" aria-label=\"" + title + "\" step=\"any\">")
+			case "date":
+				sb.WriteString("<input type=\"date\" name=\"" + cell + "\" aria-label=\"" + title + "\">")
+			case "datetime":
+				sb.WriteString("<input type=\"datetime-local\" name=\"" + cell + "\" aria-label=\"" + title + "\">")
+			default:
+				sb.WriteString("<input type=\"text\" name=\"" + cell + "\" aria-label=\"" + title + "\" maxlength=\"1000\">")
+			}
+			sb.WriteString("</div>")
+		}
+	}
+	sb.WriteString("<button type=\"button\" class=\"hf-remove\" aria-label=\"Remove this row\" hidden>×</button></div></div>")
+	sb.WriteString("<button type=\"button\" class=\"hf-add\">" + h.HtmlEscape(cmpText(f.AddLabel, "Add another")) + "</button>")
 }
