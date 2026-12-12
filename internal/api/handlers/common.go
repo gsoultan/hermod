@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	agenttunnel "github.com/gsoultan/hermod/pkg/agent/tunnel"
 	"net"
 	"net/http"
 	"net/url"
@@ -35,6 +34,7 @@ import (
 	"github.com/gsoultan/hermod/internal/config"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
+	agenttunnel "github.com/gsoultan/hermod/pkg/agent/tunnel"
 	"github.com/gsoultan/hermod/pkg/infra/filestorage"
 )
 
