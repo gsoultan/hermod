@@ -71,7 +71,6 @@ import (
 	workflowerrorshttp "github.com/gsoultan/hermod/internal/workflowerrors/transport/http"
 	wshttp "github.com/gsoultan/hermod/internal/ws/transport/http"
 	agentpb "github.com/gsoultan/hermod/pkg/agent/proto"
-	agentwire "github.com/gsoultan/hermod/pkg/agent/tunnel"
 	grpcsource "github.com/gsoultan/hermod/pkg/comm/source/grpc"
 	"github.com/gsoultan/hermod/pkg/comm/source/grpc/proto"
 	zktecosource "github.com/gsoultan/hermod/pkg/comm/source/zkteco"
@@ -331,7 +330,7 @@ func (s *Server) Routes() http.Handler {
 	agentH.RegisterRoutes(mux)
 	// The agent's token is checked inside, by AgentService, as it is on the
 	// gRPC port; AuthMiddleware lets this path through for that reason.
-	mux.Handle("GET "+agentwire.Path, s.tunnel())
+	mux.Handle("GET /api/agent-tunnel", s.tunnel()) // agentwire.Path; a literal so the route contract can see it
 	lineageH.RegisterRoutes(mux)
 	environmentH.RegisterRoutes(mux)
 	updatesH.RegisterRoutes(mux)
