@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -225,5 +226,30 @@ func TestJitterStaysInTheUpperHalf(t *testing.T) {
 		if d := jitter(10 * time.Second); d < 5*time.Second || d > 10*time.Second {
 			t.Fatalf("jitter(10s) = %s", d)
 		}
+	}
+}
+
+// Ending the agent's stream leaves nothing running behind it: not the
+// session's goroutines, not gRPC's, not the tunnel's, across reconnects.
+func TestRunLeavesNoGoroutinesBehind(t *testing.T) {
+	f := newFake()
+	f.dropAfter = 5 // one reconnect on the way
+	hs := startTunnelServer(t, f, nil)
+	before := runtime.NumGoroutine()
+	cfg := tunnelConfig(t, "ws"+strings.TrimPrefix(hs.URL, "http"), TransportOptions{})
+	appendN(t, cfg.Spool, 20)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = Run(ctx, cfg) }()
+	f.waitFor(t, func() bool { return cfg.Spool.Stats().Waiting == 0 })
+	cancel()
+	<-done
+	deadline := time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before {
+		if time.Now().After(deadline) {
+			buf := make([]byte, 1<<16)
+			t.Fatalf("%d goroutines before, %d after:\n%s", before, runtime.NumGoroutine(), buf[:runtime.Stack(buf, true)])
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
