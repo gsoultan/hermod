@@ -5,9 +5,35 @@ A **Form** source publishes a web form and feeds each submission into its workfl
 - The page is served at `/forms/<path>`; submissions are posted to `/api/forms/<path>`.
   The path box accepts `contact`, `/contact` or `/api/forms/contact`: all name the same form.
 - Build the form with **Configure Form Fields**. Fields: short text, long text (multiline),
-  number, email, date, date and time, date range, single choice, multiple choice, linear scale,
-  table, image upload and file upload, plus headings, text blocks, dividers and page breaks.
+  email, phone, website, hidden value, number, linear scale, star rating, calculated total, date,
+  date and time, date range, single choice (dropdown or radio), multiple choice (checkboxes),
+  consent box, repeating group, signature, image upload and file upload, plus headings, text
+  blocks, dividers and page breaks.
+- The builder has a field palette on the left, the form on a canvas in the middle and the chosen
+  field's settings on the right, in four tabs: **Field**, **Rules**, **Style** and **Form**.
+  **Preview** draws the real public page in the builder, on a desktop or a phone width, without
+  saving; a preview page cannot be submitted.
 - Embed it with an iframe of `/forms/<path>`, or post JSON to `/api/forms/<path>` from your own code.
+
+## Layout, rules and steps
+
+- **Width**: a field takes the full row or half of it (on a phone every field is full width).
+- **Rules**: a field can be shown only when another answer is set, empty, equal or not equal to a
+  value, includes an option, or is above or below a number. The server checks the same rules: a
+  hidden field is not required, and its answer is dropped.
+- **Page breaks** split the form into steps with Back and Next, and a "Step 1 of 3" line.
+- **Repeating group**: rows of columns (text, number, choice, date) with an Add button, a row limit
+  and per-cell checks. **Calculated** fields total other answers with a formula such as
+  `sum(items.qty * items.price) + shipping`; the server works the total out again, and never
+  trusts the one posted.
+
+## Style
+
+The **Style** tab sets the theme (light, dark, follows the visitor's system, or minimal), the
+accent colour, background, card and text colours, font, text size, title weight, label position,
+form width, corner rounding, spacing, a coloured header bar, alignment and a logo (PNG, JPEG, WebP
+or GIF, up to 200 KB). The builder warns when text and background contrast falls below 4.5:1. The
+server accepts only these known settings, so no style value can inject CSS.
 
 ## What arrives
 
@@ -17,8 +43,13 @@ Each answer is stored as its field's own kind of value:
 | --- | --- |
 | Text, long text, email, date, single choice | text |
 | Number, scale | a number; text when the number has more digits than a JavaScript number keeps (an integer past 2^53, a long decimal), so no digit is lost |
+| Phone, website, hidden value | text |
+| Rating | a number |
+| Consent | `true` |
+| Calculated | a number, worked out on the server |
 | Multiple choice | a list of the ticked options |
-| Table | a list of rows |
+| Repeating group, table | a list of rows, each cell typed like its column |
+| Signature | a PNG data URL (at most 300 KB) |
 | Image, file | a list of `{name, type, size, sha256, data}`, `data` in base64 |
 
 Keys the form does not ask for are dropped, except the query parameters listed in
@@ -56,7 +87,10 @@ Turn the token, time and trap checks off with the **Hidden trap field and time c
 
 - Answers are stored as data and bound as parameters; no answer is ever written into SQL.
 - Everything configured (title, labels, options, help) is HTML-escaped on the page, and the page sends
-  `Content-Security-Policy: default-src 'none'` (plus the captcha's own origin when one is used), so
-  markup that slipped through could not run.
+  `Content-Security-Policy: default-src 'none'; script-src 'self'` (plus the captcha's own origin
+  when one is used). The page's only script is Hermod's own, served from `/forms/_hermod/form.js`,
+  so markup that slipped through could not run.
+- A preview (`POST /api/form-preview`, editors and admins only) is kept in memory for 15 minutes and
+  served at an unguessable `/forms/_preview/<id>`.
 - A storage error is logged, not shown to the visitor.
 - `GET /api/forms/<path>` files nothing.

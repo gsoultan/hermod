@@ -16,8 +16,9 @@ import (
 
 type FormHandler struct {
 	*handlers.Handler
+	previews *previewStore
 }
 
 func NewFormHandler(h *handlers.Handler) *FormHandler {
-	return &FormHandler{Handler: h}
+	return &FormHandler{Handler: h, previews: newPreviewStore()}
 }

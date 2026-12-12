@@ -265,6 +265,11 @@ export default defineConfig(({ command }) => ({
         target: HERMOD_API_TARGET,
         changeOrigin: true,
       },
+      // Public form pages, their script, and the builder's previews.
+      '/forms': {
+        target: HERMOD_API_TARGET,
+        changeOrigin: true,
+      },
       '/ws': {
         target: HERMOD_WS_TARGET,
         ws: true,
