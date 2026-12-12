@@ -17,6 +17,8 @@ export interface NodeBusy {
 /** The store fields a live view reads. */
 export interface LiveInputs {
   nodes: readonly Node[];
+  /** The canvas's lines, so a step can find the ones into and out of it. */
+  edges?: readonly { id: string; source: string; target: string }[];
   workflowStatus: string;
   /** The status feed is down, or nothing has arrived for too long. */
   statusFeedStale: boolean;
@@ -224,4 +226,81 @@ export function liveProblems(s: LiveInputs): LiveProblem[] {
   }
   const weight = (p: LiveProblem) => (p.severity === 'error' ? 0 : 1);
   return found.sort((a, b) => weight(a) - weight(b));
+}
+
+/** A step's own state on a live streaming flow, as the pill in its header says it. */
+export type StepLiveState = 'active' | 'idle' | 'warning' | 'error';
+
+export interface StepLiveView {
+  state: StepLiveState;
+  /** "Active", "Idle", "Idle 2m", "Failing"… */
+  label: string;
+}
+
+/** How long a step must have been quiet before its pill says for how long. */
+export const IDLE_SHOWN_AFTER_MS = 60_000;
+
+/** The pill's word for each problem nodeLiveProblem can report. */
+const PROBLEM_LABEL: Record<NodeProblemKind, string> = {
+  stopped: 'Stopped',
+  blocked: 'Blocked',
+  hung: 'Stuck',
+  failing: 'Failing',
+  stuck: 'Stuck',
+  held: 'Held',
+  backpressure: 'Behind',
+  reconnecting: 'Reconnecting',
+};
+
+// The lines touching each step, built once per edges array: every card asks
+// from inside a store selector, on every status frame.
+const touching = new WeakMap<readonly { id: string; source: string; target: string }[], Map<string, string[]>>();
+function linesOf(edges: LiveInputs['edges'], nodeId: string): readonly string[] {
+  if (!edges) return [];
+  let index = touching.get(edges);
+  if (!index) {
+    index = new Map();
+    for (const e of edges) {
+      for (const end of [e.source, e.target]) {
+        const ids = index.get(end) ?? [];
+        ids.push(e.id);
+        index.set(end, ids);
+      }
+    }
+    touching.set(edges, index);
+  }
+  return index.get(nodeId) ?? [];
+}
+
+/**
+ * What a step is doing on a live streaming flow: Active while records cross a
+ * line into or out of it (the window the lines move in) or a run is in flight
+ * in it, Idle otherwise, and what is wrong with it when anything is. Null when
+ * nothing on screen is current: the flow is off or its feed is lost.
+ *
+ * Idle says for how long once that is a minute or more, from the newest
+ * movement on its lines since the page opened. Under a minute it says just
+ * Idle, so the card is not redrawn every second.
+ */
+export function nodeLiveState(s: LiveInputs, nodeId: string, now: number): StepLiveView | null {
+  if (!isEngineLive(s.workflowStatus) || s.statusFeedStale) return null;
+  const node = nodeById(s.nodes, nodeId);
+  if (!node || node.type === 'note') return null;
+
+  const problem = nodeLiveProblem(s, nodeId);
+  if (problem) return { state: problem.severity, label: PROBLEM_LABEL[problem.kind] };
+
+  let movedAt: number | null = null;
+  for (const id of linesOf(s.edges, nodeId)) {
+    const flow = s.edgeFlows[id];
+    if (!flow) continue;
+    if (flow.band > 0) return { state: 'active', label: 'Active' };
+    if (flow.movedAt !== null && (movedAt === null || flow.movedAt > movedAt)) movedAt = flow.movedAt;
+  }
+  if ((s.nodeBusy[nodeId]?.in_flight ?? 0) > 0) return { state: 'active', label: 'Active' };
+
+  const quietFor = movedAt === null ? 0 : now - movedAt;
+  if (quietFor < IDLE_SHOWN_AFTER_MS) return { state: 'idle', label: 'Idle' };
+  // Whole minutes: "2m", "1h 5m".
+  return { state: 'idle', label: `Idle ${formatDuration(Math.floor(quietFor / 60_000) * 60_000)}` };
 }
