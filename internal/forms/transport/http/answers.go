@@ -72,18 +72,19 @@ func checkAnswers(fields []FormField, payload map[string]any, keep []string, max
 			}
 		}
 	}
-	for _, f := range fields {
+	for _, f := range askedFields(fields, payload) {
 		if err := checkField(f, payload, out, maxText); err != nil {
 			return nil, err
 		}
 	}
+	calculations(askedFields(fields, payload), out)
 	return out, nil
 }
 
 // carriesNoTextAnswer: layout carries no answer, and an upload arrives as a file, not a posted value.
 func carriesNoTextAnswer(t string) bool {
 	switch strings.ToLower(t) {
-	case "heading", "text_block", "divider", "page_break", "image", "file":
+	case "heading", "text_block", "divider", "page_break", "image", "file", "calculated":
 		return true
 	}
 	return false
@@ -92,6 +93,9 @@ func carriesNoTextAnswer(t string) bool {
 func checkField(f FormField, payload, out map[string]any, maxText int) error {
 	if f.Name == "" || carriesNoTextAnswer(f.Type) {
 		return nil
+	}
+	if strings.EqualFold(f.Type, "table") {
+		return checkGroup(f, payload, out, maxText)
 	}
 	if strings.EqualFold(f.Type, "date_range") {
 		for _, part := range []string{f.Name + "_start", f.Name + "_end"} {
@@ -134,33 +138,47 @@ func checkOne(f FormField, payload, out map[string]any, maxText int) error {
 	return nil
 }
 
+// scalarAnswers checks the field types that take one value, by type. A
+// type not listed is free text.
+var scalarAnswers = map[string]func(FormField, string) (any, error){
+	"consent":   func(f FormField, s string) (any, error) { return consent(f, s) },
+	"phone":     func(f FormField, s string) (any, error) { return phone(f, s) },
+	"url":       func(f FormField, s string) (any, error) { return webAddress(f, s) },
+	"rating":    rating,
+	"signature": func(f FormField, s string) (any, error) { return signature(f, s) },
+	"email":     func(f FormField, s string) (any, error) { return emailAddress(f, s) },
+	"number":    number,
+	"scale":     number,
+	"one":       offeredOption,
+	"date":      func(f FormField, s string) (any, error) { return dated(f, s, "2006-01-02") },
+	"datetime": func(f FormField, s string) (any, error) {
+		return dated(f, s, "2006-01-02T15:04", "2006-01-02T15:04:05", time.RFC3339)
+	},
+	"hidden": func(f FormField, s string) (any, error) {
+		return text(FormField{Name: f.Name, Label: f.Label, MaxLength: 500}, s, 500)
+	},
+}
+
 func answerFor(f FormField, v any, maxText int) (any, error) {
-	switch strings.ToLower(f.Type) {
-	case "multiple":
+	kind := strings.ToLower(f.Type)
+	if kind == "multiple" {
 		return choices(f, v)
-	case "table":
-		return tableRows(f, v)
 	}
 	s, ok := scalarText(v)
 	if !ok {
 		return nil, answerErr(f, "send a single value")
 	}
-	switch strings.ToLower(f.Type) {
-	case "email":
-		return emailAddress(f, s)
-	case "number", "scale":
-		return number(f, s)
-	case "one":
-		if len(f.Options) > 0 && !slices.Contains(f.Options, s) {
-			return nil, answerErr(f, "choose one of the options offered")
-		}
-		return s, nil
-	case "date":
-		return dated(f, s, "2006-01-02")
-	case "datetime":
-		return dated(f, s, "2006-01-02T15:04", "2006-01-02T15:04:05", time.RFC3339)
+	if check, ok := scalarAnswers[kind]; ok {
+		return check(f, s)
 	}
 	return text(f, s, maxText)
+}
+
+func offeredOption(f FormField, s string) (any, error) {
+	if len(f.Options) > 0 && !slices.Contains(f.Options, s) {
+		return nil, answerErr(f, "choose one of the options offered")
+	}
+	return s, nil
 }
 
 // scalarText is a single posted value as text. Numbers and booleans arrive
@@ -295,27 +313,8 @@ func choices(f FormField, v any) ([]string, error) {
 	return picked, nil
 }
 
-// maxTableRows bounds a table answer, which is otherwise a list of any length.
+// maxTableRows bounds a repeating group, which is otherwise a list of any length.
 const maxTableRows = 500
-
-func tableRows(f FormField, v any) ([]any, error) {
-	rows, ok := v.([]any)
-	if !ok || len(rows) > maxTableRows {
-		return nil, answerErr(f, "send up to %d rows", maxTableRows)
-	}
-	for _, r := range rows {
-		m, ok := r.(map[string]any)
-		if !ok {
-			return nil, answerErr(f, "each row must be a set of column values")
-		}
-		for _, c := range m {
-			if _, ok := scalarText(c); !ok && c != nil {
-				return nil, answerErr(f, "each cell must be a single value")
-			}
-		}
-	}
-	return rows, nil
-}
 
 func cmpOr(vals ...int) int {
 	for _, v := range vals {
