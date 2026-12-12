@@ -59,6 +59,12 @@ type FormField struct {
 	Section string `json:"section"`
 	Width   string `json:"width"`   // auto | half | full
 	ColSpan int    `json:"colSpan"` // 1..12 grid columns; overrides Width
+	// Repeating group (type table), calculated field
+	Table    *TableConfig `json:"table"`
+	MaxRows  int          `json:"max_rows"`
+	AddLabel string       `json:"add_label"`
+	Formula  string       `json:"formula"`
+	Decimals *int         `json:"decimals"`
 	// Show the field only when another field's answer meets a condition
 	DependsOn string `json:"dependsOn"`
 	Operator  string `json:"operator"` // eq | ne | gt | lt | includes | set | unset
@@ -413,6 +419,26 @@ func (h *FormHandler) RenderField(f FormField) string {
 		sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" id=\"" + name + "\" name=\"" + name + "\" value=\"yes\"" + requiredAttr + "> " + h.HtmlEscape(label) + star + "</label>")
 		sb.WriteString(helpHTML + "</div>")
 		return sb.String()
+	case "table":
+		sb.WriteString("<fieldset class=\"hf-group-set\"><legend>" + h.HtmlEscape(label) + star + "</legend>")
+		h.writeGroup(&sb, f)
+		sb.WriteString("</fieldset>" + helpHTML + "</div>")
+		return sb.String()
+	case "signature":
+		sb.WriteString("<label>" + h.HtmlEscape(label) + star + "</label><div class=\"hf-sig\">")
+		sb.WriteString("<canvas class=\"hf-pad\" width=\"600\" height=\"180\" aria-label=\"" + h.HtmlEscape(label) + ": draw with a finger or mouse\"></canvas>")
+		sb.WriteString("<input type=\"hidden\" name=\"" + name + "\" data-signature" + requiredAttr + ">")
+		sb.WriteString("<button type=\"button\" class=\"hf-clear\">Clear</button></div>" + helpHTML + "</div>")
+		return sb.String()
+	case "calculated":
+		decimals := 2
+		if f.Decimals != nil {
+			decimals = min(max(*f.Decimals, 0), 10)
+		}
+		sb.WriteString("<label for=\"" + name + "\">" + h.HtmlEscape(label) + "</label>")
+		sb.WriteString("<output class=\"hf-calc\" id=\"" + name + "\" data-formula=\"" + h.HtmlEscape(f.Formula) + "\" data-decimals=\"" + strconv.Itoa(decimals) + "\">0</output>")
+		sb.WriteString(helpHTML + "</div>")
+		return sb.String()
 	case "rating":
 		sb.WriteString("<fieldset class=\"hf-rating\"><legend>" + h.HtmlEscape(label) + star + "</legend><div class=\"hf-stars\">")
 		top := ratingMax(f)
@@ -593,4 +619,49 @@ func (h *FormHandler) writeFields(sb *strings.Builder, fields []FormField) {
 		sb.WriteString(h.RenderField(f))
 	}
 	sb.WriteString("</section>")
+}
+
+// writeGroup draws a repeating group's first row; the page's script adds
+// more from it, up to the group's limit, renumbering each row's names.
+func (h *FormHandler) writeGroup(sb *strings.Builder, f FormField) {
+	limit := maxTableRows
+	if f.MaxRows > 0 && f.MaxRows < limit {
+		limit = f.MaxRows
+	}
+	name := h.HtmlEscape(f.Name)
+	sb.WriteString("<div class=\"hf-group\" data-group=\"" + name + "\" data-max=\"" + strconv.Itoa(limit) + "\">")
+	sb.WriteString("<div class=\"hf-row\">")
+	if f.Table != nil {
+		for _, c := range f.Table.Columns {
+			cell := name + ".0." + h.HtmlEscape(c.Key)
+			title := h.HtmlEscape(cmpText(c.Label, c.Key))
+			sb.WriteString("<div class=\"hf-cell\"><span class=\"hf-cell-label\" aria-hidden=\"true\">" + title + "</span>")
+			switch columnType(c.Type) {
+			case "one", "multiple":
+				multiple := ""
+				if columnType(c.Type) == "multiple" {
+					multiple = " multiple"
+				}
+				sb.WriteString("<select name=\"" + cell + "\" aria-label=\"" + title + "\"" + multiple + ">")
+				if multiple == "" {
+					sb.WriteString("<option value=\"\"></option>")
+				}
+				for _, o := range c.Options {
+					sb.WriteString("<option value=\"" + h.HtmlEscape(o) + "\">" + h.HtmlEscape(o) + "</option>")
+				}
+				sb.WriteString("</select>")
+			case "number":
+				sb.WriteString("<input type=\"number\" name=\"" + cell + "\" aria-label=\"" + title + "\" step=\"any\">")
+			case "date":
+				sb.WriteString("<input type=\"date\" name=\"" + cell + "\" aria-label=\"" + title + "\">")
+			case "datetime":
+				sb.WriteString("<input type=\"datetime-local\" name=\"" + cell + "\" aria-label=\"" + title + "\">")
+			default:
+				sb.WriteString("<input type=\"text\" name=\"" + cell + "\" aria-label=\"" + title + "\" maxlength=\"1000\">")
+			}
+			sb.WriteString("</div>")
+		}
+	}
+	sb.WriteString("<button type=\"button\" class=\"hf-remove\" aria-label=\"Remove this row\" hidden>×</button></div></div>")
+	sb.WriteString("<button type=\"button\" class=\"hf-add\">" + h.HtmlEscape(cmpText(f.AddLabel, "Add another")) + "</button>")
 }

@@ -92,8 +92,17 @@
 
   function pageValid(i) {
     var ok = true;
-    pages[i].querySelectorAll('input,select,textarea').forEach(function (el) {
+    var scope = pages.length ? pages[i] : form;
+    scope.querySelectorAll('input,select,textarea').forEach(function (el) {
       if (ok && !el.disabled && !el.checkValidity()) { el.reportValidity(); ok = false; }
+    });
+    scope.querySelectorAll('input[data-signature][required]').forEach(function (el) {
+      if (ok && !el.disabled && !el.value) {
+        var box = el.closest('.hf-sig');
+        box.classList.add('hf-invalid');
+        box.scrollIntoView({ block: 'center' });
+        ok = false;
+      }
     });
     return ok;
   }
@@ -112,6 +121,7 @@
   // A page that is not showing still holds required fields the browser
   // cannot point at, so a press of Enter checks the pages in turn.
   form.addEventListener('submit', function (e) {
+    if (!pages.length && !pageValid(0)) { e.preventDefault(); return; }
     for (var i = 0; i < pages.length; i++) {
       if (!pageValid(i)) { showPage(i); pageValid(i); e.preventDefault(); return; }
     }
@@ -127,14 +137,163 @@
     draw();
   });
 
+
+  // Repeating groups: the page draws one row; more are copies of it, each
+  // named items.N.column with N counting from 0.
+  form.querySelectorAll('.hf-group').forEach(function (g) {
+    var name = g.getAttribute('data-group');
+    var max = parseInt(g.getAttribute('data-max'), 10) || 50;
+    var blank = g.querySelector('.hf-row').cloneNode(true);
+    var add = g.parentNode.querySelector('.hf-add');
+    function renumber() {
+      var rows = g.querySelectorAll('.hf-row');
+      rows.forEach(function (row, i) {
+        row.querySelectorAll('[name]').forEach(function (el) {
+          var col = el.getAttribute('name').slice(name.length + 1).replace(/^\d+\./, '');
+          el.setAttribute('name', name + '.' + i + '.' + col);
+        });
+        row.querySelector('.hf-remove').hidden = rows.length < 2;
+      });
+      if (add) add.hidden = rows.length >= max;
+      recalc();
+      resize();
+    }
+    if (add) add.addEventListener('click', function () {
+      var row = blank.cloneNode(true);
+      g.appendChild(row);
+      renumber();
+      var first = row.querySelector('input,select');
+      if (first) first.focus();
+    });
+    g.addEventListener('click', function (e) {
+      if (e.target.classList && e.target.classList.contains('hf-remove')) {
+        e.target.closest('.hf-row').remove();
+        renumber();
+      }
+    });
+    renumber();
+  });
+
+  // Calculated fields: the same formula the server works out, shown live.
+  function tokens(s) {
+    var re = /\s*([0-9.]+(?:[eE][+-]?\d+)?|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?|[-+*/(),])/y, out = [], m;
+    while (re.lastIndex < s.length) {
+      m = re.exec(s);
+      if (!m) { if (/^\s*$/.test(s.slice(re.lastIndex))) break; return null; }
+      out.push(m[1]);
+    }
+    return out;
+  }
+  function num(v) { var f = parseFloat(v); return isNaN(f) ? 0 : f; }
+  function fieldValue(n) {
+    var el = form.querySelector('[name="' + n.replace(/"/g, '') + '"]:not(:disabled)');
+    if (!el) return 0;
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      var on = form.querySelector('[name="' + n.replace(/"/g, '') + '"]:checked:not(:disabled)');
+      return on ? num(on.value) : 0;
+    }
+    return num(el.value);
+  }
+  function evaluate(formula) {
+    var t = tokens(formula || ''), i = 0;
+    if (!t) return null;
+    function peek() { return t[i]; }
+    function expr(row) {
+      var v = term(row);
+      while (v !== null && (peek() === '+' || peek() === '-')) {
+        var op = t[i++], r = term(row);
+        if (r === null) return null;
+        v = op === '+' ? v + r : v - r;
+      }
+      return v;
+    }
+    function term(row) {
+      var v = factor(row);
+      while (v !== null && (peek() === '*' || peek() === '/')) {
+        var op = t[i++], r = factor(row);
+        if (r === null || (op === '/' && r === 0)) return null;
+        v = op === '*' ? v * r : v / r;
+      }
+      return v;
+    }
+    function factor(row) {
+      var tok = t[i++];
+      if (tok === undefined) return null;
+      if (tok === '-') { var f = factor(row); return f === null ? null : -f; }
+      if (tok === '(') { var e = expr(row); if (t[i++] !== ')') return null; return e; }
+      if (tok === 'sum' && peek() === '(') {
+        i++;
+        var start = i, group = null;
+        for (var j = i; j < t.length && t[j] !== ')'; j++) if (t[j].indexOf('.') > 0) group = t[j].split('.')[0];
+        if (!group) return null;
+        var rows = form.querySelectorAll('[data-group="' + group + '"] .hf-row'), total = 0, end = i;
+        if (!rows.length) { expr({ group: group, index: -1 }); end = i; }
+        for (var k = 0; k < rows.length; k++) {
+          i = start;
+          var v = expr({ group: group, index: k });
+          if (v === null) return null;
+          total += v; end = i;
+        }
+        i = end;
+        if (t[i++] !== ')') return null;
+        return total;
+      }
+      if (/^[0-9.]/.test(tok)) { var n = parseFloat(tok); return isNaN(n) ? null : n; }
+      var dot = tok.indexOf('.');
+      if (dot < 0) return fieldValue(tok);
+      if (!row || tok.slice(0, dot) !== row.group) return null;
+      return row.index < 0 ? 0 : fieldValue(row.group + '.' + row.index + '.' + tok.slice(dot + 1));
+    }
+    var v = expr(null);
+    return i === t.length && v !== null && isFinite(v) ? v : null;
+  }
+  function recalc() {
+    form.querySelectorAll('.hf-calc').forEach(function (o) {
+      var v = evaluate(o.getAttribute('data-formula'));
+      var d = parseInt(o.getAttribute('data-decimals'), 10);
+      o.textContent = v === null ? '—' : v.toLocaleString(undefined, { maximumFractionDigits: isNaN(d) ? 2 : d });
+    });
+  }
+
+  // Signature pads: the drawing is posted as a PNG data URL.
+  form.querySelectorAll('.hf-sig').forEach(function (box) {
+    var pad = box.querySelector('canvas'), input = box.querySelector('input[data-signature]');
+    var ctx = pad.getContext('2d'), drawing = false, inked = false;
+    ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = getComputedStyle(form).color || '#111';
+    function at(e) {
+      var r = pad.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * pad.width / r.width, y: (e.clientY - r.top) * pad.height / r.height };
+    }
+    pad.addEventListener('pointerdown', function (e) {
+      drawing = true; pad.setPointerCapture(e.pointerId);
+      var p = at(e); ctx.beginPath(); ctx.moveTo(p.x, p.y);
+    });
+    pad.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      var p = at(e); ctx.lineTo(p.x, p.y); ctx.stroke(); inked = true;
+    });
+    function finish() {
+      if (!drawing) return;
+      drawing = false;
+      if (inked) { input.value = pad.toDataURL('image/png'); box.classList.remove('hf-invalid'); }
+    }
+    pad.addEventListener('pointerup', finish);
+    pad.addEventListener('pointercancel', finish);
+    box.querySelector('.hf-clear').addEventListener('click', function () {
+      ctx.clearRect(0, 0, pad.width, pad.height); input.value = ''; inked = false;
+    });
+  });
+
   function resize() {
     if (window.parent !== window) {
       window.parent.postMessage({ type: 'hermod-resize', height: document.documentElement.scrollHeight }, '*');
     }
   }
 
-  form.addEventListener('input', applyRules);
-  form.addEventListener('change', applyRules);
+  form.addEventListener('input', function () { applyRules(); recalc(); });
+  form.addEventListener('change', function () { applyRules(); recalc(); });
   window.addEventListener('resize', resize);
   applyRules();
+  recalc();
 })();
