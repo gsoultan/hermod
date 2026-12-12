@@ -6,6 +6,7 @@ import {
   hasUnsavedWork,
   registerUnsavedCheck,
   recoverFromStaleChunk,
+  isChunkLoadError,
   forceIntoBuild,
   forcedFor,
 } from '@/lib/appUpdate'
@@ -98,26 +99,63 @@ describe('recoverFromStaleChunk', () => {
 
   it('reloads once when a chunk the update removed fails to load', () => {
     const reload = vi.fn()
+    const force = vi.fn()
     const event = { preventDefault: vi.fn() }
-    expect(recoverFromStaleChunk(event, storage(), reload, 1_000_000)).toBe(true)
+    expect(recoverFromStaleChunk(event, storage(), reload, force, 1_000_000)).toBe(true)
     expect(event.preventDefault).toHaveBeenCalled()
+    expect(reload).toHaveBeenCalledOnce()
+    expect(force).not.toHaveBeenCalled()
+  })
+
+  // After an upgrade a browser kept failing every page's code even after a
+  // reload, a hard reload included, and ended on "Importing a module script
+  // failed": what it had stored from the old build kept answering. Only
+  // clearing the site's data got it out. The second failure now does that.
+  it('clears the service worker and its stores when the chunk still fails after the reload', () => {
+    const reload = vi.fn()
+    const force = vi.fn()
+    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, force, 1_000_000)
+    const again = { preventDefault: vi.fn() }
+    expect(recoverFromStaleChunk(again, storage(), reload, force, 1_005_000)).toBe(true)
+    expect(again.preventDefault).toHaveBeenCalled()
+    expect(force).toHaveBeenCalledOnce()
     expect(reload).toHaveBeenCalledOnce()
   })
 
-  it('does not reload in a loop when the chunk is still missing afterwards', () => {
+  it('does not loop when the chunk is still missing after the clearing too', () => {
     const reload = vi.fn()
-    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, 1_000_000)
-    const again = { preventDefault: vi.fn() }
-    expect(recoverFromStaleChunk(again, storage(), reload, 1_005_000)).toBe(false)
-    expect(again.preventDefault).not.toHaveBeenCalled()
+    const force = vi.fn()
+    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, force, 1_000_000)
+    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, force, 1_005_000)
+    const third = { preventDefault: vi.fn() }
+    expect(recoverFromStaleChunk(third, storage(), reload, force, 1_010_000)).toBe(false)
+    expect(third.preventDefault).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledOnce()
+    expect(force).toHaveBeenCalledOnce()
   })
 
   it('tries again once a minute has passed', () => {
     const reload = vi.fn()
-    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, 1_000_000)
-    expect(recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, 1_070_000)).toBe(true)
+    const force = vi.fn()
+    recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, force, 1_000_000)
+    expect(recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, force, 1_070_000)).toBe(true)
     expect(reload).toHaveBeenCalledTimes(2)
+    expect(force).not.toHaveBeenCalled()
+  })
+})
+
+describe('isChunkLoadError', () => {
+  it("knows each browser's words for a page's code that did not load", () => {
+    expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true)
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://h/assets/a-1.js'))).toBe(true)
+    expect(isChunkLoadError(new TypeError('error loading dynamically imported module: https://h/assets/a-1.js'))).toBe(true)
+    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/a-1.css'))).toBe(true)
+  })
+
+  it('leaves every other error alone', () => {
+    expect(isChunkLoadError(new Error('Unauthorized'))).toBe(false)
+    expect(isChunkLoadError('Importing a module script failed.')).toBe(false)
+    expect(isChunkLoadError(undefined)).toBe(false)
   })
 })
 
