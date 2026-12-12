@@ -13,6 +13,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/gsoultan/hermod/cmd/hermod-agent/internal/spool"
@@ -20,7 +21,8 @@ import (
 
 // batcher groups records from all devices into one spool write, so a burst
 // costs one disk sync rather than one per record. A record is never held for
-// longer than flushEvery.
+// longer than flushEvery. With nothing waiting it sleeps: its timer runs only
+// while a record does.
 type batcher struct {
 	in         chan spool.Record
 	sp         *spool.Spool
@@ -28,6 +30,9 @@ type batcher struct {
 	max        int
 	flushEvery time.Duration
 	done       chan struct{}
+	// wakes counts flush timer firings, so a test can see an idle batcher
+	// does not wake.
+	wakes atomic.Uint64
 }
 
 func newBatcher(sp *spool.Spool, log *slog.Logger) *batcher {
@@ -46,24 +51,32 @@ func (b *batcher) add(ctx context.Context, r spool.Record) {
 // run writes queued records until ctx ends, then writes what is left.
 func (b *batcher) run(ctx context.Context) {
 	defer close(b.done)
-	var pending []spool.Record
+	pending := make([]spool.Record, 0, b.max)
 	t := time.NewTimer(b.flushEvery)
+	t.Stop()
 	defer t.Stop()
+	var due <-chan time.Time // set while records wait
 	for {
 		select {
 		case r := <-b.in:
 			pending = append(pending, r)
 			if len(pending) < b.max {
+				if due == nil {
+					t.Reset(b.flushEvery)
+					due = t.C
+				}
 				continue
 			}
-		case <-t.C:
+		case <-due:
+			b.wakes.Add(1)
 		case <-ctx.Done():
 			pending = b.drain(pending)
 			b.flush(pending)
 			return
 		}
 		pending = b.flush(pending)
-		t.Reset(b.flushEvery)
+		t.Stop()
+		due = nil
 	}
 }
 
@@ -78,6 +91,8 @@ func (b *batcher) drain(pending []spool.Record) []spool.Record {
 	}
 }
 
+// flush writes pending to the spool and returns it emptied. The records are
+// cleared, so the slice does not keep their payloads alive until reused.
 func (b *batcher) flush(pending []spool.Record) []spool.Record {
 	if len(pending) == 0 {
 		return pending
@@ -85,5 +100,6 @@ func (b *batcher) flush(pending []spool.Record) []spool.Record {
 	if _, err := b.sp.Append(pending); err != nil {
 		b.log.Error("spool write failed; records lost", "records", len(pending), "err", err)
 	}
+	clear(pending)
 	return pending[:0]
 }
