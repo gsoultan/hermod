@@ -43,10 +43,13 @@ type Link struct {
 	mu      sync.Mutex
 	conns   []io.Writer // open connections, newest last
 	waiting chan []byte // set while a command waits for its reply
+
+	// writing is held by a write that has no deadline, until it returns.
+	writing chan struct{}
 }
 
 // NewLink returns a link with no device connected.
-func NewLink() *Link { return &Link{} }
+func NewLink() *Link { return &Link{writing: make(chan struct{}, 1)} }
 
 // Connected reports whether a command could be written now.
 func (l *Link) Connected() bool {
@@ -113,7 +116,10 @@ func (l *Link) Send(ctx context.Context, payload []byte, replyTimeout time.Durat
 		l.mu.Unlock()
 	}
 
-	if err := write(w, payload); err != nil {
+	if err := l.write(ctx, w, payload); errors.Is(err, errWriteBusy) {
+		forget()
+		return nil, err
+	} else if err != nil {
 		forget()
 		// A partial write may have reached the device.
 		return nil, &WrittenError{Err: fmt.Errorf("write: %w", err)}
@@ -135,11 +141,46 @@ func (l *Link) Send(ctx context.Context, payload []byte, replyTimeout time.Durat
 	}
 }
 
-func write(w io.Writer, b []byte) error {
+// errWriteBusy refuses a command while an earlier write to the device has
+// not returned. Nothing was written, so it is safe to send again.
+var errWriteBusy = errors.New("device has not finished taking the last command")
+
+// write writes b, giving up after writeTimeout or when ctx ends. A
+// connection with a write deadline is unblocked by it. One without (a serial
+// port held back by hardware flow control) is written on a goroutine that
+// is left to finish when it can, so that a command, and the session waiting
+// for its commands, is never held for ever; until it finishes the device
+// takes no other command.
+func (l *Link) write(ctx context.Context, w io.Writer, b []byte) error {
 	if d, ok := w.(interface{ SetWriteDeadline(time.Time) error }); ok {
 		_ = d.SetWriteDeadline(time.Now().Add(writeTimeout))
-		defer func() { _ = d.SetWriteDeadline(time.Time{}) }()
+		stop := context.AfterFunc(ctx, func() { _ = d.SetWriteDeadline(time.Now()) })
+		defer func() {
+			stop()
+			_ = d.SetWriteDeadline(time.Time{})
+		}()
+		_, err := w.Write(b)
+		return err
 	}
-	_, err := w.Write(b)
-	return err
+	select {
+	case l.writing <- struct{}{}:
+	default:
+		return errWriteBusy
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer func() { <-l.writing }()
+		_, err := w.Write(b)
+		done <- err
+	}()
+	t := time.NewTimer(writeTimeout)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+		return fmt.Errorf("the device did not take the command within %s", writeTimeout)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

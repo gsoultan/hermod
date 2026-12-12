@@ -14,6 +14,7 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -124,20 +125,36 @@ type chunk struct {
 	err error
 }
 
+// readSize is the most one read takes from a device.
+const readSize = 4096
+
 // readConn reads rc until it fails or ctx ends, closing it either way. Reads
 // happen on their own goroutine so the idle-gap timer and cancellation work
 // for any io.Reader, whatever its own timeout support.
+//
+// The reading goroutine and this one pass two buffers back and forth, so a
+// read costs no allocation however few bytes it brings, and the next read
+// can start while this chunk is framed.
 func readConn(ctx context.Context, rc io.ReadCloser, port string, fr framing.Framer, cfg *Config) (bool, error) {
 	defer func() { _ = rc.Close() }()
 	if w, ok := rc.(io.Writer); ok && cfg.Link != nil {
 		defer cfg.Link.attach(w)()
 	}
 	chunks := make(chan chunk)
+	free := make(chan []byte, 2)
+	free <- make([]byte, readSize)
+	free <- make([]byte, readSize)
 	stop := make(chan struct{})
 	defer close(stop)
-	go pump(rc, chunks, stop)
+	go pump(rc, chunks, free, stop)
 
 	idle := time.Duration(cfg.Framing.GetIdleMs()) * time.Millisecond
+	var idleTimer *time.Timer
+	defer func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
+	}()
 	var timer <-chan time.Time
 	gotData := false
 	var seenOversize uint64
@@ -156,34 +173,56 @@ func readConn(ctx context.Context, rc io.ReadCloser, port string, fr framing.Fra
 				return gotData, c.err
 			}
 			gotData = true
-			if cfg.PerRead {
-				if len(c.b) > recordLimit(cfg) {
-					if cfg.Oversize != nil {
-						cfg.Oversize.Add(1)
-					}
-					continue
+			seenOversize = handle(cfg, fr, c.b, port, seenOversize)
+			free <- c.b[:cap(c.b)]
+			if idle > 0 && !cfg.PerRead {
+				if idleTimer == nil {
+					idleTimer = time.NewTimer(idle)
+				} else {
+					idleTimer.Reset(idle)
 				}
-				emitAll(cfg, [][]byte{c.b}, port)
-				continue
-			}
-			records := fr.Feed(c.b)
-			// Counted before the records go out, so whoever sees a record
-			// also sees every oversize one dropped ahead of it in the stream.
-			if n := fr.Oversize(); n != seenOversize && cfg.Oversize != nil {
-				cfg.Oversize.Add(n - seenOversize)
-				seenOversize = n
-			}
-			emitAll(cfg, records, port)
-			if idle > 0 {
-				timer = time.After(idle)
+				timer = idleTimer.C
 			}
 		}
 	}
 }
 
-func pump(r io.Reader, out chan<- chunk, stop <-chan struct{}) {
+// handle frames one chunk and hands its records on. It returns the framer's
+// oversize count, so the next chunk adds only what is new.
+func handle(cfg *Config, fr framing.Framer, b []byte, port string, seenOversize uint64) uint64 {
+	if cfg.PerRead {
+		if len(b) > recordLimit(cfg) {
+			if cfg.Oversize != nil {
+				cfg.Oversize.Add(1)
+			}
+			return seenOversize
+		}
+		// The buffer goes back to the reading goroutine; the record is
+		// kept, so it is a copy.
+		emitOne(cfg, bytes.Clone(b), port, time.Now())
+		return seenOversize
+	}
+	records := fr.Feed(b)
+	// Counted before the records go out, so whoever sees a record
+	// also sees every oversize one dropped ahead of it in the stream.
+	if n := fr.Oversize(); n != seenOversize && cfg.Oversize != nil {
+		cfg.Oversize.Add(n - seenOversize)
+		seenOversize = n
+	}
+	emitAll(cfg, records, port)
+	return seenOversize
+}
+
+// pump reads into the buffers free holds and sends what each read brought.
+// A buffer comes back to free once its chunk has been handled.
+func pump(r io.Reader, out chan<- chunk, free chan []byte, stop <-chan struct{}) {
 	for {
-		buf := make([]byte, 4096)
+		var buf []byte
+		select {
+		case buf = <-free:
+		case <-stop:
+			return
+		}
 		n, err := r.Read(buf)
 		if n > 0 {
 			select {
@@ -191,6 +230,8 @@ func pump(r io.Reader, out chan<- chunk, stop <-chan struct{}) {
 			case <-stop:
 				return
 			}
+		} else {
+			free <- buf
 		}
 		if err != nil {
 			select {
@@ -216,9 +257,13 @@ func emitAll(cfg *Config, frames [][]byte, port string) {
 	}
 	now := time.Now()
 	for _, f := range frames {
-		cfg.Emit(f, port, now)
-		if cfg.Link != nil {
-			cfg.Link.deliver(f)
-		}
+		emitOne(cfg, f, port, now)
+	}
+}
+
+func emitOne(cfg *Config, f []byte, port string, at time.Time) {
+	cfg.Emit(f, port, at)
+	if cfg.Link != nil {
+		cfg.Link.deliver(f)
 	}
 }

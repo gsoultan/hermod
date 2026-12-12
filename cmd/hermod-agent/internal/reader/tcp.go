@@ -33,35 +33,60 @@ func TCPClientOpener(address string) Opener {
 	}
 }
 
+// maxListenConns bounds the connections one TCP-listen device keeps open.
+// Each costs a goroutine and its read buffers, and anyone on the LAN can
+// connect; past this, new connections are closed at once.
+const maxListenConns = 64
+
 // RunListener accepts connections on ln until ctx ends, framing each one
 // separately so two devices writing at once never mix their bytes. A
 // connection's port is the address it came from. ln is closed on return.
+//
+// An Accept error other than the listener closing, such as running out of
+// file descriptors, is waited out with backoff, as net/http does, rather
+// than ending the device's reader for good.
 func RunListener(ctx context.Context, ln net.Listener, cfg Config) {
 	var wg sync.WaitGroup
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
+	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
+	defer stop()
+	defer func() { _ = ln.Close() }()
 	defer wg.Wait()
+	slots := make(chan struct{}, maxListenConns)
 	cfg.status(StatusReading, nil)
+	var wait time.Duration
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			if ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
-				cfg.status(StatusDisconnected, err)
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
 			}
-			return
+			cfg.status(StatusDisconnected, err)
+			wait = min(max(2*wait, 5*time.Millisecond), time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			cfg.status(StatusReading, nil)
+			continue
+		}
+		wait = 0
+		select {
+		case slots <- struct{}{}:
+		default:
+			_ = conn.Close()
+			continue
 		}
 		fr, err := framing.New(cfg.Framing)
 		if err != nil {
+			<-slots
 			_ = conn.Close()
 			cfg.status(StatusDisconnected, err)
 			return
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
+			defer func() { <-slots }()
 			_, _ = readConn(ctx, conn, conn.RemoteAddr().String(), fr, &cfg)
-		}()
+		})
 	}
 }

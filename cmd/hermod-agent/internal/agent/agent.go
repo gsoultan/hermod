@@ -46,12 +46,19 @@ const settingsFile = "settings.pb"
 // Options configure an agent.
 type Options struct {
 	DataDir string
-	Server  string
-	Token   string
-	Creds   credentials.TransportCredentials
-	Version string
-	Spool   spool.Options
-	Log     *slog.Logger
+	// Server is the -server the operator gave, for logs; Target and
+	// Authority are what gRPC dials (see uplink.NewTransport). An empty
+	// Target dials Server.
+	Server    string
+	Target    string
+	Authority string
+	Token     string
+	Creds     credentials.TransportCredentials
+	// Compress gzips the stream to Hermod, for slow or metered links.
+	Compress bool
+	Version  string
+	Spool    spool.Options
+	Log      *slog.Logger
 
 	// ScanInterval is how often serial ports are listed; default 2 s.
 	ScanInterval time.Duration
@@ -81,7 +88,8 @@ type Options struct {
 	AllowUpdate bool
 	Updater     *update.Updater
 
-	// Dialer and uplink backoff are for tests.
+	// Dialer opens the connection under gRPC: the WebSocket tunnel's, or a
+	// test's. Nil is gRPC's own. The uplink backoff is for tests.
 	Dialer                 func(ctx context.Context, addr string) (net.Conn, error)
 	MinBackoff, MaxBackoff time.Duration
 }
@@ -194,8 +202,14 @@ func (a *agent) devices() []*pb.Device {
 }
 
 func (a *agent) uplinkConfig() uplink.Config {
+	target := a.opt.Target
+	if target == "" {
+		target = a.opt.Server
+	}
 	return uplink.Config{
-		Address:        a.opt.Server,
+		Address:        target,
+		Authority:      a.opt.Authority,
+		Compress:       a.opt.Compress,
 		Token:          a.opt.Token,
 		Creds:          a.opt.Creds,
 		Dialer:         a.opt.Dialer,

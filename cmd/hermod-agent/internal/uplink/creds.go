@@ -36,22 +36,32 @@ func TransportCredentials(address, caFile string, plaintext bool) (credentials.T
 		}
 		return insecure.NewCredentials(), nil
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
-	if caFile != "" {
-		pem, err := os.ReadFile(caFile) //nolint:gosec // G304: the operator's own -ca-file
-		if err != nil {
-			return nil, err
-		}
-		pool, err := x509.SystemCertPool()
-		if err != nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, errors.New("no certificates found in " + caFile)
-		}
-		cfg.RootCAs = pool
+	cfg, err := tlsConfig(host, caFile)
+	if err != nil {
+		return nil, err
 	}
 	return credentials.NewTLS(cfg), nil
+}
+
+// tlsConfig trusts the system's roots plus caFile when given.
+func tlsConfig(host, caFile string) (*tls.Config, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
+	if caFile == "" {
+		return cfg, nil
+	}
+	pem, err := os.ReadFile(caFile) //nolint:gosec // G304: the operator's own -ca-file
+	if err != nil {
+		return nil, err
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, errors.New("no certificates found in " + caFile)
+	}
+	cfg.RootCAs = pool
+	return cfg, nil
 }
 
 func isLoopback(host string) bool {
