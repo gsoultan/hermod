@@ -74,18 +74,11 @@ func tokenize(s string) ([]string, bool) {
 			toks = append(toks, string(c))
 			i++
 		case c >= '0' && c <= '9' || c == '.':
-			j := i
-			for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.' || s[j] == 'e' || s[j] == 'E' ||
-				(s[j] == '+' || s[j] == '-') && j > i && (s[j-1] == 'e' || s[j-1] == 'E')) {
-				j++
-			}
+			j := numberEnd(s, i)
 			toks = append(toks, s[i:j])
 			i = j
 		case isNameByte(c, true):
-			j := i
-			for j < len(s) && (isNameByte(s[j], false) || s[j] == '.') {
-				j++
-			}
+			j := nameEnd(s, i)
 			toks = append(toks, s[i:j])
 			i = j
 		default:
@@ -93,6 +86,34 @@ func tokenize(s string) ([]string, bool) {
 		}
 	}
 	return toks, true
+}
+
+// numberEnd is where the number starting at i ends: digits, a point, and an
+// exponent with its sign.
+func numberEnd(s string, i int) int {
+	j := i
+	for j < len(s) && inNumber(s, i, j) {
+		j++
+	}
+	return j
+}
+
+func inNumber(s string, start, j int) bool {
+	c := s[j]
+	if c >= '0' && c <= '9' || c == '.' || c == 'e' || c == 'E' {
+		return true
+	}
+	return (c == '+' || c == '-') && j > start && (s[j-1] == 'e' || s[j-1] == 'E')
+}
+
+// nameEnd is where the name starting at i ends; a point joins a group to
+// its column.
+func nameEnd(s string, i int) int {
+	j := i
+	for j < len(s) && (isNameByte(s[j], false) || s[j] == '.') {
+		j++
+	}
+	return j
 }
 
 func isNameByte(c byte, first bool) bool {
@@ -146,22 +167,9 @@ func (p *calcParser) factor() (*calcNode, bool) {
 		n, ok := p.factor()
 		return &calcNode{op: 'u', left: n}, ok
 	case t == "(":
-		n, ok := p.expr()
-		if !ok || p.peek() != ")" {
-			return nil, false
-		}
-		p.pos++
-		return n, true
+		return p.parenthesised()
 	case t == "sum" && p.peek() == "(" && !p.inSum:
-		p.pos++
-		p.inSum, p.group = true, ""
-		n, ok := p.expr()
-		p.inSum = false
-		if !ok || p.peek() != ")" || p.group == "" {
-			return nil, false
-		}
-		p.pos++
-		return &calcNode{op: 's', left: n, name: p.group}, true
+		return p.sum()
 	case t[0] >= '0' && t[0] <= '9' || t[0] == '.':
 		v, err := strconv.ParseFloat(t, 64)
 		return &calcNode{op: 'n', num: v}, err == nil
@@ -169,6 +177,31 @@ func (p *calcParser) factor() (*calcNode, bool) {
 		return p.reference(t)
 	}
 	return nil, false
+}
+
+// parenthesised is the expression after an opening bracket, up to its
+// closing one.
+func (p *calcParser) parenthesised() (*calcNode, bool) {
+	n, ok := p.expr()
+	if !ok || p.peek() != ")" {
+		return nil, false
+	}
+	p.pos++
+	return n, true
+}
+
+// sum is sum(...) over the rows of one repeating group: every column inside
+// must belong to the same group, and sums do not nest.
+func (p *calcParser) sum() (*calcNode, bool) {
+	p.pos++
+	p.inSum, p.group = true, ""
+	n, ok := p.expr()
+	p.inSum = false
+	if !ok || p.peek() != ")" || p.group == "" {
+		return nil, false
+	}
+	p.pos++
+	return &calcNode{op: 's', left: n, name: p.group}, true
 }
 
 // reference is a field, or inside sum() a column of one repeating group.

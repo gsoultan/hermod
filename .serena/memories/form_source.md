@@ -14,6 +14,13 @@
 - Numbers: JSON number unless a float64 would change the digits, then the text (answers.go `number`).
 - Uploads are inline base64 `Upload{name,type,size,sha256,data}`; type by `http.DetectContentType`
   plus a markup sniff; SVG/HTML/XML/JS never accepted.
-- Form page: CSP `default-src 'none'`, Turnstile origin added only when both keys are set.
-- Live coverage: ui/__tests__/coverage/forms_e2e.spec.ts (FM1–FM3). The public page is on the API
-  port (Vite does not proxy /forms/).
+- Form page: CSP `default-src 'none'; script-src 'self'`, frame-ancestors *, no X-Frame-Options;
+  Turnstile origin added only when both keys are set. The one script is assets/form.js (go:embed,
+  served at /forms/_hermod/form.js): rules, pages, groups, calc, signature, iframe resize.
+- Rules (`dependsOn`/`operator`/`value`) are evaluated in rules.go and mirrored in form.js; the
+  server drops answers of hidden fields and skips their required check (`hiddenFields` fixpoint).
+- Calculated fields: calc.go is a small recursive-descent evaluator (no eval), mirrored in form.js;
+  the server recomputes, never trusts the posted value. Groups post `name.N.col` (group.go).
+- Style: style.go parses `form_style` through an allow-list into CSS variables; UI side is
+  ui/src/components/forms/formStyle.ts. Preview: preview.go, in-memory, auth-only POST.
+- Live coverage: ui/__tests__/coverage/forms_e2e.spec.ts (FM1–FM5). Vite proxies /forms/ in dev.

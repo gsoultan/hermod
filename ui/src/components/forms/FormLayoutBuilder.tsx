@@ -205,9 +205,17 @@ function SortableFieldItem({ field, style, onRemove, onEdit, isActive, isOverlay
           <Box {...attributes} {...listeners} aria-label={`Move ${field.label || name}`} style={{ cursor: 'grab', paddingTop: 2 }} onClick={(e) => e.stopPropagation()}>
             <IconGripVertical size="1rem" color="var(--mantine-color-dimmed)" />
           </Box>
-          <Box flex={1} miw={0}><FieldSketch field={field} style={style} /></Box>
+          <Box flex={1} miw={0}>
+            <FieldSketch field={field} style={style} />
+            {field.dependsOn && (
+              <Text size="xs" c="dimmed" mt={4}>
+                Shown when <Code>{field.dependsOn}</Code> {RULE_OPERATORS.find((o) => o.value === (field.operator ?? 'eq'))?.label}
+                {!['set', 'unset'].includes(field.operator ?? 'eq') && <> “{String(field.value ?? '')}”</>}
+              </Text>
+            )}
+          </Box>
           {!isOverlay && (
-            <Group gap={2} wrap="nowrap">
+            <Group gap={2} wrap="nowrap" style={{ position: 'absolute', top: 6, right: 6 }}>
               <Badge size="xs" variant="light" color="gray">{name}</Badge>
               <Tooltip label="Remove">
                 <ActionIcon aria-label="Remove Field" variant="subtle" size="sm" color="red" onClick={(e) => { e.stopPropagation(); onRemove?.(); }}>
@@ -694,7 +702,7 @@ export function FormLayoutBuilder({
           <Grid.Col span={7} bg="var(--mantine-color-default-hover)">
             <ScrollArea h="calc(100vh - 106px)" p="lg">
               {mode === 'preview' ? (
-                <FormPagePreview draft={draft} device={device} onDevice={setDevice} />
+                <FormPagePreview draft={draft} device={device} />
               ) : (
                 <Box maw={phone ? PHONE_WIDTH : style.width === 'wide' ? 880 : style.width === 'narrow' ? 520 : 680} mx="auto">
                   <Paper shadow="sm" radius="md" withBorder mih={500} style={{ overflow: 'hidden' }}>

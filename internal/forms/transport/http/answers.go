@@ -138,43 +138,47 @@ func checkOne(f FormField, payload, out map[string]any, maxText int) error {
 	return nil
 }
 
+// scalarAnswers checks the field types that take one value, by type. A
+// type not listed is free text.
+var scalarAnswers = map[string]func(FormField, string) (any, error){
+	"consent":   func(f FormField, s string) (any, error) { return consent(f, s) },
+	"phone":     func(f FormField, s string) (any, error) { return phone(f, s) },
+	"url":       func(f FormField, s string) (any, error) { return webAddress(f, s) },
+	"rating":    rating,
+	"signature": func(f FormField, s string) (any, error) { return signature(f, s) },
+	"email":     func(f FormField, s string) (any, error) { return emailAddress(f, s) },
+	"number":    number,
+	"scale":     number,
+	"one":       offeredOption,
+	"date":      func(f FormField, s string) (any, error) { return dated(f, s, "2006-01-02") },
+	"datetime": func(f FormField, s string) (any, error) {
+		return dated(f, s, "2006-01-02T15:04", "2006-01-02T15:04:05", time.RFC3339)
+	},
+	"hidden": func(f FormField, s string) (any, error) {
+		return text(FormField{Name: f.Name, Label: f.Label, MaxLength: 500}, s, 500)
+	},
+}
+
 func answerFor(f FormField, v any, maxText int) (any, error) {
-	switch strings.ToLower(f.Type) {
-	case "multiple":
+	kind := strings.ToLower(f.Type)
+	if kind == "multiple" {
 		return choices(f, v)
 	}
 	s, ok := scalarText(v)
 	if !ok {
 		return nil, answerErr(f, "send a single value")
 	}
-	switch strings.ToLower(f.Type) {
-	case "consent":
-		return consent(f, s)
-	case "phone":
-		return phone(f, s)
-	case "url":
-		return webAddress(f, s)
-	case "rating":
-		return rating(f, s)
-	case "signature":
-		return signature(f, s)
-	case "hidden":
-		return text(FormField{Name: f.Name, Label: f.Label, MaxLength: 500}, s, 500)
-	case "email":
-		return emailAddress(f, s)
-	case "number", "scale":
-		return number(f, s)
-	case "one":
-		if len(f.Options) > 0 && !slices.Contains(f.Options, s) {
-			return nil, answerErr(f, "choose one of the options offered")
-		}
-		return s, nil
-	case "date":
-		return dated(f, s, "2006-01-02")
-	case "datetime":
-		return dated(f, s, "2006-01-02T15:04", "2006-01-02T15:04:05", time.RFC3339)
+	if check, ok := scalarAnswers[kind]; ok {
+		return check(f, s)
 	}
 	return text(f, s, maxText)
+}
+
+func offeredOption(f FormField, s string) (any, error) {
+	if len(f.Options) > 0 && !slices.Contains(f.Options, s) {
+		return nil, answerErr(f, "choose one of the options offered")
+	}
+	return s, nil
 }
 
 // scalarText is a single posted value as text. Numbers and booleans arrive

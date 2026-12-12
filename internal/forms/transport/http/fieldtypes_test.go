@@ -72,7 +72,7 @@ func TestTheNewFieldTypesAreDrawn(t *testing.T) {
 		{"name":"campaign","type":"hidden","value":"spring \"x\""},
 		{"name":"topics","label":"Topics","type":"multiple","render":"checkbox","options":["A","B"]}
 	]`})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, want := range []string{
 		`<input type="tel" id="phone" name="phone" autocomplete="tel" inputmode="tel" maxlength="20"`,
 		`<input type="url" id="site" name="site" inputmode="url" maxlength="2048"`,

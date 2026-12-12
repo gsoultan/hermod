@@ -25,7 +25,7 @@ func TestTheFormPageWearsTheSavedStyle(t *testing.T) {
 			"button_text":"#FFFFFF","font":"serif","size":"l","corners":"pill","spacing":"relaxed",
 			"width":"wide","label_position":"left","header":"band","align":"center","title_weight":"regular","label_case":"upper"}`,
 	})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, want := range []string{
 		"--accent:#7c3aed", "--text:#f9fafb", "--page:#0b0f17", "--field:#111827", "--button-text:#ffffff",
 		"Georgia", "--size:18px", "--radius:999px", "--gap:28px", "--width:880px",
@@ -48,7 +48,7 @@ func TestAStyleValueCannotBreakOutOfTheStylesheet(t *testing.T) {
 		"form_style": `{"accent":"red;}</style><script>alert(1)</script>","text":"url(https://evil.example/x)",
 			"font":"x;background:url(//evil)","size":"xxl","theme":"\" onload=\"x","logo":"https://evil.example/logo.png"}`,
 	})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, bad := range []string{"<script>alert", "evil.example", "onload", "xxl"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("the page carries %q", bad)
@@ -65,16 +65,16 @@ func TestAStyleValueCannotBreakOutOfTheStylesheet(t *testing.T) {
 func TestALogoIsAnInlineImage(t *testing.T) {
 	logo := "data:image/png;base64,iVBORw0KGgo="
 	h, _ := handlerFor(map[string]string{"path": "contact", "fields": `[]`, "form_style": `{"logo":"` + logo + `"}`})
-	if body := page(t, h, "contact"); !strings.Contains(body, `<img class="hf-logo" src="`+logo+`" alt="">`) {
+	if body := page(t, h); !strings.Contains(body, `<img class="hf-logo" src="`+logo+`" alt="">`) {
 		t.Error("the logo was not drawn")
 	}
 	big := "data:image/png;base64," + strings.Repeat("A", maxLogoBytes+4)
 	h, _ = handlerFor(map[string]string{"path": "contact", "fields": `[]`, "form_style": `{"logo":"` + big + `"}`})
-	if body := page(t, h, "contact"); strings.Contains(body, `<img class="hf-logo"`) {
+	if body := page(t, h); strings.Contains(body, `<img class="hf-logo"`) {
 		t.Error("an oversize logo was drawn")
 	}
 	h, _ = handlerFor(map[string]string{"path": "contact", "fields": `[]`, "form_style": `{"logo":"data:image/svg+xml;base64,PHN2Zz4="}`})
-	if body := page(t, h, "contact"); strings.Contains(body, `<img class="hf-logo"`) {
+	if body := page(t, h); strings.Contains(body, `<img class="hf-logo"`) {
 		t.Error("an SVG logo, which can carry script, was drawn")
 	}
 }
@@ -89,7 +89,7 @@ func TestLayoutItemsAreDrawn(t *testing.T) {
 		{"type":"divider"},
 		{"name":"first","type":"text","width":"half"}
 	]`})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, want := range []string{
 		`<h3 class="hf-heading">About &lt;you&gt;</h3>`,
 		`<p class="hf-text">Line one<br>Line two</p>`,
