@@ -33,6 +33,7 @@ DELETE /api/vhosts/{vhost}/secrets/{name}
 DELETE /api/workers/{id}
 DELETE /api/workflows/{id}
 DELETE /api/workspaces/{id}
+GET /api/agent-tunnel
 GET /api/agents/{id}
 GET /api/agents/{id}/devices/{device}/punches
 GET /api/approvals

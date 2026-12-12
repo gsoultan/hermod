@@ -58,7 +58,7 @@ phases; the design doc is the Claude Doc "Hermod Device Agent: design".
 ## Rules
 
 - `guard_test.go` fails if the binary links any Hermod package other than
-  `cmd/hermod-agent/...` and `pkg/agent/proto`. Keep the agent free of the
+  `cmd/hermod-agent/...`, `pkg/agent/proto` and `pkg/agent/tunnel`. Keep the agent free of the
   engine; share only the wire contract.
 - The token is read from `$HERMOD_AGENT_TOKEN` or `-token-file`, never a flag.
 - Decoding (fields from raw bytes) belongs on the server side, so a fix does
@@ -142,6 +142,39 @@ commkey auth, ATTLOG/USERTEMP buffer reads, REG_EVENT live events);
 saved by `agent/zkteco.go` only after `spool.Append` (zkteco records skip the
 async batcher); `agent/zkscan.go` probes port 4370 within `-scan-subnet`.
 The record is raw JSON (codes and wall time); the server names and zones it.
+
+## Transport, footprint and stability (branch fix/harden-hermod-agent)
+
+- Tunnel: Cloudflare Tunnel public hostnames do not carry gRPC, so the agent
+  can dial `wss://host[/path]` (default path `/api/agent-tunnel`). Shared
+  `pkg/agent/tunnel` (`Path`, `Subprotocol` `hermod-agent.grpc.v1`, `Conn` =
+  gorilla websocket as net.Conn; write deadline kept atomically because
+  gorilla's SetWriteDeadline is not concurrency-safe). Server
+  `internal/agenthub/transport/tunnel.Listener` is both an http.Handler (route
+  `GET /api/agent-tunnel`, a literal for the route contract; public in
+  AuthMiddleware because AgentService checks the token) and a net.Listener the
+  gRPC server also serves (`StartGRPC`). Refuses an Origin header, needs the
+  subprotocol, caps 1024 tunnels. `uplink.NewTransport` picks gRPC, wss, or
+  ws/http to loopback only. Cloudflare Access: `-cf-access-client-id`,
+  `-cf-access-secret-file` / `$HERMOD_AGENT_CF_ACCESS_CLIENT_SECRET`.
+- Proxies: `http.ProxyFromEnvironment` for both transports;
+  `-service install` copies HTTPS_PROXY/HTTP_PROXY/NO_PROXY/ALL_PROXY into
+  the service's EnvVars, skipping a value with a password.
+- Slow links: keepalive 45s/20s (server MinTime is 30s), jittered backoff to
+  2m, handshake bounded (`HandshakeTimeout` 60s), optional `-compress` gzip
+  (server imports the gzip codec). No WithInitialWindowSize: it disables BDP.
+- Spool: acks saved lazily (`SyncEvery` 1s, flushed by heartbeat and Close,
+  immediate before deleting segments); safe because Welcome repeats acked_seq.
+  A CRC failure drops the rest of that segment (counted), an active segment is
+  closed; cut-short non-last segments are counted at Open. Stats/oldest are
+  cached, not rescanned.
+- Zero-allocation hot paths (benchmarks in each package's bench_test.go):
+  spool Append/ReadInto, framing Feed (slice returned is reused; copy to
+  keep), reader readConn (two buffers ping-pong with the pump), uplink outbox
+  (reused pb messages). Batcher's timer runs only while records are pending,
+  so an idle agent uses no CPU. TCP listener caps 64 connections and backs
+  off on Accept errors; `Link.write` never hangs on a writer without
+  deadlines.
 
 ## Not built yet
 

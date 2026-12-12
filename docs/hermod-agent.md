@@ -42,11 +42,12 @@ The agent connects to Hermod's gRPC port (50051 unless `-grpc-port` says
 otherwise). That port serves plain gRPC, and the agent requires TLS to anything
 but localhost, so put a TLS terminator in front of it (a load balancer, an
 ingress or a reverse proxy that passes HTTP/2 through) and point `-server` at
-that.
+that. Behind a Cloudflare Tunnel, or anywhere only HTTPS gets through, use
+`wss://` instead; see [Behind Cloudflare Tunnel or a proxy](#behind-cloudflare-tunnel-or-a-proxy).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-server` | (required) | The Hermod agent address, `host:port` |
+| `-server` | (required) | The Hermod agent address: `host:port` for gRPC, or `wss://host` (also `https://host`) to tunnel gRPC over a WebSocket on Hermod's HTTP port |
 | `-token-file` | | File holding the agent token. Otherwise `$HERMOD_AGENT_TOKEN`. The token is never a flag, so it does not show in the process list |
 | `-ca-file` | | An extra CA certificate to trust for the server |
 | `-plaintext` | off | Connect without TLS. Refused for anything but localhost |
@@ -56,12 +57,45 @@ that.
 | `-mdns-services` | `_hermod._tcp,_modbus._tcp` | mDNS service types to look for on the LAN; empty turns mDNS discovery off |
 | `-scan-subnet` | off | IPv4 ranges to scan for Modbus TCP (port 502), comma-separated, at most 4096 addresses in all |
 | `-discover-interval` | 5m | How often to look for LAN devices; at least 1m |
+| `-compress` | off | Gzip what the agent sends. Worth it on a slow or metered link; it costs a little CPU |
+| `-cf-access-client-id` | | Cloudflare Access service token id, sent with a `wss://` server |
+| `-cf-access-secret-file` | | File holding the Access service token secret. Otherwise `$HERMOD_AGENT_CF_ACCESS_CLIENT_SECRET` |
 | `-allow-update` | off | Install a newer release when Hermod offers one, then restart. See [Updating](#updating) |
 
 On Linux the user running the agent needs to be in the `dialout` group to open
 serial ports, and read access to `/dev/input/event*` (the `input` group) and
 `/dev/hidraw*` (a udev rule) for HID devices. Installed as a service it runs as
 root (`SYSTEM` on Windows), so that does not apply.
+
+### Behind Cloudflare Tunnel or a proxy
+
+Cloudflare Tunnel public hostnames do not carry gRPC, so the agent can also
+reach Hermod over a WebSocket at `/api/agent-tunnel` on the HTTP port, which
+any tunnel, CDN or reverse proxy that passes WebSockets will carry:
+
+```sh
+hermod-agent -server wss://hermod.example.com -token-file /etc/hermod-agent/token
+```
+
+The path defaults to `/api/agent-tunnel`. The agent still authenticates with
+its token inside the stream, and TLS is required unless the server is
+localhost. If the hostname is behind Cloudflare Access, create a service token
+and an Access policy with the *Service Auth* action, then pass
+`-cf-access-client-id` and either `-cf-access-secret-file` or
+`$HERMOD_AGENT_CF_ACCESS_CLIENT_SECRET`. An Access login page or a 404 is
+reported with a hint instead of a bare handshake error.
+
+From a private network that reaches the internet only through an HTTP proxy,
+set `HTTPS_PROXY` (and `NO_PROXY` where needed); both gRPC and `wss://`
+connections go through it with `CONNECT`. `-service install` copies
+`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `ALL_PROXY` from your shell into
+the service, except a value that contains a password, which you must set in
+the service manager yourself.
+
+On a slow or unreliable link the agent keeps working: keepalives are sent
+every 45 seconds, reconnects back off with jitter up to 2 minutes, the
+handshake gives up after 60 seconds rather than hanging, and readings wait in
+the spool until the server acknowledges them.
 
 ## Platforms
 
@@ -157,6 +191,11 @@ for one data directory. Readings are written to the spool and synced before
 they are sent. The server acknowledges by sequence number; after a disconnect
 the agent sends again everything after the last acknowledgement, so a sink sees
 each reading at least once and `agent id + seq` is a ready idempotency key.
+
+The server repeats its last acknowledgement when the agent connects, so the
+agent writes acknowledgements to disk at most once a second rather than on
+every batch. A frame whose checksum fails is skipped together with the rest of
+its segment and counted as dropped, rather than stopping delivery.
 
 When the spool reaches its size limit, the oldest readings are deleted and
 counted as dropped, and the count is reported to the server. The agent keeps

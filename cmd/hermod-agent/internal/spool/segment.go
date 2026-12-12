@@ -11,7 +11,6 @@
 package spool
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +31,18 @@ type segment struct {
 	last  uint64 // last sequence number in it; meaningless while count == 0
 	count uint64
 	size  int64
+	// broken is set when a frame in the segment turned out to be corrupt
+	// after it was written; only the bytes before readEnd can be read.
+	broken  bool
+	readEnd int64
+}
+
+// readable is how many bytes of the segment can be read.
+func (s *segment) readable() int64 {
+	if s.broken {
+		return min(s.readEnd, s.size)
+	}
+	return s.size
 }
 
 func segmentPath(dir string, first uint64) string {
@@ -68,10 +79,10 @@ func (s *segment) scan() error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	r := bufio.NewReader(f)
+	r := newFrameReader(f)
 	var off int64
 	for {
-		rec, n, err := readFrame(r)
+		rec, n, err := r.next(false)
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -90,35 +101,4 @@ func (s *segment) scan() error {
 	}
 	s.size = off
 	return nil
-}
-
-// readAfter reads up to limit records with a sequence number above after,
-// starting at byte offset from. It returns the records and the offset just
-// past the last one returned.
-func (s *segment) readAfter(after uint64, from int64, limit int) ([]Record, int64, error) {
-	f, err := os.Open(s.path) //nolint:gosec // G304: a segment the spool itself created
-	if err != nil {
-		return nil, from, err
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.Seek(from, io.SeekStart); err != nil {
-		return nil, from, err
-	}
-	r := bufio.NewReader(io.LimitReader(f, s.size-from))
-	var out []Record
-	off := from
-	for len(out) < limit {
-		rec, n, err := readFrame(r)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return out, off, fmt.Errorf("spool: read %s at %d: %w", filepath.Base(s.path), off, err)
-		}
-		off += n
-		if rec.Seq > after {
-			out = append(out, rec)
-		}
-	}
-	return out, off, nil
 }

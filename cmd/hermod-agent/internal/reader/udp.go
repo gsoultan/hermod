@@ -11,11 +11,13 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"time"
 )
 
 // AllowList is the senders a UDP device keeps datagrams from. Nil keeps all.
@@ -62,16 +64,17 @@ func RunUDP(ctx context.Context, pc net.PacketConn, allow AllowList, cfg Config)
 	limit := recordLimit(&cfg)
 	cfg.status(StatusReading, nil)
 	buf := make([]byte, 64<<10)
+	var lastFrom netip.AddrPort
+	var lastPort string
 	for {
-		n, from, err := pc.ReadFrom(buf)
+		n, from, err := readUDP(pc, buf)
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
 				cfg.status(StatusDisconnected, err)
 			}
 			return
 		}
-		ua, ok := from.(*net.UDPAddr)
-		if !ok || !allow.allows(ua.AddrPort().Addr()) {
+		if !from.IsValid() || !allow.allows(from.Addr()) {
 			continue
 		}
 		if n > limit {
@@ -80,6 +83,25 @@ func RunUDP(ctx context.Context, pc net.PacketConn, allow AllowList, cfg Config)
 			}
 			continue
 		}
-		emitAll(&cfg, [][]byte{append([]byte(nil), buf[:n]...)}, ua.AddrPort().String())
+		// A device sends from the same address every time; its name is
+		// made once, not once per datagram.
+		if from != lastFrom {
+			lastFrom, lastPort = from, from.String()
+		}
+		emitOne(&cfg, bytes.Clone(buf[:n]), lastPort, time.Now())
 	}
+}
+
+// readUDP reads one datagram. A *net.UDPConn reports its sender without
+// allocating an address for every datagram.
+func readUDP(pc net.PacketConn, buf []byte) (int, netip.AddrPort, error) {
+	if uc, ok := pc.(*net.UDPConn); ok {
+		return uc.ReadFromUDPAddrPort(buf)
+	}
+	n, from, err := pc.ReadFrom(buf)
+	ua, ok := from.(*net.UDPAddr)
+	if !ok {
+		return n, netip.AddrPort{}, err
+	}
+	return n, ua.AddrPort(), err
 }

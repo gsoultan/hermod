@@ -7,6 +7,29 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — hermod-agent runs behind Cloudflare Tunnel, proxies and slow links
+
+- **hermod-agent can connect over `wss://`.** Cloudflare Tunnel public hostnames do not carry
+  gRPC, so Hermod now also serves the agent stream over a WebSocket at `/api/agent-tunnel` on its
+  HTTP port, and `-server wss://hermod.example.com` uses it. Cloudflare Access service tokens are
+  sent with `-cf-access-client-id` and `-cf-access-secret-file`. Both transports go through an
+  `HTTPS_PROXY`, and `-service install` carries the proxy settings into the service.
+- **Slow and unreliable links.** Optional gzip (`-compress`), keepalives the server accepts,
+  jittered reconnects, and a handshake that gives up after 60 seconds instead of hanging.
+
+### Changed — hermod-agent uses far less CPU, memory and disk I/O
+
+- The spool, framing, device reader and uplink no longer allocate per record: sending a batch
+  went from 1,556 allocations to none, reading a connection from 114 to none, and spool stats
+  from a 1.3 ms rescan to 275 ns. Acknowledgements are written to disk at most once a second.
+  An idle agent no longer wakes up at all.
+
+### Fixed — hermod-agent stability
+
+- A corrupt spool frame no longer stops delivery: the rest of its segment is counted as dropped.
+- A TCP listener device survives transient accept errors and caps its connections; a command
+  written to a device that never accepts it no longer blocks that device forever.
+
 ### Fixed — average latency counted time spent paused on a failure
 
 - **Average latency included the time a message sat paused waiting for someone to retry or skip

@@ -128,7 +128,7 @@ func pollOnce(ctx context.Context, open Opener, s *pb.ModbusSettings, cfg *Confi
 		switch {
 		case err == nil:
 			polled = true
-			emitAll(cfg, [][]byte{rec}, port)
+			emitOne(cfg, rec, port, time.Now())
 		case errors.As(err, &ex):
 			cfg.status(StatusReading, err)
 		default:
