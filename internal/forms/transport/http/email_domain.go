@@ -27,7 +27,7 @@ var domainAcceptsMail = func(ctx context.Context, domain string) bool {
 	ctx, cancel := context.WithTimeout(ctx, emailLookupTimeout)
 	defer cancel()
 	if mx, err := net.DefaultResolver.LookupMX(ctx, domain); err == nil && len(mx) > 0 {
-		return !(len(mx) == 1 && mx[0].Host == ".") // RFC 7505 null MX: takes no mail
+		return len(mx) != 1 || mx[0].Host != "." // RFC 7505 null MX: takes no mail
 	}
 	addrs, err := net.DefaultResolver.LookupHost(ctx, domain)
 	return err == nil && len(addrs) > 0

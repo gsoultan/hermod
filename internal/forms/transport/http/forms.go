@@ -199,14 +199,16 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 	h.RecordAuditLog(r, "INFO", "Form submitted: "+path, "form_submit", "", sourceID, "", answers)
 
 	if h.WantsHTML(r) {
-		if redirect := srcCfg["redirect_url"]; redirect != "" {
-			http.Redirect(w, r, redirect, http.StatusFound)
+		if redirect, ok := safeRedirect(srcCfg["redirect_url"]); ok {
+			// The address is the source's saved setting, checked by safeRedirect
+			// to be an http(s) URL or a path on this site.
+			http.Redirect(w, r, redirect, http.StatusFound) //nolint:gosec // G710: an admin-saved address, limited to http(s) or a local path.
 			return
 		}
 		setPageSecurityHeaders(w, false)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		msg := cmp.Or(srcCfg["success_message"], "Your submission has been received.")
-		_, _ = w.Write([]byte("<!DOCTYPE html><meta charset=\"utf-8\"><title>Thank you</title><h1>Thank you!</h1><p>" + h.HtmlEscape(msg) + "</p>"))
+		_, _ = w.Write([]byte("<!DOCTYPE html><meta charset=\"utf-8\"><title>Thank you</title><h1>Thank you!</h1><p>" + h.HtmlEscape(msg) + "</p>")) //nolint:gosec // G705: msg is HTML-escaped and the page's CSP allows no script.
 		return
 	}
 

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -45,7 +46,7 @@ func readSubmission(w http.ResponseWriter, r *http.Request, maxBytes int64) (map
 		}
 	} else {
 		// Files past 8 MB are spooled to disk rather than held in memory.
-		err := r.ParseMultipartForm(min(maxBytes, 8<<20))
+		err := r.ParseMultipartForm(min(maxBytes, 8<<20)) //nolint:gosec // G120: r.Body is capped by MaxBytesReader above.
 		if errors.Is(err, http.ErrNotMultipart) {
 			err = r.ParseForm()
 		}
@@ -117,4 +118,23 @@ func setPageSecurityHeaders(w http.ResponseWriter, captcha bool) {
 	h.Set("Content-Security-Policy", csp)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+}
+
+// safeRedirect reports whether a saved redirect address may be sent to the
+// browser: an absolute http(s) URL with a host, or a path on this site. A
+// "javascript:" or "data:" URL, or a protocol-relative "//host" (which a
+// browser also reads from "/\host"), is refused.
+func safeRedirect(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, "\\\r\n") {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme == "" && u.Host == "" {
+		return raw, strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//")
+	}
+	return raw, (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }

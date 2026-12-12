@@ -349,3 +349,34 @@ func TestTheCaptchaIsShownWhenItIsChecked(t *testing.T) {
 		t.Error("a form with no captcha still loads one")
 	}
 }
+
+// TestOnlyAWebAddressIsFollowedAfterSubmit: redirect_url went to the browser
+// as it was saved, so a "javascript:" or protocol-relative value sent the
+// visitor wherever it pointed. Only an http(s) address or a path on this site
+// is followed; anything else falls back to the thank-you page.
+func TestOnlyAWebAddressIsFollowedAfterSubmit(t *testing.T) {
+	for redirect, follow := range map[string]bool{
+		"https://example.com/thanks": true,
+		"http://example.com/thanks":  true,
+		"/thanks":                    true,
+		"javascript:alert(1)":        false,
+		"//evil.example/x":           false,
+		"data:text/html,hi":          false,
+		`/\evil.example`:             false,
+	} {
+		h, _ := guarded(map[string]string{"redirect_url": redirect})
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/forms/contact", strings.NewReader(`{"email":"a@b.co"}`))
+		r.SetPathValue("path", "contact")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "text/html")
+		rec := httptest.NewRecorder()
+		h.HandleForm(rec, r)
+		got := rec.Header().Get("Location")
+		if follow && got != redirect {
+			t.Errorf("%q: Location = %q, want it followed", redirect, got)
+		}
+		if !follow && (got != "" || !strings.Contains(rec.Body.String(), "Thank you")) {
+			t.Errorf("%q was followed (Location %q, code %d)", redirect, got, rec.Code)
+		}
+	}
+}

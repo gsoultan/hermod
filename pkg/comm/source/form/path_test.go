@@ -16,14 +16,15 @@ import "testing"
 // under /api/forms/<path>, and a source saved with a bare "contact" polled for
 // "contact", so its submissions sat pending for ever.
 func TestAFormSourceReadsTheSamePathTheHandlerSavesTo(t *testing.T) {
-	for in, want := range map[string]string{
-		"contact":            "/api/forms/contact",
-		"/contact":           "/api/forms/contact",
-		"api/forms/contact":  "/api/forms/contact",
-		"/api/forms/contact": "/api/forms/contact",
-		" /api/forms/a/b/ ":  "/api/forms/a/b",
-		"":                   "/api/forms/default",
+	for _, c := range []struct{ in, want string }{
+		{"contact", "/api/forms/contact"},
+		{"/contact", "/api/forms/contact"},
+		{"api/forms/contact", "/api/forms/contact"},
+		{"/api/forms/contact", "/api/forms/contact"},
+		{" /api/forms/a/b/ ", "/api/forms/a/b"},
+		{"", "/api/forms/default"},
 	} {
+		in, want := c.in, c.want
 		if got := CanonicalPath(in); got != want {
 			t.Errorf("CanonicalPath(%q) = %q, want %q", in, got, want)
 		}
