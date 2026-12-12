@@ -27,7 +27,11 @@ const FIELDS = [
   { id: 'f5', type: 'number', name: 'account', label: 'Account number', number_kind: 'integer' },
   { id: 'f6', type: 'one', name: 'plan', label: 'Plan', options: ['Basic', 'Pro'], render: 'radio' },
   { id: 'f7', type: 'multiple', name: 'topics', label: 'Topics', options: ['Sales', 'Support', 'Billing'] },
+  { id: 'f8', type: 'image', name: 'photo', label: 'Photo', max_size_mb: 1 },
 ];
+
+// The smallest valid PNG: 1x1, transparent.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
 async function formFlow(page: Page) {
   const r = new Receiver();
@@ -68,6 +72,7 @@ test('FM1: a person fills in the form and typed answers arrive at the sink', asy
   await visitor.getByLabel('Account number').fill('9007199254740993');
   await visitor.getByLabel('Pro').check();
   await visitor.getByLabel('Topics').selectOption(['Sales', 'Billing']);
+  await visitor.getByLabel('Photo').setInputFiles({ name: 'C:\\Users\\ada\\me.png', mimeType: 'image/png', buffer: PNG });
   await visitor.waitForTimeout(1200); // past the form's 1 s minimum
   await visitor.getByRole('button', { name: 'Submit' }).click();
   await expect(visitor.getByRole('heading', { name: 'Thank you!' })).toBeVisible();
@@ -86,6 +91,9 @@ test('FM1: a person fills in the form and typed answers arrive at the sink', asy
     topics: ['Sales', 'Billing'],
   });
   for (const k of ['hf_token', 'website']) expect(data).not.toHaveProperty(k);
+  const [photo] = data.photo as Array<Record<string, unknown>>;
+  expect(photo).toMatchObject({ type: 'image/png', size: PNG.length, data: PNG.toString('base64') });
+  expect(String(photo.name)).not.toContain('\\');
 });
 
 test('FM2: the saved fields show again when the source is opened', async ({ page }) => {
@@ -93,7 +101,7 @@ test('FM2: the saved fields show again when the source is opened', async ({ page
   const { sourceId } = await formFlow(page);
   await page.goto(`/sources/${sourceId}/edit`);
   await page.getByRole('button', { name: 'Next Step' }).click();
-  await expect(page.getByText('7 fields')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('8 fields')).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: /Configure Form Fields/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Account number').first()).toBeVisible();

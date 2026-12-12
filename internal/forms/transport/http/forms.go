@@ -275,7 +275,7 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	sb.WriteString(".field { margin-bottom: 20px; }")
 	sb.WriteString("label { display: block; margin-bottom: 5px; font-weight: 500; font-size: 14px; }")
 	sb.WriteString("input[type=text], input[type=email], input[type=number], input[type=date], textarea, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 16px; }")
-	sb.WriteString("textarea { height: 100px; resize: vertical; }")
+	sb.WriteString("textarea { min-height: 100px; resize: vertical; font-family: inherit; line-height: 1.5; }")
 	sb.WriteString("button { background: #007bff; color: white; border: none; padding: 12px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: 600; width: 100%; }")
 	sb.WriteString("button:hover { background: #0056b3; }")
 	sb.WriteString(".help { font-size: 12px; color: #888; margin-top: 4px; }")
