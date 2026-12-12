@@ -15,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -35,12 +37,13 @@ const stopGrace = 20 * time.Second
 // serviceConfig describes the agent to the platform's service manager: a
 // systemd unit on Linux (workstations, edge servers and the Raspberry Pi), a
 // launchd daemon on macOS, a Windows service, and rc scripts on the BSDs.
-func serviceConfig(args []string) *service.Config {
+func serviceConfig(args []string, env map[string]string) *service.Config {
 	cfg := &service.Config{
 		Name:        "hermod-agent",
 		DisplayName: "Hermod Agent",
 		Description: "Reads serial and LAN devices and streams their data to Hermod.",
 		Arguments:   args,
+		EnvVars:     env,
 		Option: service.KeyValue{
 			// Windows: start at boot once the network is up, and restart
 			// after a crash.
@@ -119,19 +122,70 @@ func serviceArgs(f flags) ([]string, error) {
 	if f.discoverInterval != defaultDiscoverInterval {
 		args = append(args, "-discover-interval", f.discoverInterval.String())
 	}
+	if f.compress {
+		args = append(args, "-compress")
+	}
+	if f.cfAccessID != "" {
+		if f.cfAccessSecretFile == "" {
+			return nil, errors.New("-service install with -cf-access-client-id needs -cf-access-secret-file: a service cannot read $" + cfSecretEnv + " from this shell")
+		}
+		secret, err := abs(f.cfAccessSecretFile)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-cf-access-client-id", f.cfAccessID, "-cf-access-secret-file", secret)
+	}
 	return args, nil
+}
+
+// proxyVars are the environment variables an HTTP client takes its proxy
+// from, in both spellings.
+var proxyVars = []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"}
+
+// serviceEnv is the proxy settings of the shell that installs the service.
+// A service does not inherit that shell's environment, so on a private
+// network whose way out is a proxy, the installed agent would otherwise try
+// to connect directly and never reach Hermod.
+//
+// A proxy URL holding a password is left out and named in skipped: a
+// service's definition is readable by every user of the machine (a systemd
+// unit is 0644), which is no place for a credential.
+func serviceEnv(getenv func(string) string) (env map[string]string, skipped []string) {
+	for _, k := range proxyVars {
+		v := getenv(k)
+		if v == "" {
+			continue
+		}
+		if u, err := url.Parse(v); err == nil && u.User != nil {
+			if _, hasPassword := u.User.Password(); hasPassword {
+				skipped = append(skipped, k)
+				continue
+			}
+		}
+		if env == nil {
+			env = map[string]string{}
+		}
+		env[k] = v
+	}
+	return env, skipped
 }
 
 // controlService carries out a -service action.
 func controlService(f flags, out io.Writer) error {
 	var args []string
+	var env map[string]string
 	if f.service == "install" {
 		var err error
 		if args, err = serviceArgs(f); err != nil {
 			return err
 		}
+		var skipped []string
+		env, skipped = serviceEnv(os.Getenv)
+		for _, k := range skipped {
+			_, _ = fmt.Fprintf(out, "hermod-agent service: not copying $%s, which holds a password, into the service definition; set it in the service manager's protected environment instead\n", k)
+		}
 	}
-	s, err := service.New(nil, serviceConfig(args))
+	s, err := service.New(nil, serviceConfig(args, env))
 	if err != nil {
 		return fmt.Errorf("service: %w", err)
 	}
@@ -198,7 +252,7 @@ func (p *program) Stop(service.Service) error {
 // runAsService hands the agent to the service manager that started it.
 func runAsService(work func(ctx context.Context, logOut io.Writer) error) error {
 	p := &program{work: work, logOut: stderrWriter{}}
-	cfg := serviceConfig(nil)
+	cfg := serviceConfig(nil, nil)
 	s, err := service.New(p, cfg)
 	if err != nil {
 		return fmt.Errorf("service: %w", err)

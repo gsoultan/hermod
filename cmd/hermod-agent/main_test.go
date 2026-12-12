@@ -84,3 +84,40 @@ func TestDiscoveryFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudflareAccessFlags(t *testing.T) {
+	for _, bad := range [][]string{
+		{"-server", "h:1", "-cf-access-client-id", "id"},
+		{"-server", "wss://h", "-cf-access-secret-file", "f"},
+	} {
+		if _, err := parseFlags(bad, &bytes.Buffer{}); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "secret")
+	_ = os.WriteFile(file, []byte("s3cret\n"), 0o600)
+	f, err := parseFlags([]string{"-server", "wss://h", "-cf-access-client-id", "id.access", "-cf-access-secret-file", file}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := tunnelHeader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Get("CF-Access-Client-Id") != "id.access" || h.Get("CF-Access-Client-Secret") != "s3cret" || !strings.HasPrefix(h.Get("User-Agent"), "hermod-agent/") {
+		t.Fatalf("header = %v", h)
+	}
+	t.Setenv(cfSecretEnv, "from-env")
+	f.cfAccessSecretFile = ""
+	if h, err := tunnelHeader(f); err != nil || h.Get("CF-Access-Client-Secret") != "from-env" {
+		t.Fatalf("secret from the environment: %v, %v", h, err)
+	}
+}
+
+func TestPlainWebSocketToARemoteServerIsRefused(t *testing.T) {
+	t.Setenv(tokenEnv, "x")
+	err := run([]string{"-server", "ws://hermod.example.com", "-data-dir", t.TempDir()}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "only localhost") {
+		t.Fatalf("err = %v", err)
+	}
+}

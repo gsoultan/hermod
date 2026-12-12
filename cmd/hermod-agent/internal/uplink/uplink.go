@@ -15,9 +15,11 @@
 package uplink
 
 import (
+	stdgzip "compress/gzip"
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"sync"
 	"time"
@@ -25,15 +27,20 @@ import (
 	"github.com/gsoultan/hermod/cmd/hermod-agent/internal/spool"
 	pb "github.com/gsoultan/hermod/pkg/agent/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 )
 
 // Config is how to reach the server and what to tell it.
 type Config struct {
-	// Address is the server's gRPC address, host:port.
+	// Address is the gRPC target: the server's host:port, or the
+	// passthrough target of a tunnel (see NewTransport).
 	Address string
+	// Authority overrides the :authority gRPC sends; a tunnel sets it.
+	Authority string
 	// Token is the agent's own token, sent as a bearer token.
 	Token string
 	Creds credentials.TransportCredentials
@@ -73,6 +80,15 @@ type Config struct {
 	MaxBatchBytes int
 
 	MinBackoff, MaxBackoff time.Duration
+
+	// HandshakeTimeout bounds the wait for the server's welcome; default
+	// 60 s, room for a slow link. A server or proxy that accepts the stream
+	// and then says nothing would otherwise hold the agent for ever.
+	HandshakeTimeout time.Duration
+	// Compress gzips messages to the server at the fastest level: on a slow
+	// or metered link, text readings shrink several times over for little
+	// CPU. The server must accept gzip, as Hermod does.
+	Compress bool
 }
 
 func (c *Config) defaults() {
@@ -94,7 +110,20 @@ func (c *Config) defaults() {
 	if c.MaxBackoff <= 0 {
 		c.MaxBackoff = 30 * time.Second
 	}
+	if c.HandshakeTimeout <= 0 {
+		c.HandshakeTimeout = 60 * time.Second
+	}
 }
+
+// keepaliveEvery is how long the connection may be quiet before gRPC pings
+// the server to check it is still there. Hermod refuses pings closer than
+// 30 s apart, so this keeps well clear of that; a ping is a few bytes, so a
+// metered link barely notices it. It is what finds a connection a NAT or a
+// tunnel dropped without a word.
+const (
+	keepaliveEvery   = 45 * time.Second
+	keepaliveTimeout = 20 * time.Second
+)
 
 // maxCommands is how many commands may run at once. A command beyond it
 // fails at once rather than queueing, so it never reaches a device late.
@@ -105,10 +134,24 @@ func Run(ctx context.Context, cfg Config) error {
 	cfg.defaults()
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(cfg.Creds),
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: keepaliveEvery, Timeout: keepaliveTimeout}),
+		// gRPC's own reconnect backoff caps at 120 s; the session loop
+		// below already backs off, so the channel should try promptly when
+		// asked.
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{
+			BaseDelay: cfg.MinBackoff, Multiplier: 1.6, Jitter: 0.2, MaxDelay: cfg.MaxBackoff,
+		}, MinConnectTimeout: 20 * time.Second}),
+		grpc.WithUserAgent("hermod-agent"),
 	}
 	if cfg.Dialer != nil {
 		opts = append(opts, grpc.WithContextDialer(cfg.Dialer))
+	}
+	if cfg.Authority != "" {
+		opts = append(opts, grpc.WithAuthority(cfg.Authority))
+	}
+	if cfg.Compress {
+		_ = gzip.SetLevel(stdgzip.BestSpeed)
+		opts = append(opts, grpc.WithDefaultCallOptions(grpc.UseCompressor(gzip.Name)))
 	}
 	conn, err := grpc.NewClient(cfg.Address, opts...)
 	if err != nil {
@@ -132,11 +175,20 @@ func Run(ctx context.Context, cfg Config) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(wait):
+		case <-time.After(jitter(wait)):
 		}
 		wait = min(wait*2, cfg.MaxBackoff)
 	}
 	return nil
+}
+
+// jitter spreads a wait over its upper half, so a fleet of agents that lost
+// Hermod together does not reconnect in lockstep when it comes back.
+func jitter(d time.Duration) time.Duration {
+	if d <= 1 {
+		return d
+	}
+	return d/2 + rand.N(d/2+1)
 }
 
 // stream is the client side of Connect.
@@ -152,7 +204,14 @@ func session(ctx context.Context, client pb.AgentServiceClient, cfg *Config) (bo
 	if err != nil {
 		return false, err
 	}
-	if err := handshake(st, cfg); err != nil {
+	// A server or proxy that takes the stream and never answers would hold
+	// the handshake for ever; cancelling the session ends it.
+	timeout := time.AfterFunc(cfg.HandshakeTimeout, cancel)
+	err = handshake(st, cfg)
+	if !timeout.Stop() && err != nil {
+		return false, fmt.Errorf("no welcome from the server within %s: %w", cfg.HandshakeTimeout, err)
+	}
+	if err != nil {
 		return false, err
 	}
 	if cfg.OnState != nil {
@@ -245,15 +304,16 @@ func receive(st stream, cfg *Config, acks chan<- struct{}, cmds *commands) error
 // send streams records in order, never more than Window ahead of the last
 // acknowledgement, and reports devices and heartbeats as they come due.
 func send(ctx context.Context, st stream, cfg *Config, acks <-chan struct{}, errc <-chan error, results <-chan *pb.CommandResult) error {
-	cursor := cfg.Spool.Stats().AckedSeq
+	_, cursor := cfg.Spool.Seqs()
 	beat := time.NewTicker(cfg.HeartbeatEvery)
 	defer beat.Stop()
+	var out outbox
 	for {
-		stats := cfg.Spool.Stats()
-		cursor = max(cursor, stats.AckedSeq)
-		if cursor-stats.AckedSeq < cfg.Window {
-			n := min(cfg.BatchSize, int(cfg.Window-(cursor-stats.AckedSeq)))
-			next, err := sendBatch(st, cfg.Spool, cursor, n, cfg.MaxBatchBytes)
+		_, acked := cfg.Spool.Seqs()
+		cursor = max(cursor, acked)
+		if cursor-acked < cfg.Window {
+			n := min(cfg.BatchSize, int(cfg.Window-(cursor-acked)))
+			next, err := out.send(st, cfg.Spool, cursor, n, cfg.MaxBatchBytes)
 			if err != nil {
 				return err
 			}
@@ -285,10 +345,24 @@ func send(ctx context.Context, st stream, cfg *Config, acks <-chan struct{}, err
 	}
 }
 
-// sendBatch sends up to n records after cursor, and no more than maxBytes of
+// outbox builds the batches one session sends. Its messages and records are
+// reused from batch to batch: gRPC has encoded a message by the time Send
+// returns, and no stats handler or interceptor is installed that could look
+// at it later (see Run's dial options), so nothing reads it after that.
+type outbox struct {
+	read  []spool.Record
+	req   pb.ConnectRequest
+	body  pb.ConnectRequest_Records
+	batch pb.RecordBatch
+	recs  []pb.Record
+	ptrs  []*pb.Record
+}
+
+// send sends up to n records after cursor, and no more than maxBytes of
 // payload unless one record alone is larger, and returns the new cursor.
-func sendBatch(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int) (uint64, error) {
-	recs, err := sp.ReadFrom(cursor, n)
+func (o *outbox) send(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int) (uint64, error) {
+	recs, err := sp.ReadInto(o.read, cursor, n)
+	o.read = recs
 	if err != nil || len(recs) == 0 {
 		return cursor, err
 	}
@@ -299,23 +373,42 @@ func sendBatch(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int) (uint
 			break
 		}
 	}
-	batch := &pb.RecordBatch{Records: make([]*pb.Record, len(recs))}
-	for i, r := range recs {
-		batch.Records[i] = &pb.Record{
-			Seq:                r.Seq,
-			DeviceId:           r.DeviceID,
-			ReceivedAtUnixNano: r.ReceivedAt,
-			Raw:                r.Raw,
-			Port:               r.Port,
+	if cap(o.recs) < len(recs) {
+		o.recs = make([]pb.Record, len(recs))
+		o.ptrs = make([]*pb.Record, len(recs))
+		for i := range o.recs {
+			o.ptrs[i] = &o.recs[i]
 		}
 	}
-	if err := st.Send(&pb.ConnectRequest{Body: &pb.ConnectRequest_Records{Records: batch}}); err != nil {
+	for i := range recs {
+		r, p := &recs[i], o.ptrs[i]
+		p.Seq, p.DeviceId, p.ReceivedAtUnixNano, p.Raw, p.Port = r.Seq, r.DeviceID, r.ReceivedAt, r.Raw, r.Port
+	}
+	o.batch.Records = o.ptrs[:len(recs)]
+	o.body.Records = &o.batch
+	o.req.Body = &o.body
+	err = st.Send(&o.req)
+	// The payloads belong to the spool's slab; let them go with it.
+	for _, p := range o.batch.Records {
+		p.Raw = nil
+	}
+	if err != nil {
 		return cursor, err
 	}
 	return recs[len(recs)-1].Seq, nil
 }
 
+// sendBatch sends one batch with an outbox of its own; tests use it.
+func sendBatch(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int) (uint64, error) {
+	var o outbox
+	return o.send(st, sp, cursor, n, maxBytes)
+}
+
 func heartbeat(cfg *Config) *pb.Heartbeat {
+	// The heartbeat is also when an acknowledgement the spool is holding
+	// in memory is saved, so a quiet agent's state on disk is never more
+	// than one heartbeat behind.
+	_ = cfg.Spool.Flush()
 	s := cfg.Spool.Stats()
 	hb := &pb.Heartbeat{
 		ClockUnixMs:  time.Now().UnixMilli(),

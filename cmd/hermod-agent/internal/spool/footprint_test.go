@@ -226,3 +226,44 @@ func TestReadFromRecordsDoNotAlias(t *testing.T) {
 		}
 	}
 }
+
+// ReadInto reuses the caller's slice and its own payload buffer, so a steady
+// stream of batches allocates nothing at all.
+func TestReadIntoAllocatesNothing(t *testing.T) {
+	s := mustOpen(t, t.TempDir(), Options{})
+	recs := benchRecordsT(256)
+	for range 4 {
+		_, _ = s.Append(recs)
+	}
+	var dst []Record
+	var after uint64
+	read := func() {
+		var err error
+		if dst, err = s.ReadInto(dst, after, 256); err != nil || len(dst) != 256 {
+			t.Fatalf("ReadInto: %d records, %v", len(dst), err)
+		}
+		after = dst[len(dst)-1].Seq % 1024
+	}
+	read()
+	if n := testing.AllocsPerRun(20, read); n > 0 {
+		t.Fatalf("ReadInto allocates %.0f times per batch; want 0", n)
+	}
+}
+
+// ReadInto's buffer is its own: records from ReadFrom keep their bytes.
+func TestReadIntoLeavesReadFromRecordsAlone(t *testing.T) {
+	s := mustOpen(t, t.TempDir(), Options{})
+	for i := range 100 {
+		_, _ = s.Append([]Record{rec("a", string(rune('a'+i%26)))})
+	}
+	kept, _ := s.ReadFrom(0, 100)
+	var dst []Record
+	for range 5 {
+		dst, _ = s.ReadInto(dst, 50, 50)
+	}
+	for i, r := range kept {
+		if string(r.Raw) != string(rune('a'+i%26)) {
+			t.Fatalf("record %d = %q after ReadInto", i, r.Raw)
+		}
+	}
+}

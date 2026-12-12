@@ -26,7 +26,9 @@ func TestAgentImportsNothingOfTheServer(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 	const module = "github.com/gsoultan/hermod"
-	allowed := []string{module + "/cmd/hermod-agent", module + "/pkg/agent/proto"}
+	// The wire contract: the protobuf messages, and the WebSocket tunnel
+	// that can carry them over HTTP.
+	allowed := []string{module + "/cmd/hermod-agent", module + "/pkg/agent/proto", module + "/pkg/agent/tunnel"}
 	for _, pkg := range strings.Fields(string(out)) {
 		if pkg != module && !strings.HasPrefix(pkg, module+"/") {
 			continue
@@ -39,7 +41,7 @@ func TestAgentImportsNothingOfTheServer(t *testing.T) {
 			}
 		}
 		if !ok {
-			t.Errorf("hermod-agent links %s; it may only use its own packages and pkg/agent/proto", pkg)
+			t.Errorf("hermod-agent links %s; it may only use its own packages, pkg/agent/proto and pkg/agent/tunnel", pkg)
 		}
 	}
 }

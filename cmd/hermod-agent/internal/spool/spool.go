@@ -135,6 +135,7 @@ func Open(dir string, opt Options) (*Spool, error) {
 		return nil, err
 	}
 	s := &Spool{dir: dir, opt: opt, st: st, notify: make(chan struct{}, 1)}
+	s.rd = newFrameReader(&s.lr)
 	if err := s.recover(segs); err != nil {
 		return nil, err
 	}
@@ -396,13 +397,38 @@ func (s *Spool) Flush() error {
 func (s *Spool) ReadFrom(after uint64, limit int) ([]Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, errors.New("spool: closed")
-	}
 	if limit <= 0 || after >= s.lastSeq {
 		return nil, nil
 	}
-	out := make([]Record, 0, min(uint64(limit), s.lastSeq-after))
+	return s.readFrom(make([]Record, 0, min(uint64(limit), s.lastSeq-after)), after, limit)
+}
+
+// ReadInto is ReadFrom for a caller that is done with the records before it
+// reads again, as the uplink is once a batch is sent: it appends to dst[:0],
+// and the records' Raw, DeviceID and Port stay valid only until the next
+// ReadInto. In return a steady stream of batches allocates nothing.
+func (s *Spool) ReadInto(dst []Record, after uint64, limit int) ([]Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(dst)
+	if limit <= 0 || after >= s.lastSeq {
+		return dst[:0], nil
+	}
+	s.rd.rslab = s.rd.rslab[:0]
+	s.rd.reuse = true
+	out, err := s.readFrom(dst[:0], after, limit)
+	s.rd.reuse = false
+	// A batch of large records must not pin a large buffer for good.
+	if cap(s.rd.rslab) > 4<<20 {
+		s.rd.rslab = nil
+	}
+	return out, err
+}
+
+func (s *Spool) readFrom(out []Record, after uint64, limit int) ([]Record, error) {
+	if s.closed {
+		return out, errors.New("spool: closed")
+	}
 	for _, seg := range s.segs {
 		if seg.count == 0 || seg.last <= after || len(out) >= limit {
 			continue
@@ -488,11 +514,7 @@ func (s *Spool) openAt(seg *segment, from int64) error {
 		return err
 	}
 	s.lr = io.LimitedReader{R: s.rf, N: max(seg.readable()-from, 0)}
-	if s.rd == nil {
-		s.rd = newFrameReader(&s.lr)
-	} else {
-		s.rd.r.Reset(&s.lr)
-	}
+	s.rd.r.Reset(&s.lr)
 	return nil
 }
 

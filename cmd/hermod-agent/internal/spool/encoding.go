@@ -79,6 +79,9 @@ type frameReader struct {
 	scratch []byte
 	slab    []byte
 	names   map[string]string
+	// reuse sends payloads to rslab, which each ReadInto starts over.
+	reuse bool
+	rslab []byte
 	// hdr is a field, not a local: passed to io.ReadFull as a slice it
 	// would escape, and cost an allocation per frame.
 	hdr [frameHeader]byte
@@ -182,6 +185,11 @@ func (fr *frameReader) name(b []byte) string {
 func (fr *frameReader) own(b []byte) []byte {
 	if len(b) == 0 {
 		return nil
+	}
+	if fr.reuse {
+		start := len(fr.rslab)
+		fr.rslab = append(fr.rslab, b...)
+		return fr.rslab[start:len(fr.rslab):len(fr.rslab)]
 	}
 	if len(b) > slabSize/4 {
 		return append([]byte(nil), b...)

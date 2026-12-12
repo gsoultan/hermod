@@ -184,3 +184,51 @@ func TestInstalledServiceKeepsAllowUpdate(t *testing.T) {
 		t.Fatal("updates were turned on without being asked for")
 	}
 }
+
+// A service does not inherit the installing shell's environment. On a
+// private network whose way out is a proxy, an installed agent that ignored
+// $HTTPS_PROXY would never reach Hermod, though the same command run by hand
+// did. The proxy settings go into the service; a proxy password does not,
+// since a service's definition is readable by every user.
+func TestServiceInstallCarriesTheProxySettings(t *testing.T) {
+	env := map[string]string{
+		"HTTPS_PROXY": "http://proxy.lan:3128",
+		"NO_PROXY":    "localhost,10.0.0.0/8",
+		"http_proxy":  "http://bob:hunter2@proxy.lan:3128",
+		"PATH":        "/usr/bin",
+	}
+	got, skipped := serviceEnv(func(k string) string { return env[k] })
+	want := map[string]string{"HTTPS_PROXY": "http://proxy.lan:3128", "NO_PROXY": "localhost,10.0.0.0/8"}
+	if len(got) != len(want) || got["HTTPS_PROXY"] != want["HTTPS_PROXY"] || got["NO_PROXY"] != want["NO_PROXY"] {
+		t.Fatalf("env = %v, want %v", got, want)
+	}
+	if !slices.Equal(skipped, []string{"http_proxy"}) {
+		t.Fatalf("skipped = %v, want the one holding a password", skipped)
+	}
+	if got, _ := serviceEnv(func(string) string { return "" }); got != nil {
+		t.Fatalf("no proxy: env = %v, want nil", got)
+	}
+}
+
+func TestServiceInstallCarriesTheTunnelFlags(t *testing.T) {
+	dir := t.TempDir()
+	f, err := parseFlags([]string{"-server", "wss://hermod.example.com", "-token-file", filepath.Join(dir, "token"),
+		"-compress", "-cf-access-client-id", "abc.access", "-cf-access-secret-file", "cf-secret", "-service", "install"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := serviceArgs(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"-server wss://hermod.example.com", "-compress", "-cf-access-client-id abc.access", "-cf-access-secret-file /"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("args %q lack %q", joined, want)
+		}
+	}
+	f.cfAccessSecretFile = ""
+	if _, err := serviceArgs(f); err == nil {
+		t.Fatal("an Access id without a secret file was installed; the service could not read the secret")
+	}
+}

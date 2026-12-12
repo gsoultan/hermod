@@ -24,12 +24,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gsoultan/hermod/internal/advisor/cdcwatch"
 	advisorhttp "github.com/gsoultan/hermod/internal/advisor/transport/http"
 	"github.com/gsoultan/hermod/internal/agenthub"
 	agenthttp "github.com/gsoultan/hermod/internal/agenthub/transport/http"
+	agenttunnel "github.com/gsoultan/hermod/internal/agenthub/transport/tunnel"
 	"github.com/gsoultan/hermod/internal/ai"
 	aibudgethttp "github.com/gsoultan/hermod/internal/aibudget/transport/http"
 	"github.com/gsoultan/hermod/internal/api/handlers"
@@ -69,6 +71,7 @@ import (
 	workflowerrorshttp "github.com/gsoultan/hermod/internal/workflowerrors/transport/http"
 	wshttp "github.com/gsoultan/hermod/internal/ws/transport/http"
 	agentpb "github.com/gsoultan/hermod/pkg/agent/proto"
+	agentwire "github.com/gsoultan/hermod/pkg/agent/tunnel"
 	grpcsource "github.com/gsoultan/hermod/pkg/comm/source/grpc"
 	"github.com/gsoultan/hermod/pkg/comm/source/grpc/proto"
 	zktecosource "github.com/gsoultan/hermod/pkg/comm/source/zkteco"
@@ -76,6 +79,9 @@ import (
 	mlproto "github.com/gsoultan/hermod/pkg/ml/proto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	googlegrpc "google.golang.org/grpc"
+	// hermod-agent started with -compress gzips its stream; the server
+	// must be able to read it. Linked anyway today, named so it stays so.
+	_ "google.golang.org/grpc/encoding/gzip"
 	"google.golang.org/grpc/keepalive"
 )
 
@@ -115,6 +121,19 @@ type Server struct {
 	// updater checks for and installs Hermod releases. Nil in a server built
 	// without one (tests, tools), where the update routes answer 503.
 	updater *selfupdate.Service
+
+	// agentTunnel accepts hermod-agent's gRPC stream inside a WebSocket on
+	// the HTTP port, for agents that reach Hermod only over HTTP (Cloudflare
+	// Tunnel, proxies). StartGRPC serves it alongside the gRPC port.
+	agentTunnelOnce sync.Once
+	agentTunnel     *agenttunnel.Listener
+}
+
+// tunnel is the agent tunnel's listener, made on first use: Routes and
+// StartGRPC both need it, in either order.
+func (s *Server) tunnel() *agenttunnel.Listener {
+	s.agentTunnelOnce.Do(func() { s.agentTunnel = agenttunnel.NewListener(0) })
+	return s.agentTunnel
 }
 
 // SetUpdater attaches the self-updater whose routes Routes mounts.
@@ -310,6 +329,9 @@ func (s *Server) Routes() http.Handler {
 	mlH.RegisterRoutes(mux)
 	aiBudgetH.RegisterRoutes(mux)
 	agentH.RegisterRoutes(mux)
+	// The agent's token is checked inside, by AgentService, as it is on the
+	// gRPC port; AuthMiddleware lets this path through for that reason.
+	mux.Handle("GET "+agentwire.Path, s.tunnel())
 	lineageH.RegisterRoutes(mux)
 	environmentH.RegisterRoutes(mux)
 	updatesH.RegisterRoutes(mux)
@@ -488,6 +510,8 @@ func (s *Server) StartGRPC(addr string) error {
 		return err
 	}
 	srv := s.newGRPCServer()
+	// Agents that tunnel over the HTTP port reach the same server.
+	go func() { _ = srv.Serve(s.tunnel()) }()
 	fmt.Printf("Starting Hermod gRPC server on %s...\n", addr)
 	return srv.Serve(lis)
 }

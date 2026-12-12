@@ -27,7 +27,8 @@ type discardStream struct {
 func (d *discardStream) Send(*pb.ConnectRequest) error { d.sent++; return nil }
 
 // BenchmarkSendBatch is the cost of turning 256 spooled records into one
-// message, the uplink's whole per-record work.
+// message, the uplink's whole per-record work, as a session does it: one
+// outbox reused batch after batch.
 func BenchmarkSendBatch(b *testing.B) {
 	sp, err := spool.Open(b.TempDir(), spool.Options{})
 	if err != nil {
@@ -45,10 +46,11 @@ func BenchmarkSendBatch(b *testing.B) {
 		}
 	}
 	st := &discardStream{}
+	var out outbox
 	var cursor uint64
 	b.ReportAllocs()
 	for b.Loop() {
-		next, err := sendBatch(st, sp, cursor, 256, 1<<20)
+		next, err := out.send(st, sp, cursor, 256, 1<<20)
 		if err != nil {
 			b.Fatal(err)
 		}
