@@ -81,9 +81,9 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 	// Public generated form page
 	mux.HandleFunc("GET /forms/{path...}", h.ServeFormPage)
 	mux.HandleFunc("GET "+formScriptPath, serveFormScript)
-	// The builder's preview: created by a signed-in user (this path is not
-	// public), shown by an unguessable link the builder frames.
-	mux.HandleFunc("POST /api/form-preview", h.CreatePreview)
+	// The builder's preview: created by someone who may edit forms, shown by
+	// an unguessable link the builder frames.
+	mux.Handle("POST /api/form-preview", h.EditorOnly(h.CreatePreview))
 	mux.HandleFunc("GET /forms/_preview/{id}", h.ServePreview)
 }
 

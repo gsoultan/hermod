@@ -90,7 +90,7 @@ Turn the token, time and trap checks off with the **Hidden trap field and time c
   `Content-Security-Policy: default-src 'none'; script-src 'self'` (plus the captcha's own origin
   when one is used). The page's only script is Hermod's own, served from `/forms/_hermod/form.js`,
   so markup that slipped through could not run.
-- A preview (`POST /api/form-preview`, signed-in users only) is kept in memory for 15 minutes and
+- A preview (`POST /api/form-preview`, editors and admins only) is kept in memory for 15 minutes and
   served at an unguessable `/forms/_preview/<id>`.
 - A storage error is logged, not shown to the visitor.
 - `GET /api/forms/<path>` files nothing.
