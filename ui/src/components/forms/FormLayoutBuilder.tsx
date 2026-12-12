@@ -29,11 +29,11 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { notifications } from '@mantine/notifications';
-import { IconAdjustments, IconArrowAutofitWidth, IconCalendar, IconChecklist, IconCopy, IconDeviceFloppy, IconEye, IconGripVertical, IconHash, IconHeading, IconInfoCircle, IconLayout, IconLayoutRows, IconLetterT, IconList, IconListCheck, IconMail, IconPhoto, IconPlus, IconSeparator, IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconAdjustments, IconFile, IconAlignLeft, IconArrowAutofitWidth, IconCalendar, IconChecklist, IconCopy, IconDeviceFloppy, IconEye, IconGripVertical, IconHash, IconHeading, IconInfoCircle, IconLayout, IconLayoutRows, IconLetterT, IconList, IconListCheck, IconMail, IconPhoto, IconPlus, IconSeparator, IconSettings, IconTrash } from '@tabler/icons-react';
 // --- Types ---
 
 export type FormFieldType = 
-  | 'text' | 'number' | 'date' | 'datetime' | 'image' 
+  | 'text' | 'textarea' | 'number' | 'date' | 'datetime' | 'image' | 'file' 
   | 'multiple' | 'one' | 'email' | 'date_range' | 'scale'
   | 'table'
   | 'heading' | 'text_block' | 'divider' | 'page_break';
@@ -55,6 +55,14 @@ export interface FormFieldItem {
   max?: number;
   step?: number;
   start_label?: string;
+  // Text length limits, checked again by the server (textarea and text)
+  min_length?: number;
+  max_length?: number;
+  rows?: number;
+  // Uploads (image and file), checked again by the server by the file's contents
+  accept?: string[];
+  max_size_mb?: number;
+  max_files?: number;
   end_label?: string;
   section?: string;
   width?: 'auto' | 'half' | 'full';
@@ -86,6 +94,24 @@ interface FormLayoutBuilderProps {
   initialTitle?: string;
   initialDescription?: string;
 }
+
+/** What a new field of a type is called, where its type name reads badly. */
+const FIELD_NOUN: Partial<Record<FormFieldType, string>> = { textarea: 'Long text', image: 'Image', file: 'File' };
+
+/** The file types an upload field may take; the server refuses SVG and HTML whatever is listed. */
+export const UPLOAD_TYPES = [
+  { value: 'image/png', label: 'PNG image' },
+  { value: 'image/jpeg', label: 'JPEG image' },
+  { value: 'image/gif', label: 'GIF image' },
+  { value: 'image/webp', label: 'WebP image' },
+  { value: 'application/pdf', label: 'PDF' },
+  { value: 'text/plain', label: 'Plain text' },
+  { value: 'text/csv', label: 'CSV' },
+  { value: 'application/zip', label: 'ZIP, DOCX, XLSX' },
+];
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const FILE_TYPES = ['application/pdf', ...IMAGE_TYPES, 'text/plain', 'text/csv', 'application/zip'];
+export const defaultAccept = (type: FormFieldType) => (type === 'image' ? IMAGE_TYPES : FILE_TYPES);
 
 // --- Sortable Item ---
 
@@ -124,11 +150,13 @@ function SortableFieldItem({
   const getIcon = () => {
     switch (field.type) {
       case 'text': return <IconLetterT size="1.2rem" />;
+      case 'textarea': return <IconAlignLeft size="1.2rem" />;
       case 'number': return <IconHash size="1.2rem" />;
       case 'date': 
       case 'datetime': 
       case 'date_range': return <IconCalendar size="1.2rem" />;
       case 'image': return <IconPhoto size="1.2rem" />;
+      case 'file': return <IconFile size="1.2rem" />;
       case 'multiple': return <IconListCheck size="1.2rem" />;
       case 'one': return <IconList size="1.2rem" />;
       case 'email': return <IconMail size="1.2rem" />;
@@ -265,7 +293,7 @@ export function FormLayoutBuilder({
       id,
       type,
       name: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `field_${id}`,
-      label: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `New ${type.charAt(0).toUpperCase() + type.slice(1)}`,
+      label: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `New ${FIELD_NOUN[type] ?? type.charAt(0).toUpperCase() + type.slice(1)}`,
       required: false,
       width: 'full',
       level: type === 'heading' ? 2 : undefined,
@@ -360,12 +388,14 @@ export function FormLayoutBuilder({
                   <Text fw={700} size="xs" c="dimmed" mb="xs" style={{ letterSpacing: '0.5px' }}>INPUT ELEMENTS</Text>
                   <SimpleGrid cols={1} spacing="xs">
                     {paletteItem('text', 'Short Text', <IconLetterT size="0.9rem" />)}
+                    {paletteItem('textarea', 'Long Text', <IconAlignLeft size="0.9rem" />)}
                     {paletteItem('number', 'Number', <IconHash size="0.9rem" />)}
                     {paletteItem('email', 'Email Address', <IconMail size="0.9rem" />)}
                     {paletteItem('date', 'Date Picker', <IconCalendar size="0.9rem" />)}
                     {paletteItem('one', 'Single Choice', <IconList size="0.9rem" />)}
                     {paletteItem('multiple', 'Multiple Choice', <IconListCheck size="0.9rem" />)}
-                    {paletteItem('image', 'File Upload', <IconPhoto size="0.9rem" />)}
+                    {paletteItem('image', 'Image Upload', <IconPhoto size="0.9rem" />)}
+                    {paletteItem('file', 'File Upload', <IconFile size="0.9rem" />)}
                     {paletteItem('scale', 'Linear Scale', <IconArrowAutofitWidth size="0.9rem" />)}
                     {paletteItem('table', 'Table (rows x columns)', <IconLayout size="0.9rem" />)}
                   </SimpleGrid>
@@ -664,6 +694,53 @@ export function FormLayoutBuilder({
                         />
                       )}
 
+                      {(selectedField.type === 'image' || selectedField.type === 'file') && (
+                        <Stack gap="xs">
+                          <MultiSelect
+                            label="Accepted file types"
+                            description="Checked from each file's contents, not its name."
+                            data={selectedField.type === 'image' ? UPLOAD_TYPES.filter(t => t.value.startsWith('image/')) : UPLOAD_TYPES}
+                            value={selectedField.accept ?? defaultAccept(selectedField.type)}
+                            onChange={(val) => updateField(selectedField.id, { accept: val })}
+                          />
+                          <FormRow>
+                            <NumberInput
+                              label="Max size per file (MB)"
+                              min={1}
+                              max={50}
+                              value={selectedField.max_size_mb ?? 5}
+                              onChange={(val) => updateField(selectedField.id, { max_size_mb: val === '' ? undefined : Number(val) })}
+                            />
+                            <NumberInput
+                              label="Max files"
+                              min={1}
+                              max={20}
+                              value={selectedField.max_files ?? 1}
+                              onChange={(val) => updateField(selectedField.id, { max_files: val === '' ? undefined : Number(val) })}
+                            />
+                          </FormRow>
+                          <Text size="xs" c="dimmed">SVG and HTML files are always refused, because they can carry scripts. Keep the form's largest submission above these limits.</Text>
+                        </Stack>
+                      )}
+
+                      {(selectedField.type === 'text' || selectedField.type === 'textarea') && (
+                        <FormRow>
+                          <NumberInput
+                            label="Min length"
+                            min={0}
+                            value={selectedField.min_length ?? ''}
+                            onChange={(val) => updateField(selectedField.id, { min_length: val === '' ? undefined : Number(val) })}
+                          />
+                          <NumberInput
+                            label="Max length"
+                            description="Characters"
+                            min={1}
+                            value={selectedField.max_length ?? ''}
+                            onChange={(val) => updateField(selectedField.id, { max_length: val === '' ? undefined : Number(val) })}
+                          />
+                        </FormRow>
+                      )}
+
                       {selectedField.type === 'email' && (
                         <Checkbox 
                           label="Strict Email Verification" 
@@ -878,8 +955,27 @@ export function FormPreview({ opened, onClose, fields, title, description }: { o
         content = <Divider my="lg" />;
         break;
       case 'text':
-        content = <TextInput {...commonProps} value={values[f.name || ''] || ''} onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))} />;
+        content = <TextInput {...commonProps} maxLength={f.max_length} value={values[f.name || ''] || ''} onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))} />;
         break;
+      case 'textarea': {
+        const text: string = values[f.name || ''] || '';
+        content = (
+          <Textarea
+            {...commonProps}
+            autosize
+            minRows={f.rows ?? 4}
+            maxLength={f.max_length}
+            value={text}
+            onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))}
+            inputWrapperOrder={['label', 'description', 'input', 'error']}
+            rightSection={null}
+          />
+        );
+        if (f.max_length) {
+          content = <Stack gap={2}>{content}<Text size="xs" c="dimmed" ta="right">{text.length} / {f.max_length}</Text></Stack>;
+        }
+        break;
+      }
       case 'number':
         content = <NumberInput {...commonProps} step={f.number_kind === 'integer' ? 1 : 0.1} value={values[f.name || ''] ?? undefined} onChange={(val) => setValues(v => ({ ...v, [f.name!]: val }))} />;
         break;
@@ -904,6 +1000,19 @@ export function FormPreview({ opened, onClose, fields, title, description }: { o
           </Stack>
         );
         break;
+      case 'file':
+        content = (
+          <FileInput
+            label={f.label || f.name}
+            withAsterisk={f.required}
+            description={`${(f.accept ?? defaultAccept('file')).length} file types · up to ${f.max_size_mb ?? 5} MB${(f.max_files ?? 1) > 1 ? ` · max ${f.max_files} files` : ''}`}
+            accept={(f.accept ?? defaultAccept('file')).join(',')}
+            multiple={(f.max_files ?? 1) > 1}
+            placeholder="Choose a file..."
+            clearable
+          />
+        );
+        break;
       case 'image':
         content = (
           <Stack gap="xs">
@@ -911,7 +1020,7 @@ export function FormPreview({ opened, onClose, fields, title, description }: { o
               <Text size="sm" fw={500}>{f.label || f.name}{f.required && <Text span c="red"> *</Text>}</Text>
             </Group>
             <FileInput 
-              accept="image/*" 
+              accept={(f.accept ?? defaultAccept('image')).join(',')}
               placeholder="Choose image..."
               value={values[f.name || ''] || null}
               onChange={(file) => setValues(v => ({ ...v, [f.name!]: file }))}

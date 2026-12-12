@@ -50,6 +50,9 @@ func (f *formStore) GetSource(context.Context, string) (storage.Source, error) {
 func (f *formStore) CreateFormSubmission(context.Context, storage.FormSubmission) error {
 	return nil
 }
+func (f *formStore) ListWorkflows(context.Context, storage.CommonFilter) ([]storage.Workflow, int, error) {
+	return nil, 0, nil
+}
 func (f *formStore) CreateLog(context.Context, storage.Log) error           { return nil }
 func (f *formStore) CreateAuditLog(context.Context, storage.AuditLog) error { return nil }
 

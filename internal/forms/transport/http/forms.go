@@ -11,8 +11,10 @@
 package http
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/storage"
+	sourceform "github.com/gsoultan/hermod/pkg/comm/source/form"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -43,7 +46,14 @@ type FormField struct {
 	Max             float64  `json:"max"`
 	Step            float64  `json:"step"`
 	StartLabel      string   `json:"start_label"`
-	EndLabel        string   `json:"end_label"`
+	MinLength       int      `json:"min_length"`
+	MaxLength       int      `json:"max_length"`
+	Rows            int      `json:"rows"`
+	// Uploads (image and file fields)
+	Accept    []string `json:"accept"` // MIME types; empty takes the type's defaults
+	MaxSizeMB int      `json:"max_size_mb"`
+	MaxFiles  int      `json:"max_files"`
+	EndLabel  string   `json:"end_label"`
 	// Layout metadata
 	Section string `json:"section"`
 	Width   string `json:"width"` // auto | half | full
@@ -61,59 +71,29 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 }
 
 func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
-	path := r.PathValue("path")
-	if path == "" {
-		http.Error(w, "Path is required", http.StatusBadRequest)
-		return
-	}
-	fullPath := "/api/forms/" + path
-
-	ct := r.Header.Get("Content-Type")
-	payload := make(map[string]any)
-
-	if strings.Contains(ct, "application/json") {
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			http.Error(w, "Invalid JSON", http.StatusBadRequest)
-			return
-		}
-	} else {
-		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			if err := r.ParseForm(); err != nil {
-				http.Error(w, "Failed to parse form", http.StatusBadRequest)
-				return
-			}
-		}
-		for k, v := range r.PostForm {
-			if len(v) > 0 {
-				payload[k] = v[0]
-			}
-		}
-	}
-
 	sendErr := func(msg string, code int) {
-		if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		if h.WantsHTML(r) {
 			http.Error(w, msg, code)
 		} else {
 			h.JsonError(w, msg, code)
 		}
 	}
 
-	// Verify API Key or Referrer if configured
-	var sourceID string
-	var srcCfg map[string]string
-	{
-		sources, _, e := h.Storage.ListSources(r.Context(), storage.CommonFilter{})
-		if e == nil {
-			for _, src := range sources {
-				if src.Type == "form" && src.Config["path"] == fullPath {
-					sourceID = src.ID
-					srcCfg = src.Config
-					break
-				}
-			}
-		}
+	path := r.PathValue("path")
+	if path == "" {
+		sendErr("Path is required", http.StatusBadRequest)
+		return
 	}
+	// A GET is not a submission: a link, a crawler or an <img> on another site
+	// would otherwise file an empty one for every visit.
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		sendErr("Send the form with POST", http.StatusMethodNotAllowed)
+		return
+	}
+	fullPath := sourceform.CanonicalPath(path)
 
+	sourceID, srcCfg := h.formSource(r, fullPath)
 	if sourceID == "" {
 		sendErr("Form not found", http.StatusNotFound)
 		return
@@ -129,25 +109,39 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bot protection
-	enableBot := srcCfg["bot_protection"] != "false"
-
-	minMs := 2000 // default 2 seconds
-	if m, err := strconv.Atoi(srcCfg["min_submit_time"]); err == nil {
-		minMs = m
+	maxBytes := int64(DefaultMaxSubmissionMB) << 20
+	if mb, err := strconv.Atoi(srcCfg["max_submission_mb"]); err == nil && mb > 0 {
+		maxBytes = int64(mb) << 20
 	}
-	if err := h.BotProtectionCheck(r, payload, enableBot, minMs, srcCfg); err != nil {
-		sendErr(err.Error(), http.StatusForbidden)
+	payload, status, err := readSubmission(w, r, maxBytes)
+	if err != nil {
+		sendErr(err.Error(), status)
 		return
 	}
 
-	// Validate required fields.
-	//
+	// Bot protection: the honeypot and, when configured, Turnstile. The time
+	// check is the signed token below, not the cookies this would read.
+	enableBot := srcCfg["bot_protection"] != "false"
+	if err := h.BotProtectionCheck(r, payload, enableBot, 0, srcCfg); err != nil {
+		sendErr(err.Error(), http.StatusForbidden)
+		return
+	}
+	if enableBot && !strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		minMs := 2000 // default 2 seconds
+		if m, err := strconv.Atoi(srcCfg["min_submit_time"]); err == nil && m >= 0 {
+			minMs = m
+		}
+		token, _ := payload["hf_token"].(string)
+		if err := checkFormToken(token, sourceID, time.Duration(minMs)*time.Millisecond, time.Now()); err != nil {
+			sendErr(err.Error(), http.StatusForbidden)
+			return
+		}
+	}
+
 	// A field list that will not parse is refused rather than treated as empty.
-	// Discarding this error left `fields` empty, so the loop below ran zero
-	// times and every required-field check was silently skipped — malformed
-	// stored configuration turned validation off and the submission was
-	// accepted with nothing in it.
+	// Discarding this error left `fields` empty, so every required-field check
+	// was silently skipped — malformed stored configuration turned validation
+	// off and the submission was accepted with nothing in it.
 	var fields []FormField
 	if fStr := srcCfg["fields"]; fStr != "" {
 		if err := json.Unmarshal([]byte(fStr), &fields); err != nil {
@@ -157,20 +151,32 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for _, f := range fields {
-		if f.Required {
-			val := payload[f.Name]
-			if val == nil || fmt.Sprint(val) == "" {
-				sendErr(fmt.Sprintf("Field %s is required", f.Label), http.StatusBadRequest)
-				return
-			}
-		}
+	maxText, _ := strconv.Atoi(srcCfg["max_text_length"])
+	answers, err := checkAnswers(fields, payload, paramKeys(srcCfg["form_param_keys"]), maxText)
+	if err != nil {
+		sendErr(err.Error(), http.StatusBadRequest)
+		return
 	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	if err := checkUploads(fields, r.MultipartForm, answers); err != nil {
+		sendErr(err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := checkEmailDomains(r.Context(), fields, answers); err != nil {
+		sendErr(err.Error(), http.StatusBadRequest)
+		return
+	}
+	mergeExtraParams(answers, srcCfg["form_extra_params"])
 
 	msgID := uuid.New().String()
-	body, _ := json.Marshal(payload)
+	body, err := json.Marshal(answers)
+	if err != nil {
+		sendErr("the answers could not be saved", http.StatusBadRequest)
+		return
+	}
 
-	// Persist submission
 	submission := storage.FormSubmission{
 		ID:        msgID,
 		Timestamp: time.Now(),
@@ -178,28 +184,51 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		Data:      body,
 		Status:    "pending",
 	}
+	// The driver's error names the database, its user and its host: it goes to
+	// the log, and the visitor is told only that it failed.
 	if err := h.Storage.CreateFormSubmission(r.Context(), submission); err != nil {
-		sendErr("Failed to persist submission: "+err.Error(), http.StatusInternalServerError)
+		slog.Error("form: saving a submission failed", "path", fullPath, "source", sourceID, "error", err)
+		sendErr("Your submission could not be saved. Please try again.", http.StatusInternalServerError)
 		return
 	}
 
-	// Record audit log
-	h.RecordAuditLog(r, "INFO", "Form submitted: "+path, "form_submit", "", sourceID, "", payload)
+	// A parked workflow reads nothing until something wakes it; the saved path
+	// is what WakeUpWorkflow matches the source by.
+	h.WakeUpWorkflow(r.Context(), "form", srcCfg["path"])
 
-	if strings.Contains(r.Header.Get("Accept"), "text/html") {
-		redirect := srcCfg["redirect_url"]
-		if redirect == "" {
-			w.Header().Set("Content-Type", "text/html")
-			w.Write([]byte("<h1>Thank you!</h1><p>Your submission has been received.</p>"))
+	h.RecordAuditLog(r, "INFO", "Form submitted: "+path, "form_submit", "", sourceID, "", answers)
+
+	if h.WantsHTML(r) {
+		if redirect, ok := safeRedirect(srcCfg["redirect_url"]); ok {
+			// The address is the source's saved setting, checked by safeRedirect
+			// to be an http(s) URL or a path on this site.
+			http.Redirect(w, r, redirect, http.StatusFound) //nolint:gosec // G710: an admin-saved address, limited to http(s) or a local path.
 			return
 		}
-		http.Redirect(w, r, redirect, http.StatusFound)
+		setPageSecurityHeaders(w, false)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		msg := cmp.Or(srcCfg["success_message"], "Your submission has been received.")
+		_, _ = w.Write([]byte("<!DOCTYPE html><meta charset=\"utf-8\"><title>Thank you</title><h1>Thank you!</h1><p>" + h.HtmlEscape(msg) + "</p>")) //nolint:gosec // G705: msg is HTML-escaped and the page's CSP allows no script.
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "dispatched", "id": msgID})
+}
+
+// formSource finds the form source served at a canonical path.
+func (h *FormHandler) formSource(r *http.Request, fullPath string) (string, map[string]string) {
+	sources, _, err := h.Storage.ListSources(r.Context(), storage.CommonFilter{})
+	if err != nil {
+		return "", nil
+	}
+	for _, src := range sources {
+		if src.Type == "form" && sourceform.CanonicalPath(src.Config["path"]) == fullPath {
+			return src.ID, src.Config
+		}
+	}
+	return "", nil
 }
 
 // ServeFormPage renders a public HTML form for a configured form source path.
@@ -209,31 +238,16 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form path", http.StatusBadRequest)
 		return
 	}
-	fullPath := "/api/forms/" + path
+	fullPath := sourceform.CanonicalPath(path)
 
-	// Find the matching source
-	sources, _, err := h.Storage.ListSources(r.Context(), storage.CommonFilter{})
-	if err != nil {
-		http.Error(w, "Failed to load sources", http.StatusInternalServerError)
-		return
-	}
-	var cfg map[string]string
-	for _, src := range sources {
-		if src.Type == "form" && src.Config["path"] == fullPath {
-			cfg = src.Config
-			break
-		}
-	}
-	if cfg == nil {
+	sourceID, cfg := h.formSource(r, fullPath)
+	if sourceID == "" {
 		http.NotFound(w, r)
 		return
 	}
 
-	title := cfg["title"]
-	if title == "" {
-		title = "Submit Form"
-	}
-	description := cfg["description"]
+	title := cmp.Or(cfg["form_title"], cfg["title"], "Submit Form")
+	description := cmp.Or(cfg["form_description"], cfg["description"])
 
 	// The same refusal when rendering: a form drawn from field definitions that
 	// would not parse is an empty form, which looks like a form with no fields
@@ -246,25 +260,10 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Generate CSRF-like token for bot protection
-	token := uuid.New().String()
-	issued := time.Now().UnixMilli()
-
-	// Set cookies for validation
-	http.SetCookie(w, &http.Cookie{
-		Name:     "hf_token",
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
-	http.SetCookie(w, &http.Cookie{
-		Name:     "hf_issued",
-		Value:    strconv.FormatInt(issued, 10),
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	// The token that proves the form was sent from this page, and when it was
+	// served. It travels in the form rather than in cookies, which a browser
+	// withholds from a form embedded on another site.
+	token := issueFormToken(sourceID, time.Now())
 
 	var sb strings.Builder
 	sb.WriteString("<!DOCTYPE html><html><head>")
@@ -278,7 +277,7 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	sb.WriteString(".field { margin-bottom: 20px; }")
 	sb.WriteString("label { display: block; margin-bottom: 5px; font-weight: 500; font-size: 14px; }")
 	sb.WriteString("input[type=text], input[type=email], input[type=number], input[type=date], textarea, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 16px; }")
-	sb.WriteString("textarea { height: 100px; resize: vertical; }")
+	sb.WriteString("textarea { min-height: 100px; resize: vertical; font-family: inherit; line-height: 1.5; }")
 	sb.WriteString("button { background: #007bff; color: white; border: none; padding: 12px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; font-weight: 600; width: 100%; }")
 	sb.WriteString("button:hover { background: #0056b3; }")
 	sb.WriteString(".help { font-size: 12px; color: #888; margin-top: 4px; }")
@@ -289,8 +288,15 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		sb.WriteString("<p class=\"desc\">" + h.HtmlEscape(description) + "</p>")
 	}
 	sb.WriteString("<form method=\"POST\" action=\"" + h.HtmlEscape(fullPath) + "\" enctype=\"multipart/form-data\">")
-	sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + token + "\">")
-	sb.WriteString("<input type=\"hidden\" name=\"website\" value=\"\">") // Honeypot
+	sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
+	// Honeypot: a text box people never see or reach, which form-filling bots
+	// fill in. A hidden input is skipped by most of them.
+	sb.WriteString("<div aria-hidden=\"true\" style=\"position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden\"><label>Leave this empty<input type=\"text\" name=\"website\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>")
+	for _, k := range paramKeys(cfg["form_param_keys"]) {
+		if v := r.URL.Query().Get(k); v != "" {
+			sb.WriteString("<input type=\"hidden\" name=\"" + h.HtmlEscape(k) + "\" value=\"" + h.HtmlEscape(v) + "\">")
+		}
+	}
 
 	for _, f := range fields {
 		sb.WriteString(h.RenderField(f))
@@ -300,11 +306,19 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	if submitLabel == "" {
 		submitLabel = "Submit"
 	}
+	// The captcha the server checks when a secret is set, drawn only when the
+	// site key that goes with it is set too.
+	captcha := cfg["turnstile_secret"] != "" && cfg["turnstile_site_key"] != ""
+	if captcha {
+		sb.WriteString("<div class=\"cf-turnstile\" data-sitekey=\"" + h.HtmlEscape(cfg["turnstile_site_key"]) + "\"></div>")
+		sb.WriteString("<script src=\"" + turnstileOrigin + "/turnstile/v0/api.js\" async defer></script>")
+	}
 	sb.WriteString("<div style=\"margin-top:30px;\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
 	sb.WriteString("</form></div></body></html>")
 
-	w.Header().Set("Content-Type", "text/html")
-	w.Write([]byte(sb.String()))
+	setPageSecurityHeaders(w, captcha)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(sb.String()))
 }
 
 // ServeFormScript returns a small JS snippet to embed a form.
@@ -387,9 +401,13 @@ func (h *FormHandler) RenderField(f FormField) string {
 	sb.WriteString("<label for=\"" + h.HtmlEscape(f.Name) + "\">" + h.HtmlEscape(label) + star + "</label>")
 	switch strings.ToLower(f.Type) {
 	case "textarea":
-		sb.WriteString("<textarea id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + placeholderAttr + requiredAttr + "></textarea>")
+		rows := ""
+		if f.Rows > 0 {
+			rows = " rows=\"" + strconv.Itoa(f.Rows) + "\""
+		}
+		sb.WriteString("<textarea id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + rows + lengthAttrs(f) + placeholderAttr + requiredAttr + "></textarea>")
 	case "text":
-		sb.WriteString("<input type=\"text\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + placeholderAttr + requiredAttr + "/>")
+		sb.WriteString("<input type=\"text\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + lengthAttrs(f) + placeholderAttr + requiredAttr + "/>")
 	case "number":
 		stepAttr := " step=\"any\""
 		if strings.ToLower(f.NumberKind) == "integer" {
@@ -412,8 +430,19 @@ func (h *FormHandler) RenderField(f FormField) string {
 			right = f.EndLabel
 		}
 		sb.WriteString("<div class=\"row\"><div><label>" + h.HtmlEscape(left) + star + "</label><input type=\"date\" name=\"" + h.HtmlEscape(f.Name) + "_start\"" + requiredAttr + "/></div><div><label>" + h.HtmlEscape(right) + star + "</label><input type=\"date\" name=\"" + h.HtmlEscape(f.Name) + "_end\"" + requiredAttr + "/></div></div>")
-	case "image":
-		sb.WriteString("<input type=\"file\" accept=\"image/*\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + "/>")
+	case "image", "file":
+		accept := f.Accept
+		if len(accept) == 0 {
+			accept = fileTypes
+			if strings.EqualFold(f.Type, "image") {
+				accept = imageTypes
+			}
+		}
+		multiple := ""
+		if f.MaxFiles > 1 {
+			multiple = " multiple"
+		}
+		sb.WriteString("<input type=\"file\" accept=\"" + h.HtmlEscape(strings.Join(accept, ",")) + "\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + multiple + requiredAttr + "/>")
 	case "multiple":
 		sb.WriteString("<select multiple id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
 		for _, opt := range f.Options {
@@ -453,4 +482,31 @@ func (h *FormHandler) RenderField(f FormField) string {
 	sb.WriteString(helpHTML)
 	sb.WriteString("</div>")
 	return sb.String()
+}
+
+// formValue is what one posted key carries: its value, or every value when
+// the browser sent several, as a multiple-choice question does for each
+// ticked option. Keeping only the first dropped the rest without a word.
+func formValue(v []string) any {
+	switch len(v) {
+	case 0:
+		return ""
+	case 1:
+		return v[0]
+	default:
+		return v
+	}
+}
+
+// lengthAttrs are the text limits the server enforces, told to the browser so
+// a person learns of them while typing rather than after sending.
+func lengthAttrs(f FormField) string {
+	var a string
+	if f.MinLength > 0 {
+		a += " minlength=\"" + strconv.Itoa(f.MinLength) + "\""
+	}
+	if f.MaxLength > 0 {
+		a += " maxlength=\"" + strconv.Itoa(f.MaxLength) + "\""
+	}
+	return a
 }

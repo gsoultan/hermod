@@ -6,7 +6,9 @@ import { GenerateToken } from '../../shared/GenerateToken';
 import { GrpcCallGuide } from './GrpcCallGuide';
 import { ResponseModeFields, RESPONSE_MODE_SYNC } from './ResponseModeFields';
 import { GRPC_EXAMPLE_PATH } from './grpcContract';
-import { FormLayoutBuilder, type FormFieldItem } from '../../forms/FormLayoutBuilder';
+import { FormLayoutBuilder } from '../../forms/FormLayoutBuilder';
+import { formFieldsFromConfig } from '../../forms/formFields';
+import { FormSourceSettings } from './FormSourceSettings';
 import { useState } from 'react';
 import { IconLayout } from '@tabler/icons-react';
 interface OtherSourceConfigProps {
@@ -43,7 +45,7 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
   const [builderOpened, setBuilderOpened] = useState(false);
   const mimir = sourceType === 'webhook' && config.preset === 'mimir';
 
-  const formFields: FormFieldItem[] = Array.isArray(config.fields) ? config.fields : [];
+  const formFields = formFieldsFromConfig(config.fields);
 
   if (sourceType === 'cron') {
     return (
@@ -154,7 +156,8 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
                 </Box>
               </Paper>
             )}
-            <FormLayoutBuilder 
+            {/* Mounted only while open, so it starts from the config as saved now rather than as it was on first render. */}
+            {builderOpened && <FormLayoutBuilder 
               opened={builderOpened}
               onClose={() => setBuilderOpened(false)}
               initialFields={formFields}
@@ -166,7 +169,7 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
                 if (description) updateConfig('form_description', description);
                 setBuilderOpened(false);
               }}
-            />
+            />}
 
             <Divider my="sm" label="Submission Parameters" labelPosition="left" />
             <Fieldset radius="md" legend="Parameters to include with submissions">
@@ -188,6 +191,9 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
                 />
               </Stack>
             </Fieldset>
+
+            <Divider my="sm" label="Sending and security" labelPosition="left" />
+            <FormSourceSettings config={config} updateConfig={updateConfig} />
           </Stack>
         )}
 
