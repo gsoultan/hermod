@@ -72,7 +72,7 @@ func checkAnswers(fields []FormField, payload map[string]any, keep []string, max
 			}
 		}
 	}
-	for _, f := range fields {
+	for _, f := range askedFields(fields, payload) {
 		if err := checkField(f, payload, out, maxText); err != nil {
 			return nil, err
 		}
