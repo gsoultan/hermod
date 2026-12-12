@@ -13,13 +13,12 @@ describe('upload fields', () => {
   it('saves a file field with its size and count limits', async () => {
     const onApply = vi.fn()
     render(<MantineProvider><FormLayoutBuilder opened onClose={vi.fn()} onApply={onApply} /></MantineProvider>)
-    await userEvent.click(screen.getByRole('button', { name: /^File Upload$/ }))
-    await userEvent.click(screen.getByRole('tab', { name: /Validation/ }))
-    await userEvent.clear(screen.getByLabelText(/Max size per file/i))
+    await userEvent.click(screen.getByRole('button', { name: /^File upload$/ }))
+        await userEvent.clear(screen.getByLabelText(/Max size per file/i))
     await userEvent.type(screen.getByLabelText(/Max size per file/i), '2')
     await userEvent.clear(screen.getByLabelText(/Max files/i))
     await userEvent.type(screen.getByLabelText(/Max files/i), '3')
-    await userEvent.click(screen.getByRole('button', { name: /Save Form Layout/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Save form/ }))
     const [fields] = onApply.mock.calls[0]
     expect(fields[0]).toMatchObject({ type: 'file', max_size_mb: 2, max_files: 3 })
   })
@@ -27,8 +26,8 @@ describe('upload fields', () => {
   it('still offers an image upload of its own', async () => {
     const onApply = vi.fn()
     render(<MantineProvider><FormLayoutBuilder opened onClose={vi.fn()} onApply={onApply} /></MantineProvider>)
-    await userEvent.click(screen.getByRole('button', { name: /^Image Upload$/ }))
-    await userEvent.click(screen.getByRole('button', { name: /Save Form Layout/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Image upload$/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Save form/ }))
     expect(onApply.mock.calls[0][0][0]).toMatchObject({ type: 'image' })
   })
 })

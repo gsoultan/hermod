@@ -8,6 +8,7 @@ import { ResponseModeFields, RESPONSE_MODE_SYNC } from './ResponseModeFields';
 import { GRPC_EXAMPLE_PATH } from './grpcContract';
 import { FormLayoutBuilder } from '../../forms/FormLayoutBuilder';
 import { formFieldsFromConfig } from '../../forms/formFields';
+import { formStyleFromConfig } from '../../forms/formStyle';
 import { FormSourceSettings } from './FormSourceSettings';
 import { useState } from 'react';
 import { IconLayout } from '@tabler/icons-react';
@@ -163,10 +164,13 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
               initialFields={formFields}
               initialTitle={config.form_title}
               initialDescription={config.form_description}
-              onApply={(fields, title, description) => {
+              initialStyle={formStyleFromConfig(config.form_style)}
+              submitLabel={config.submit_label}
+              onApply={(fields, title, description, style) => {
                 updateConfig('fields', fields);
                 if (title) updateConfig('form_title', title);
                 if (description) updateConfig('form_description', description);
+                if (style) updateConfig('form_style', style);
                 setBuilderOpened(false);
               }}
             />}
