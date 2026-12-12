@@ -117,6 +117,9 @@ func NewTransport(server string, opt TransportOptions) (Transport, error) {
 			if err != nil {
 				return nil, tunnelError(endpoint, resp, err)
 			}
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
 			return tunnel.New(ws), nil
 		},
 	}, nil

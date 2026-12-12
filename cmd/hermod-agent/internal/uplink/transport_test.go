@@ -105,7 +105,8 @@ func TestTheTunnelGoesThroughAnHTTPProxy(t *testing.T) {
 			return
 		}
 		proxied.Add(1)
-		upstream, err := net.Dial("tcp", r.Host)
+		var d net.Dialer
+		upstream, err := d.DialContext(r.Context(), "tcp", r.Host)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return

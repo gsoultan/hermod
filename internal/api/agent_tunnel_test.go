@@ -77,7 +77,10 @@ func TestAnAgentConnectsThroughTheHTTPTunnel(t *testing.T) {
 	dialer := websocket.Dialer{Subprotocols: []string{agentwire.Subprotocol}}
 	conn, err := grpc.NewClient("passthrough:///hermod",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			ws, _, err := dialer.DialContext(ctx, endpoint, nil)
+			ws, resp, err := dialer.DialContext(ctx, endpoint, nil)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
 			if err != nil {
 				return nil, err
 			}

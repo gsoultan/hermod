@@ -23,10 +23,17 @@ import (
 	wire "github.com/gsoultan/hermod/pkg/agent/tunnel"
 )
 
-func dial(t *testing.T, hs *httptest.Server, header http.Header, protos ...string) (*websocket.Conn, *http.Response, error) {
+// dial opens a tunnel and reports the status the server answered with.
+func dial(t *testing.T, hs *httptest.Server, header http.Header, protos ...string) (*websocket.Conn, int, error) {
 	t.Helper()
 	d := websocket.Dialer{Subprotocols: protos, HandshakeTimeout: 5 * time.Second}
-	return d.DialContext(t.Context(), "ws"+strings.TrimPrefix(hs.URL, "http"), header)
+	ws, resp, err := d.DialContext(t.Context(), "ws"+strings.TrimPrefix(hs.URL, "http"), header)
+	code := 0
+	if resp != nil {
+		code = resp.StatusCode
+		_ = resp.Body.Close()
+	}
+	return ws, code, err
 }
 
 func serve(t *testing.T, l *Listener) *httptest.Server {
@@ -77,13 +84,14 @@ func TestTunnelRefusesBrowsersAndStrangers(t *testing.T) {
 	hs := serve(t, NewListener(0))
 	h := http.Header{}
 	h.Set("Origin", "https://evil.example")
-	if _, resp, err := dial(t, hs, h, wire.Subprotocol); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("with an Origin: err %v status %v; want 403", err, resp)
+	if _, code, err := dial(t, hs, h, wire.Subprotocol); err == nil || code != http.StatusForbidden {
+		t.Fatalf("with an Origin: err %v status %v; want 403", err, code)
 	}
-	if _, resp, err := dial(t, hs, nil, "chat"); err == nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("without the subprotocol: err %v status %v; want 400", err, resp)
+	if _, code, err := dial(t, hs, nil, "chat"); err == nil || code != http.StatusBadRequest {
+		t.Fatalf("without the subprotocol: err %v status %v; want 400", err, code)
 	}
-	resp, err := http.Get(hs.URL)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, hs.URL, nil)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +122,8 @@ func TestTunnelBoundsOpenTunnels(t *testing.T) {
 	}
 	defer ws.Close()
 	first := <-accepted
-	if _, resp, err := dial(t, hs, nil, wire.Subprotocol); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("second tunnel: err %v status %v; want 503", err, resp)
+	if _, code, err := dial(t, hs, nil, wire.Subprotocol); err == nil || code != http.StatusServiceUnavailable {
+		t.Fatalf("second tunnel: err %v status %v; want 503", err, code)
 	}
 	_ = first.Close()
 	_ = first.Close() // twice gives back one place, not two
@@ -125,8 +133,8 @@ func TestTunnelBoundsOpenTunnels(t *testing.T) {
 	}
 	defer ws2.Close()
 	<-accepted
-	if _, resp, err := dial(t, hs, nil, wire.Subprotocol); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("third tunnel: err %v status %v; want 503", err, resp)
+	if _, code, err := dial(t, hs, nil, wire.Subprotocol); err == nil || code != http.StatusServiceUnavailable {
+		t.Fatalf("third tunnel: err %v status %v; want 503", err, code)
 	}
 }
 
@@ -138,7 +146,7 @@ func TestClosedListenerRefuses(t *testing.T) {
 	if _, err := l.Accept(); err == nil {
 		t.Fatal("Accept after Close returned no error")
 	}
-	if _, resp, err := dial(t, hs, nil, wire.Subprotocol); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("after Close: err %v status %v; want 503", err, resp)
+	if _, code, err := dial(t, hs, nil, wire.Subprotocol); err == nil || code != http.StatusServiceUnavailable {
+		t.Fatalf("after Close: err %v status %v; want 503", err, code)
 	}
 }

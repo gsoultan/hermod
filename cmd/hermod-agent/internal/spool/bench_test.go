@@ -41,8 +41,11 @@ func BenchmarkAppend256(b *testing.B) {
 	}
 }
 
-// filled is a spool holding n records, none acknowledged.
-func filled(b *testing.B, n int) *Spool {
+// backlog is how many records filled holds.
+const backlog = 64 * 256
+
+// filled is a spool holding backlog records, none acknowledged.
+func filled(b *testing.B) *Spool {
 	b.Helper()
 	s, err := Open(b.TempDir(), Options{})
 	if err != nil {
@@ -50,7 +53,7 @@ func filled(b *testing.B, n int) *Spool {
 	}
 	b.Cleanup(func() { _ = s.Close() })
 	recs := benchRecords(256)
-	for range n / 256 {
+	for range backlog / 256 {
 		if _, err := s.Append(recs); err != nil {
 			b.Fatal(err)
 		}
@@ -59,8 +62,7 @@ func filled(b *testing.B, n int) *Spool {
 }
 
 func BenchmarkReadFrom256(b *testing.B) {
-	const total = 64 * 256
-	s := filled(b, total)
+	s := filled(b)
 	b.ReportAllocs()
 	var after uint64
 	for b.Loop() {
@@ -69,7 +71,7 @@ func BenchmarkReadFrom256(b *testing.B) {
 			b.Fatal(err)
 		}
 		after = recs[len(recs)-1].Seq
-		if after == total {
+		if after == backlog {
 			after = 0
 		}
 	}
@@ -78,7 +80,7 @@ func BenchmarkReadFrom256(b *testing.B) {
 // BenchmarkStatsWithBacklog is what the uplink pays to look at the spool
 // while a backlog waits, as it does before every batch it sends.
 func BenchmarkStatsWithBacklog(b *testing.B) {
-	s := filled(b, 64*256)
+	s := filled(b)
 	if err := s.Ack(8000); err != nil {
 		b.Fatal(err)
 	}
@@ -89,14 +91,14 @@ func BenchmarkStatsWithBacklog(b *testing.B) {
 }
 
 func BenchmarkAck(b *testing.B) {
-	s := filled(b, 64*256)
+	s := filled(b)
 	b.ReportAllocs()
 	var seq uint64
 	for b.Loop() {
 		seq++
-		if seq > 64*256 {
+		if seq > backlog {
 			b.StopTimer()
-			s = filled(b, 64*256)
+			s = filled(b)
 			seq = 1
 			b.StartTimer()
 		}

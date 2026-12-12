@@ -188,7 +188,7 @@ func jitter(d time.Duration) time.Duration {
 	if d <= 1 {
 		return d
 	}
-	return d/2 + rand.N(d/2+1)
+	return d/2 + rand.N(d/2+1) //nolint:gosec // G404: spreading retries needs no unpredictability
 }
 
 // stream is the client side of Connect.
@@ -396,12 +396,6 @@ func (o *outbox) send(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int
 		return cursor, err
 	}
 	return recs[len(recs)-1].Seq, nil
-}
-
-// sendBatch sends one batch with an outbox of its own; tests use it.
-func sendBatch(st stream, sp *spool.Spool, cursor uint64, n, maxBytes int) (uint64, error) {
-	var o outbox
-	return o.send(st, sp, cursor, n, maxBytes)
 }
 
 func heartbeat(cfg *Config) *pb.Heartbeat {

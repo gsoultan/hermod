@@ -46,9 +46,7 @@ func TestRecordsFromASlabStayTheirOwn(t *testing.T) {
 	fr, _ := New(&pb.Framing{Kind: pb.FramingKind_FRAMING_KIND_LINE})
 	var kept [][]byte
 	for i := range 2000 {
-		for _, r := range fr.Feed([]byte{byte('a' + i%26), '\n'}) {
-			kept = append(kept, r)
-		}
+		kept = append(kept, fr.Feed([]byte{byte('a' + i%26), '\n'})...)
 	}
 	first := kept[0]
 	_ = append(first, 'X', 'Y')

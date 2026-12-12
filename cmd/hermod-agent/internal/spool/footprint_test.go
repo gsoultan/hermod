@@ -26,7 +26,7 @@ import (
 // allocations: draining a backlog was quadratic in its size.
 func TestStatsDoesNotRescanTheSpool(t *testing.T) {
 	s := mustOpen(t, t.TempDir(), Options{})
-	recs := benchRecordsT(256)
+	recs := benchRecordsT()
 	for range 32 {
 		if _, err := s.Append(recs); err != nil {
 			t.Fatal(err)
@@ -166,8 +166,8 @@ func readStateFile(t *testing.T, dir string) string {
 	return string(b)
 }
 
-func benchRecordsT(n int) []Record {
-	recs := make([]Record, n)
+func benchRecordsT() []Record {
+	recs := make([]Record, 256)
 	for i := range recs {
 		recs[i] = Record{DeviceID: "usb:0403:6001:A10K", Port: "/dev/ttyUSB0", ReceivedAt: 1700000000000000000 + int64(i), Raw: make([]byte, 64)}
 	}
@@ -178,7 +178,7 @@ func benchRecordsT(n int) []Record {
 // is encoding it.
 func TestAppendDoesNotAllocatePerRecord(t *testing.T) {
 	s := mustOpen(t, t.TempDir(), Options{})
-	recs := benchRecordsT(256)
+	recs := benchRecordsT()
 	_, _ = s.Append(recs)
 	if n := testing.AllocsPerRun(20, func() { _, _ = s.Append(recs) }); n > 2 {
 		t.Fatalf("Append of 256 records allocates %.0f times; want at most 2", n)
@@ -189,7 +189,7 @@ func TestAppendDoesNotAllocatePerRecord(t *testing.T) {
 // record: payloads share a slab, and device ids and ports are interned.
 func TestReadFromAllocatesPerBatchNotPerRecord(t *testing.T) {
 	s := mustOpen(t, t.TempDir(), Options{})
-	recs := benchRecordsT(256)
+	recs := benchRecordsT()
 	for range 4 {
 		_, _ = s.Append(recs)
 	}
@@ -231,7 +231,7 @@ func TestReadFromRecordsDoNotAlias(t *testing.T) {
 // stream of batches allocates nothing at all.
 func TestReadIntoAllocatesNothing(t *testing.T) {
 	s := mustOpen(t, t.TempDir(), Options{})
-	recs := benchRecordsT(256)
+	recs := benchRecordsT()
 	for range 4 {
 		_, _ = s.Append(recs)
 	}

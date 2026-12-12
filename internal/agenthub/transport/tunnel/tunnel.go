@@ -52,16 +52,16 @@ var (
 	_ http.Handler = (*Listener)(nil)
 )
 
-// NewListener returns a listener admitting at most max tunnels at once;
-// max <= 0 means DefaultMaxTunnels.
-func NewListener(max int) *Listener {
-	if max <= 0 {
-		max = DefaultMaxTunnels
+// NewListener returns a listener admitting at most limit tunnels at once;
+// limit <= 0 means DefaultMaxTunnels.
+func NewListener(limit int) *Listener {
+	if limit <= 0 {
+		limit = DefaultMaxTunnels
 	}
 	l := &Listener{
 		conns: make(chan net.Conn),
 		done:  make(chan struct{}),
-		slots: make(chan struct{}, max),
+		slots: make(chan struct{}, limit),
 	}
 	l.up = websocket.Upgrader{
 		ReadBufferSize:   16 << 10,
