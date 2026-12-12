@@ -133,6 +133,17 @@ describe('Home', () => {
     expect(stat('Dead letters, 24 h')).toHaveTextContent('42')
   })
 
+  // Asked Dec 2026: "is it 282188 ms, why not seconds if the number is
+  // already that big?" Past a minute the tile reads in minutes.
+  it('shows a large average latency in minutes, not hundreds of thousands of ms', async () => {
+    streamStats = { ...stats, avg_latency_ms: 282_188 }
+    renderHome()
+    const glance = await screen.findByRole('group', { name: 'At a glance' })
+    const tile = within(glance).getByText('Average latency').closest('.hermod-stat') as HTMLElement
+    expect(tile).toHaveTextContent('4.7min')
+    expect(tile).not.toHaveTextContent('282,188')
+  })
+
   // Asked Dec 2026: "on home if I see the errors, what is the UI?" One row
   // for every failing flow, and the top three problems under it, each a link
   // straight to that problem on Activity › Errors.

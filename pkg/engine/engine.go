@@ -129,6 +129,9 @@ type Engine struct {
 	// halts is the pause on a failed message, when the workflow pauses on one
 	// (halt.go).
 	halts halts
+	// pauses totals the time spent in those pauses, which processingTime
+	// leaves out of a message's latency.
+	pauses pauseClock
 }
 
 func NewEngine(source hermod.Source, sinks []hermod.Sink, buffer hermod.Producer) *Engine {

@@ -5,6 +5,7 @@ import { apiFetch } from '@/api';
 import type { DashboardSample, DashboardStats } from '@/hooks/useDashboardStream';
 import { Sparkline } from '@/components/table/Sparkline';
 import { downsample, versusAverage, worstLag } from './homeModel';
+import { NO_READING, latencyParts } from '@/utils/metricFormat';
 import type { Workflow } from '@/types';
 
 /** Points on each sparkline: an hour of five-second samples, a minute or two each. */
@@ -73,6 +74,7 @@ export function AtAGlance({ vhost, stats, mps, workflows, deadLetters }: AtAGlan
   const trend = versusAverage(mps, throughput);
   const behind = worstLag(workflows);
   const queued = deadLetters?.queued ?? 0;
+  const avgLatency = latencyParts(stats.avg_latency_ms);
 
   return (
     <Paper withBorder radius={10} style={{ overflow: 'hidden' }}>
@@ -88,9 +90,9 @@ export function AtAGlance({ vhost, stats, mps, workflows, deadLetters }: AtAGlan
         />
         <Stat
           label="Average latency"
-          value={n(stats.avg_latency_ms, stats.avg_latency_ms < 10 ? 1 : 0)}
-          unit="ms"
-          note="across every step"
+          value={avgLatency?.value ?? NO_READING}
+          unit={avgLatency?.unit}
+          note="per message"
           points={latency}
           color="var(--mantine-primary-color-filled)"
         />

@@ -233,6 +233,7 @@ func (e *Engine) hold(ctx context.Context, h Halt, msg hermod.Message) (Resoluti
 	defer func() { <-e.halts.slot }()
 
 	h = e.describeHalt(h, msg)
+	e.pauses.begin(time.Now())
 	decide := make(chan Resolution, 1)
 	e.halts.mu.Lock()
 	e.halts.cur, e.halts.decide, e.halts.gate = &h, decide, make(chan struct{})
@@ -248,6 +249,7 @@ func (e *Engine) hold(ctx context.Context, h Halt, msg hermod.Message) (Resoluti
 	}
 
 	r, err := awaitDecision(ctx, decide, stop)
+	e.pauses.end(time.Now())
 	e.endHalt()
 	if err != nil {
 		return Resolution{}, err

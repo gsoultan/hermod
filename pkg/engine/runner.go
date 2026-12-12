@@ -1003,9 +1003,9 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 		return
 	}
 
-	start := time.Now()
+	clock := r.engine.startClock()
 	defer func() {
-		duration := time.Since(start)
+		duration := r.engine.processingTime(clock)
 		telemetry.ProcessingLatency.WithLabelValues(r.engine.workflowID).Observe(duration.Seconds())
 		r.engine.adaptiveThrottle(ctx, duration)
 		if r.engine.DetectAnomaly(duration) {
@@ -1022,7 +1022,7 @@ func (r *Runner) processMessage(ctx context.Context, m hermod.Message) {
 
 	// Global workflow tracing
 	if r.engine.traceRecorder != nil {
-		r.engine.RecordTraceStep(ctx, m, "workflow_start", start, nil, nil)
+		r.engine.RecordTraceStep(ctx, m, "workflow_start", clock.start, nil, nil)
 	}
 
 	// Data validation

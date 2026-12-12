@@ -1,6 +1,7 @@
 import { Alert, Box, Group, Paper, Progress, Stack, Table, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { StatePill, type Tone } from '@/components/rows';
+import { formatLatency } from '@/utils/metricFormat';
 import { TableCard } from '@/components/table/TableCard';
 
 /** The engine's status frame from /api/ws/status. Durations are nanoseconds. */
@@ -40,8 +41,7 @@ function formatDuration(ns: number | undefined): string {
   if (!ns || ns <= 0) return '—';
   const ms = ns / 1_000_000;
   if (ms < 1) return `${Math.round(ns / 1000)} µs`;
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(1)} s`;
+  return formatLatency(ms);
 }
 
 const percent = (v: number, digits = 0) => `${(v * 100).toFixed(digits)}%`;

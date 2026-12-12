@@ -4,6 +4,7 @@ import {
 } from '@mantine/core';
 import { IconCircleX } from '@tabler/icons-react';
 import { formatDateTime } from '@/utils/dateUtils';
+import { formatDuration } from '@/lib/executions';
 import { DiagnosisCard } from '@/components/diagnosis/DiagnosisCard';
 import type { Diagnosis } from '@/lib/diagnosis';
 
@@ -64,7 +65,7 @@ export function JourneyStep({ step, nodeName, compact, editorHref }: {
                 {nodeName && <> · <span className="hermod-mono" title="Internal step id">{step.node_id}</span></>}
               </Text>
             </Box>
-            <Text fz={12.5} c="dimmed" className="hermod-num" style={{ flex: 'none', whiteSpace: 'nowrap' }}>{duration} ms</Text>
+            <Text fz={12.5} c="dimmed" className="hermod-num" style={{ flex: 'none', whiteSpace: 'nowrap' }}>{formatDuration(duration)}</Text>
           </Group>
 
           {step.error && step.diagnosis && <DiagnosisCard diagnosis={step.diagnosis} error={step.error} editorHref={editorHref} />}

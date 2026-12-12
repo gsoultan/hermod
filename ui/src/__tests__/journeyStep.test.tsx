@@ -46,6 +46,16 @@ describe('JourneyStep', () => {
     expect(screen.getByText('4 ms')).toBeInTheDocument()
   })
 
+  // A step that took minutes said so in milliseconds: "282188 ms".
+  it('says how long a long step took in minutes', () => {
+    render(
+      <MantineProvider>
+        <JourneyStep step={{ ...step, duration_ms: 282_188 }} nodeName="Orders" compact={false} />
+      </MantineProvider>,
+    )
+    expect(screen.getByText('4m 42s')).toBeInTheDocument()
+  })
+
   // A failed step with a diagnosis shows it laid out, not the raw sentence.
   it('lays out a failed step\'s diagnosis instead of its raw error', () => {
     render(

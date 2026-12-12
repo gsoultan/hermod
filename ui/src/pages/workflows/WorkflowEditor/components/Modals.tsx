@@ -10,6 +10,7 @@ import { ComplianceReportModal } from '../../ComplianceReportModal';
 import { SampleInspector } from './SampleInspector';
 import { SimulationInputModal } from '../simulation/SimulationInputModal';
 import { formatDateTime } from '../../../../utils/dateUtils';
+import { formatDuration } from '@/lib/executions';
 import { IconAlertCircle, IconCircleCheck, IconCircleX, IconClock, IconInfoCircle, IconSearch, IconTimeline } from '@tabler/icons-react';
 interface ModalsProps {
   onRunSimulation: (input?: any) => void;
@@ -164,7 +165,7 @@ export function Modals({ onRunSimulation, isTesting }: ModalsProps) {
                             </Group>
                           );
                         })()}
-                        <Text size="xs" c="dimmed">{step.duration_ms || Math.round(step.duration / 1000000)}ms</Text>
+                        <Text size="xs" c="dimmed">{formatDuration(step.duration_ms || Math.round(step.duration / 1000000))}</Text>
                       </Group>
                       
                       {step.error && (
