@@ -6,6 +6,8 @@ import {
   redirect,
   useNavigate,
 } from '@tanstack/react-router'
+import { ChunkLoadFailed } from './components/layout/ChunkLoadFailed'
+import { isChunkLoadError } from './lib/appUpdate'
 const SourcesPage = lazy(async () => ({ default: (await import('./pages/sources/SourcesPage')).SourcesPage }))
 const AddSourcePage = lazy(async () => ({ default: (await import('./pages/sources/AddSourcePage')).AddSourcePage }))
 const EditSourcePage = lazy(async () => ({ default: (await import('./pages/sources/EditSourcePage')).EditSourcePage }))
@@ -119,6 +121,7 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
     if (error instanceof Error && error.message === 'Unauthorized') {
       return null;
     }
+    if (isChunkLoadError(error)) return <ChunkLoadFailed />;
     
     return (
       <Suspense fallback={<Center h="100vh"><Loader /></Center>}>
@@ -896,6 +899,7 @@ export const createAppRouter = () => createRouter({
     if (error instanceof Error && error.message === 'Unauthorized') {
       return null;
     }
+    if (isChunkLoadError(error)) return <ChunkLoadFailed />;
 
     return (
       <Suspense fallback={<Center h="100vh"><Loader size="xl" /></Center>}>

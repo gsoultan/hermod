@@ -1,5 +1,5 @@
 import { UpdateWatcher } from '@/components/layout/UpdateWatcher'
-import { recoverFromStaleChunk } from '@/lib/appUpdate'
+import { forceIntoBuild, recoverFromStaleChunk } from '@/lib/appUpdate'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MantineProvider, createTheme } from '@mantine/core'
@@ -117,9 +117,10 @@ const theme = createTheme({
 document.getElementById('app-shell-fallback')?.remove()
 
 // A page whose code fails to load, after an update deleted the old build's
-// files, reloads into the new build instead of breaking.
+// files, reloads into the new build instead of breaking. If it fails again
+// right after, the service worker and its stores are cleared before the next.
 window.addEventListener('vite:preloadError', (event) => {
-  recoverFromStaleChunk(event, sessionStorage, () => window.location.reload())
+  recoverFromStaleChunk(event, sessionStorage, () => window.location.reload(), () => forceIntoBuild(null))
 })
 
 createRoot(document.getElementById('root')!).render(
