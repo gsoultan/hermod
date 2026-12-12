@@ -114,3 +114,36 @@ func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
 }
+
+// stuckWriter never finishes a write, like a serial port held by hardware
+// flow control, and has no write deadline to break it.
+type stuckWriter struct{ release chan struct{} }
+
+func (s stuckWriter) Write(p []byte) (int, error) {
+	<-s.release
+	return 0, errors.New("released")
+}
+
+// A command to a serial device whose write never finished used to hold its
+// goroutine for ever, ignoring the context. The uplink waits for its
+// commands when a session ends, so the agent never reconnected to Hermod.
+func TestLinkSendGivesUpOnAWriteThatNeverFinishes(t *testing.T) {
+	l := NewLink()
+	w := stuckWriter{release: make(chan struct{})}
+	defer close(w.release)
+	detach := l.attach(w)
+	defer detach()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := l.Send(ctx, []byte("x"), 0); done <- err }()
+	select {
+	case err := <-done:
+		var we *WrittenError
+		if !errors.As(err, &we) {
+			t.Fatalf("err = %v; want a WrittenError (the bytes may have gone)", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send is still waiting on a write that will never finish")
+	}
+}
