@@ -33,8 +33,9 @@ const MaxRecordBytesLimit = 1 << 20
 // Framer turns chunks of bytes into records. It is not safe for concurrent
 // use; each connection gets its own.
 type Framer interface {
-	// Feed takes the next chunk and returns the records it completed. The
-	// returned slices are copies the caller may keep.
+	// Feed takes the next chunk and returns the records it completed. Each
+	// record is a copy the caller may keep; the slice holding them is reused
+	// by the next call to Feed or Idle.
 	Feed(p []byte) [][]byte
 	// Idle is called when the line has been quiet for the idle gap. Only
 	// idle-gap framing returns a record from it.
@@ -113,34 +114,88 @@ func newIdle(f *pb.Framing, b base) (Framer, error) {
 
 // base holds what every framer shares: the pending bytes, the size limit and
 // the count of records dropped for exceeding it.
+//
+// Framing runs on every byte a device sends, so it is written not to make
+// garbage: pending bytes are consumed by moving an offset and compacted once
+// per chunk (cutting n records from a chunk used to copy the rest of it n
+// times), the slice of records Feed returns is reused, and the records
+// themselves are carved from a shared slab rather than allocated one by one.
 type base struct {
 	buf      []byte
+	off      int // pending bytes are buf[off:]
 	max      int
 	oversize uint64
+	out      [][]byte
+	slab     []byte
 }
 
 func (b *base) Oversize() uint64 { return b.oversize }
 func (b *base) Idle() [][]byte   { return nil }
 
-// take returns a copy of rec when it is within the limit, counting it
-// otherwise. Empty records are dropped silently: they are line noise, not
-// readings.
-func (b *base) take(out [][]byte, rec []byte) [][]byte {
+// begin starts a Feed: the returned records are reset and p joins what is
+// pending.
+func (b *base) begin(p []byte) {
+	clear(b.out)
+	b.out = b.out[:0]
+	b.buf = append(b.buf, p...)
+}
+
+// end finishes a Feed, moving what is still pending to the front of the
+// buffer, and returns the records.
+func (b *base) end() [][]byte {
+	switch {
+	case b.off == len(b.buf):
+		b.buf = b.buf[:0]
+	case b.off > 0:
+		b.buf = append(b.buf[:0], b.buf[b.off:]...)
+	}
+	b.off = 0
+	// A record near the limit can leave a large buffer behind; give it back
+	// once it is empty rather than holding it for the life of the device.
+	if len(b.buf) == 0 && cap(b.buf) > 2*b.max+maxChunk {
+		b.buf = nil
+	}
+	return b.out
+}
+
+// maxChunk is the largest read the reader makes, so a buffer up to the limit
+// plus one chunk is the normal working size.
+const maxChunk = 4096
+
+func (b *base) pending() []byte { return b.buf[b.off:] }
+
+// consume drops the first n pending bytes.
+func (b *base) consume(n int) { b.off += n }
+
+// take adds a copy of rec to the records when it is within the limit, and
+// counts it otherwise. Empty records are dropped silently: they are line
+// noise, not readings.
+func (b *base) take(rec []byte) {
 	switch {
 	case len(rec) == 0:
-		return out
 	case len(rec) > b.max:
 		b.oversize++
-		return out
 	default:
-		return append(out, bytes.Clone(rec))
+		b.out = append(b.out, b.own(rec))
 	}
 }
 
-// consume drops the first n pending bytes without letting the buffer's
-// backing array grow for ever.
-func (b *base) consume(n int) {
-	b.buf = append(b.buf[:0], b.buf[n:]...)
+// slabSize is how much record space is allocated at once. A record larger
+// than a quarter of it gets its own allocation.
+const slabSize = 8 << 10
+
+// own copies rec into the slab. Each record's slice is capped at its length,
+// so an append by whoever holds it can never write into the next record.
+func (b *base) own(rec []byte) []byte {
+	if len(rec) > slabSize/4 {
+		return append([]byte(nil), rec...)
+	}
+	if cap(b.slab)-len(b.slab) < len(rec) {
+		b.slab = make([]byte, 0, slabSize)
+	}
+	start := len(b.slab)
+	b.slab = append(b.slab, rec...)
+	return b.slab[start:len(b.slab):len(b.slab)]
 }
 
 type lineFramer struct {
@@ -150,32 +205,41 @@ type lineFramer struct {
 }
 
 func (l *lineFramer) Feed(p []byte) [][]byte {
-	var out [][]byte
-	for _, c := range p {
-		switch {
-		case c == '\n' && l.afterCR:
+	clear(l.out)
+	l.out = l.out[:0]
+	for len(p) > 0 {
+		if l.afterCR && p[0] == '\n' {
 			l.afterCR = false
-		case c == '\n' || c == '\r':
-			l.afterCR = c == '\r'
-			if !l.discarding {
-				out = l.take(out, l.buf)
-			}
-			l.discarding = false
-			l.buf = l.buf[:0]
-		default:
-			l.afterCR = false
-			if l.discarding {
-				continue
-			}
-			l.buf = append(l.buf, c)
-			if len(l.buf) > l.max {
+			p = p[1:]
+			continue
+		}
+		l.afterCR = false
+		j := bytes.IndexAny(p, "\r\n")
+		run := p
+		if j >= 0 {
+			run = p[:j]
+		}
+		if !l.discarding {
+			if len(l.buf)+len(run) > l.max {
 				l.oversize++
 				l.discarding = true
 				l.buf = l.buf[:0]
+			} else {
+				l.buf = append(l.buf, run...)
 			}
 		}
+		if j < 0 {
+			break
+		}
+		if !l.discarding {
+			l.take(l.buf)
+		}
+		l.discarding = false
+		l.buf = l.buf[:0]
+		l.afterCR = p[j] == '\r'
+		p = p[j+1:]
 	}
-	return out
+	return l.out
 }
 
 type delimFramer struct {
@@ -185,16 +249,16 @@ type delimFramer struct {
 }
 
 func (d *delimFramer) Feed(p []byte) [][]byte {
-	d.buf = append(d.buf, p...)
-	var out [][]byte
+	d.begin(p)
 	for {
-		i := bytes.Index(d.buf, d.delim)
+		pend := d.pending()
+		i := bytes.Index(pend, d.delim)
 		if i < 0 {
 			d.trimUnterminated()
-			return out
+			return d.end()
 		}
 		if !d.discarding {
-			out = d.take(out, d.buf[:i])
+			d.take(pend[:i])
 		}
 		d.discarding = false
 		d.consume(i + len(d.delim))
@@ -205,14 +269,15 @@ func (d *delimFramer) Feed(p []byte) [][]byte {
 // past the limit. It keeps the bytes that could be the start of a delimiter
 // split across chunks.
 func (d *delimFramer) trimUnterminated() {
-	if len(d.buf) <= d.max+len(d.delim) {
+	n := len(d.pending())
+	if n <= d.max+len(d.delim) {
 		return
 	}
 	if !d.discarding {
 		d.oversize++
 		d.discarding = true
 	}
-	d.consume(len(d.buf) - (len(d.delim) - 1))
+	d.consume(n - (len(d.delim) - 1))
 }
 
 type fixedFramer struct {
@@ -221,13 +286,12 @@ type fixedFramer struct {
 }
 
 func (f *fixedFramer) Feed(p []byte) [][]byte {
-	f.buf = append(f.buf, p...)
-	var out [][]byte
-	for len(f.buf) >= f.n {
-		out = f.take(out, f.buf[:f.n])
+	f.begin(p)
+	for pend := f.pending(); len(pend) >= f.n; pend = f.pending() {
+		f.take(pend[:f.n])
 		f.consume(f.n)
 	}
-	return out
+	return f.end()
 }
 
 type startEndFramer struct {
@@ -237,34 +301,35 @@ type startEndFramer struct {
 }
 
 func (s *startEndFramer) Feed(p []byte) [][]byte {
-	s.buf = append(s.buf, p...)
-	var out [][]byte
+	s.begin(p)
 	for {
+		pend := s.pending()
 		if !s.inside {
-			i := bytes.Index(s.buf, s.start)
+			i := bytes.Index(pend, s.start)
 			if i < 0 {
-				s.consume(max(0, len(s.buf)-(len(s.start)-1)))
-				return out
+				s.consume(max(0, len(pend)-(len(s.start)-1)))
+				return s.base.end()
 			}
 			s.consume(i + len(s.start))
 			s.inside = true
+			pend = s.pending()
 		}
-		e := bytes.Index(s.buf, s.end)
+		e := bytes.Index(pend, s.end)
 		// Another start before the end means the record in progress was
 		// noise; begin again from the new start.
-		if r := bytes.Index(s.buf, s.start); r >= 0 && (e < 0 || r < e) {
+		if r := bytes.Index(pend, s.start); r >= 0 && (e < 0 || r < e) {
 			s.consume(r + len(s.start))
 			continue
 		}
 		if e < 0 {
-			if len(s.buf) > s.max+len(s.end) {
+			if len(pend) > s.max+len(s.end) {
 				s.oversize++
 				s.inside = false
-				s.buf = s.buf[:0]
+				s.consume(len(pend))
 			}
-			return out
+			return s.base.end()
 		}
-		out = s.take(out, s.buf[:e])
+		s.take(pend[:e])
 		s.consume(e + len(s.end))
 		s.inside = false
 	}
@@ -279,22 +344,22 @@ type prefixFramer struct {
 }
 
 func (l *prefixFramer) Feed(p []byte) [][]byte {
-	l.buf = append(l.buf, p...)
-	var out [][]byte
+	l.begin(p)
 	for {
 		if l.skip > 0 {
-			n := min(l.skip, len(l.buf))
+			n := min(l.skip, len(l.pending()))
 			l.consume(n)
 			l.skip -= n
 			if l.skip > 0 {
-				return out
+				return l.end()
 			}
 		}
 		if !l.have {
-			if len(l.buf) < l.size {
-				return out
+			pend := l.pending()
+			if len(pend) < l.size {
+				return l.end()
 			}
-			n := l.readPrefix()
+			n := l.readPrefix(pend)
 			l.consume(l.size)
 			if n > l.max {
 				l.oversize++
@@ -303,23 +368,24 @@ func (l *prefixFramer) Feed(p []byte) [][]byte {
 			}
 			l.need, l.have = n, true
 		}
-		if len(l.buf) < l.need {
-			return out
+		pend := l.pending()
+		if len(pend) < l.need {
+			return l.end()
 		}
-		out = l.take(out, l.buf[:l.need])
+		l.take(pend[:l.need])
 		l.consume(l.need)
 		l.have = false
 	}
 }
 
-func (l *prefixFramer) readPrefix() int {
+func (l *prefixFramer) readPrefix(b []byte) int {
 	switch l.size {
 	case 1:
-		return int(l.buf[0])
+		return int(b[0])
 	case 2:
-		return int(binary.BigEndian.Uint16(l.buf))
+		return int(binary.BigEndian.Uint16(b))
 	default:
-		return int(binary.BigEndian.Uint32(l.buf))
+		return int(binary.BigEndian.Uint32(b))
 	}
 }
 
@@ -342,8 +408,10 @@ func (i *idleFramer) Feed(p []byte) [][]byte {
 }
 
 func (i *idleFramer) Idle() [][]byte {
-	out := i.take(nil, i.buf)
+	clear(i.out)
+	i.out = i.out[:0]
+	i.take(i.buf)
 	i.buf = i.buf[:0]
 	i.discarding = false
-	return out
+	return i.out
 }
