@@ -185,6 +185,13 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-
 input[type=radio],input[type=checkbox],input[type=range]{accent-color:var(--accent)}
 input[type=file]{font:inherit;width:100%;padding:12px;border:1px dashed color-mix(in srgb,var(--text) 30%,transparent);border-radius:min(var(--radius),12px);background:var(--field)}
 .choice{display:flex;gap:8px;align-items:center;margin:6px 0;font-weight:400;font-size:1em}
+fieldset.hf-rating{border:none;margin:0;padding:0;min-width:0}
+fieldset.hf-rating legend{padding:0;margin-bottom:6px;font-weight:600;font-size:.875em}
+.hf-stars{display:inline-flex;flex-direction:row-reverse;gap:4px}
+.hf-stars input{position:absolute;opacity:0;width:1px;height:1px}
+.hf-stars label{font-size:1.8em;line-height:1;margin:0;cursor:pointer;color:color-mix(in srgb,var(--text) 22%,transparent)}
+.hf-stars input:checked~label,.hf-stars label:hover,.hf-stars label:hover~label{color:var(--accent)}
+.hf-stars input:focus-visible+label{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 .help{font-size:.8em;color:color-mix(in srgb,var(--text) 60%,transparent);margin-top:4px}
 .row{display:flex;gap:16px}.row>div{flex:1}
 .hf-heading{margin:8px 0 12px;line-height:1.3}

@@ -385,7 +385,7 @@ func (h *FormHandler) RenderField(f FormField) string {
 	star := ""
 	requiredAttr := ""
 	if f.Required {
-		star = " *"
+		star = " <span class=\"req\">*</span>"
 		requiredAttr = " required"
 	}
 	placeholderAttr := ""
@@ -402,9 +402,33 @@ func (h *FormHandler) RenderField(f FormField) string {
 	if r := ruleAttr(f); r != "" {
 		ifAttr = " data-if=\"" + h.HtmlEscape(r) + "\""
 	}
+	name := h.HtmlEscape(f.Name)
+	kind := strings.ToLower(f.Type)
+	if kind == "hidden" {
+		return "<input type=\"hidden\" name=\"" + name + "\" value=\"" + h.HtmlEscape(ruleValue(f.Value)) + "\">"
+	}
 	sb.WriteString("<div class=\"field " + colClass + "\"" + ifAttr + ">")
-	sb.WriteString("<label for=\"" + h.HtmlEscape(f.Name) + "\">" + h.HtmlEscape(label) + star + "</label>")
-	switch strings.ToLower(f.Type) {
+	switch kind {
+	case "consent":
+		sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" id=\"" + name + "\" name=\"" + name + "\" value=\"yes\"" + requiredAttr + "> " + h.HtmlEscape(label) + star + "</label>")
+		sb.WriteString(helpHTML + "</div>")
+		return sb.String()
+	case "rating":
+		sb.WriteString("<fieldset class=\"hf-rating\"><legend>" + h.HtmlEscape(label) + star + "</legend><div class=\"hf-stars\">")
+		top := ratingMax(f)
+		for n := top; n >= 1; n-- {
+			id := name + "-" + strconv.Itoa(n)
+			sb.WriteString("<input type=\"radio\" id=\"" + id + "\" name=\"" + name + "\" value=\"" + strconv.Itoa(n) + "\"" + requiredAttr + "><label for=\"" + id + "\" title=\"" + strconv.Itoa(n) + " of " + strconv.Itoa(top) + "\">★</label>")
+		}
+		sb.WriteString("</div></fieldset>" + helpHTML + "</div>")
+		return sb.String()
+	}
+	sb.WriteString("<label for=\"" + name + "\">" + h.HtmlEscape(label) + star + "</label>")
+	switch kind {
+	case "phone":
+		sb.WriteString("<input type=\"tel\" id=\"" + name + "\" name=\"" + name + "\" autocomplete=\"tel\" inputmode=\"tel\" maxlength=\"20\"" + placeholderAttr + requiredAttr + "/>")
+	case "url":
+		sb.WriteString("<input type=\"url\" id=\"" + name + "\" name=\"" + name + "\" inputmode=\"url\" maxlength=\"2048\"" + placeholderAttr + requiredAttr + "/>")
 	case "textarea":
 		rows := ""
 		if f.Rows > 0 {
@@ -449,6 +473,12 @@ func (h *FormHandler) RenderField(f FormField) string {
 		}
 		sb.WriteString("<input type=\"file\" accept=\"" + h.HtmlEscape(strings.Join(accept, ",")) + "\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + multiple + requiredAttr + "/>")
 	case "multiple":
+		if f.Render == "checkbox" {
+			for _, opt := range f.Options {
+				sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" name=\"" + name + "\" value=\"" + h.HtmlEscape(opt) + "\"> " + h.HtmlEscape(opt) + "</label>")
+			}
+			break
+		}
 		sb.WriteString("<select multiple id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
 		for _, opt := range f.Options {
 			sb.WriteString("<option value=\"" + h.HtmlEscape(opt) + "\">" + h.HtmlEscape(opt) + "</option>")

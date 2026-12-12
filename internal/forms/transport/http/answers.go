@@ -146,6 +146,16 @@ func answerFor(f FormField, v any, maxText int) (any, error) {
 		return nil, answerErr(f, "send a single value")
 	}
 	switch strings.ToLower(f.Type) {
+	case "consent":
+		return consent(f, s)
+	case "phone":
+		return phone(f, s)
+	case "url":
+		return webAddress(f, s)
+	case "rating":
+		return rating(f, s)
+	case "hidden":
+		return text(FormField{Name: f.Name, Label: f.Label, MaxLength: 500}, s, 500)
 	case "email":
 		return emailAddress(f, s)
 	case "number", "scale":
