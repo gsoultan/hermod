@@ -256,3 +256,50 @@ func TestAGETFilesNoSubmission(t *testing.T) {
 		t.Errorf("a GET answered %d and filed %d submissions", rec.Code, len(store.got))
 	}
 }
+
+// TestNumbersArriveAsNumbersWithoutLosingDigits: a number answer is stored as
+// a JSON number, so the workflow can compare and sum it. One that a JavaScript
+// number (a float64) cannot hold exactly — an ID or account number past
+// 2^53, or a decimal with more digits than a double keeps — is stored as its
+// text, digit for digit, rather than rounded.
+func TestNumbersArriveAsNumbersWithoutLosingDigits(t *testing.T) {
+	for in, want := range map[string]string{
+		`"42"`:                    `42`,
+		`42`:                      `42`,
+		`"-3.25"`:                 `-3.25`,
+		`"9007199254740991"`:      `9007199254740991`,
+		`"9007199254740993"`:      `"9007199254740993"`,
+		`"12345678901234567890"`:  `"12345678901234567890"`,
+		`"0.1000000000000000055"`: `"0.1000000000000000055"`,
+		`" 7 "`:                   `7`,
+	} {
+		h, store := handlerFor(map[string]string{"path": "contact", "bot_protection": "false",
+			"fields": `[{"name":"n","label":"N","type":"number"}]`})
+		if rec := postJSON(t, h, `{"n":`+in+`}`); rec.Code != http.StatusAccepted {
+			t.Errorf("%s: answered %d: %s", in, rec.Code, rec.Body.String())
+			continue
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(store.got[0].Data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(raw["n"]); got != want {
+			t.Errorf("number %s stored as %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestALongNumberSentAsJSONKeepsItsDigits: the JSON body itself was decoded
+// into float64, which rounded 9007199254740993 to ...992 before any check.
+func TestALongNumberSentAsJSONKeepsItsDigits(t *testing.T) {
+	h, store := handlerFor(map[string]string{"path": "contact", "bot_protection": "false",
+		"fields": `[{"name":"n","label":"N","type":"number","number_kind":"integer"}]`})
+	if rec := postJSON(t, h, `{"n":9007199254740993}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("answered %d: %s", rec.Code, rec.Body.String())
+	}
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(store.got[0].Data, &raw)
+	if got := string(raw["n"]); got != `"9007199254740993"` {
+		t.Errorf("stored as %s, want \"9007199254740993\"", got)
+	}
+}

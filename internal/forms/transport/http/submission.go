@@ -33,7 +33,11 @@ func readSubmission(w http.ResponseWriter, r *http.Request, maxBytes int64) (map
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	payload := make(map[string]any)
 	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		// UseNumber keeps a number's digits as sent: decoding into float64
+		// rounded 9007199254740993 to ...992 before any check saw it.
+		dec := json.NewDecoder(r.Body)
+		dec.UseNumber()
+		if err := dec.Decode(&payload); err != nil {
 			if tooLarge(err) {
 				return nil, http.StatusRequestEntityTooLarge, errTooLarge
 			}
@@ -83,7 +87,9 @@ func mergeExtraParams(answers map[string]any, extra string) {
 		return
 	}
 	var params map[string]any
-	if json.Unmarshal([]byte(extra), &params) != nil {
+	dec := json.NewDecoder(strings.NewReader(extra))
+	dec.UseNumber()
+	if dec.Decode(&params) != nil {
 		return
 	}
 	for k, v := range params {

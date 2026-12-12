@@ -11,8 +11,10 @@
 package http
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"net/mail"
 	"slices"
 	"strconv"
@@ -167,6 +169,8 @@ func scalarText(v any) (string, bool) {
 	switch x := v.(type) {
 	case string:
 		return x, true
+	case json.Number:
+		return x.String(), true
 	case float64:
 		return strconv.FormatFloat(x, 'f', -1, 64), true
 	case bool:
@@ -199,22 +203,61 @@ func emailAddress(f FormField, s string) (string, error) {
 	return s, nil
 }
 
-func number(f FormField, s string) (float64, error) {
-	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
-		return 0, answerErr(f, "enter a number")
+// maxSafeInteger is the largest integer a JavaScript number holds exactly.
+const maxSafeInteger = 1<<53 - 1
+
+// number checks a number answer and gives it back as a JSON number, or as its
+// own text when a float64 — what JavaScript and most JSON readers turn it
+// into — would change its digits: an integer past 2^53, or a decimal longer
+// than a double keeps. Rounding an account number or an ID is a wrong answer
+// stored without a word.
+func number(f FormField, s string) (any, error) {
+	s = strings.TrimSpace(s)
+	n, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || strings.ContainsAny(s, "xXpP_") {
+		return nil, answerErr(f, "enter a number")
 	}
-	if strings.EqualFold(f.NumberKind, "integer") && n != math.Trunc(n) {
-		return 0, answerErr(f, "enter a whole number")
+	if strings.EqualFold(f.NumberKind, "integer") && !isInteger(s) {
+		return nil, answerErr(f, "enter a whole number")
 	}
 	lo, hi := f.Min, f.Max
 	if strings.EqualFold(f.Type, "scale") && lo == 0 && hi == 0 {
 		lo, hi = 1, 10
 	}
 	if hi > lo && (n < lo || n > hi) {
-		return 0, answerErr(f, "enter a number from %v to %v", lo, hi)
+		return nil, answerErr(f, "enter a number from %v to %v", lo, hi)
 	}
-	return n, nil
+	if !exactAsFloat(s, n) {
+		return s, nil
+	}
+	return json.Number(strconv.FormatFloat(n, 'f', -1, 64)), nil
+}
+
+// isInteger: digits only, after an optional sign. "1e3" is a whole number but
+// not how a person writes one, and "1.0" is a decimal.
+func isInteger(s string) bool {
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// exactAsFloat reports whether n, written back out, is the number s spelled.
+func exactAsFloat(s string, n float64) bool {
+	if isInteger(s) {
+		return math.Abs(n) <= maxSafeInteger
+	}
+	want, err1 := new(big.Float).SetPrec(512).SetString(s)
+	if !err1 {
+		return false
+	}
+	return want.Cmp(new(big.Float).SetPrec(512).SetFloat64(n)) == 0
 }
 
 func dated(f FormField, s string, layouts ...string) (string, error) {
