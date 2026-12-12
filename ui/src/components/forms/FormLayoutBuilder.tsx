@@ -29,11 +29,11 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { notifications } from '@mantine/notifications';
-import { IconAdjustments, IconArrowAutofitWidth, IconCalendar, IconChecklist, IconCopy, IconDeviceFloppy, IconEye, IconGripVertical, IconHash, IconHeading, IconInfoCircle, IconLayout, IconLayoutRows, IconLetterT, IconList, IconListCheck, IconMail, IconPhoto, IconPlus, IconSeparator, IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconAdjustments, IconAlignLeft, IconArrowAutofitWidth, IconCalendar, IconChecklist, IconCopy, IconDeviceFloppy, IconEye, IconGripVertical, IconHash, IconHeading, IconInfoCircle, IconLayout, IconLayoutRows, IconLetterT, IconList, IconListCheck, IconMail, IconPhoto, IconPlus, IconSeparator, IconSettings, IconTrash } from '@tabler/icons-react';
 // --- Types ---
 
 export type FormFieldType = 
-  | 'text' | 'number' | 'date' | 'datetime' | 'image' 
+  | 'text' | 'textarea' | 'number' | 'date' | 'datetime' | 'image' 
   | 'multiple' | 'one' | 'email' | 'date_range' | 'scale'
   | 'table'
   | 'heading' | 'text_block' | 'divider' | 'page_break';
@@ -55,6 +55,10 @@ export interface FormFieldItem {
   max?: number;
   step?: number;
   start_label?: string;
+  // Text length limits, checked again by the server (textarea and text)
+  min_length?: number;
+  max_length?: number;
+  rows?: number;
   end_label?: string;
   section?: string;
   width?: 'auto' | 'half' | 'full';
@@ -86,6 +90,9 @@ interface FormLayoutBuilderProps {
   initialTitle?: string;
   initialDescription?: string;
 }
+
+/** What a new field of a type is called, where its type name reads badly. */
+const FIELD_NOUN: Partial<Record<FormFieldType, string>> = { textarea: 'Long text' };
 
 // --- Sortable Item ---
 
@@ -124,6 +131,7 @@ function SortableFieldItem({
   const getIcon = () => {
     switch (field.type) {
       case 'text': return <IconLetterT size="1.2rem" />;
+      case 'textarea': return <IconAlignLeft size="1.2rem" />;
       case 'number': return <IconHash size="1.2rem" />;
       case 'date': 
       case 'datetime': 
@@ -265,7 +273,7 @@ export function FormLayoutBuilder({
       id,
       type,
       name: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `field_${id}`,
-      label: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `New ${type.charAt(0).toUpperCase() + type.slice(1)}`,
+      label: type === 'heading' || type === 'text_block' || type === 'divider' || type === 'page_break' ? undefined : `New ${FIELD_NOUN[type] ?? type.charAt(0).toUpperCase() + type.slice(1)}`,
       required: false,
       width: 'full',
       level: type === 'heading' ? 2 : undefined,
@@ -360,6 +368,7 @@ export function FormLayoutBuilder({
                   <Text fw={700} size="xs" c="dimmed" mb="xs" style={{ letterSpacing: '0.5px' }}>INPUT ELEMENTS</Text>
                   <SimpleGrid cols={1} spacing="xs">
                     {paletteItem('text', 'Short Text', <IconLetterT size="0.9rem" />)}
+                    {paletteItem('textarea', 'Long Text', <IconAlignLeft size="0.9rem" />)}
                     {paletteItem('number', 'Number', <IconHash size="0.9rem" />)}
                     {paletteItem('email', 'Email Address', <IconMail size="0.9rem" />)}
                     {paletteItem('date', 'Date Picker', <IconCalendar size="0.9rem" />)}
@@ -664,6 +673,24 @@ export function FormLayoutBuilder({
                         />
                       )}
 
+                      {(selectedField.type === 'text' || selectedField.type === 'textarea') && (
+                        <FormRow>
+                          <NumberInput
+                            label="Min length"
+                            min={0}
+                            value={selectedField.min_length ?? ''}
+                            onChange={(val) => updateField(selectedField.id, { min_length: val === '' ? undefined : Number(val) })}
+                          />
+                          <NumberInput
+                            label="Max length"
+                            description="Characters"
+                            min={1}
+                            value={selectedField.max_length ?? ''}
+                            onChange={(val) => updateField(selectedField.id, { max_length: val === '' ? undefined : Number(val) })}
+                          />
+                        </FormRow>
+                      )}
+
                       {selectedField.type === 'email' && (
                         <Checkbox 
                           label="Strict Email Verification" 
@@ -878,8 +905,27 @@ export function FormPreview({ opened, onClose, fields, title, description }: { o
         content = <Divider my="lg" />;
         break;
       case 'text':
-        content = <TextInput {...commonProps} value={values[f.name || ''] || ''} onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))} />;
+        content = <TextInput {...commonProps} maxLength={f.max_length} value={values[f.name || ''] || ''} onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))} />;
         break;
+      case 'textarea': {
+        const text: string = values[f.name || ''] || '';
+        content = (
+          <Textarea
+            {...commonProps}
+            autosize
+            minRows={f.rows ?? 4}
+            maxLength={f.max_length}
+            value={text}
+            onChange={(e) => setValues(v => ({ ...v, [f.name!]: e.currentTarget.value }))}
+            inputWrapperOrder={['label', 'description', 'input', 'error']}
+            rightSection={null}
+          />
+        );
+        if (f.max_length) {
+          content = <Stack gap={2}>{content}<Text size="xs" c="dimmed" ta="right">{text.length} / {f.max_length}</Text></Stack>;
+        }
+        break;
+      }
       case 'number':
         content = <NumberInput {...commonProps} step={f.number_kind === 'integer' ? 1 : 0.1} value={values[f.name || ''] ?? undefined} onChange={(val) => setValues(v => ({ ...v, [f.name!]: val }))} />;
         break;

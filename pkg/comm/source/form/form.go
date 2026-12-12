@@ -31,19 +31,19 @@ var paths = sourcebuf.NewPathRegistry(sourcebuf.DefaultSourceBuffer)
 // Register creates the channel a form source reads its path from. It holds
 // the path if nothing else does, and otherwise waits to take it over.
 func Register(path string) chan hermod.Message {
-	return paths.Register(path)
+	return paths.Register(CanonicalPath(path))
 }
 
 // Unregister releases a channel's claim on a path. Only the channel that holds
 // the path removes it, so an outgoing engine's teardown cannot remove the
 // source that took over from it.
 func Unregister(path string, ch chan hermod.Message) {
-	paths.Unregister(path, ch)
+	paths.Unregister(CanonicalPath(path), ch)
 }
 
 // Dispatch sends a message to the source that holds the given path.
 func Dispatch(path string, msg hermod.Message) error {
-	err := paths.Dispatch(path, msg)
+	err := paths.Dispatch(CanonicalPath(path), msg)
 	switch {
 	case errors.Is(err, sourcebuf.ErrPathNotRegistered):
 		return fmt.Errorf("no form registered for path: %s", path)
@@ -66,9 +66,7 @@ type FormSource struct {
 
 // NewFormSource creates a new FormSource.
 func NewFormSource(path string, storage Storage) *FormSource {
-	if path == "" {
-		path = "/api/forms/default"
-	}
+	path = CanonicalPath(path)
 	return &FormSource{
 		Path:    path,
 		Storage: storage,

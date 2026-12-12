@@ -1,0 +1,105 @@
+// Copyright (c) 2025 Gembit Soultan Shirazi. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-Hermod-Proprietary
+//
+// Governed by the Hermod Proprietary License; see LICENSE for the terms.
+// Every use, copy, change or distribution needs written permission.
+// May not be sold, resold or sublicensed to any third party.
+// Bundling it into a paid or hosted service for others is prohibited.
+// It is proprietary and confidential to Gembit Soultan Shirazi.
+// There is no warranty of any kind; it is provided "AS IS".
+
+package http
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+)
+
+// DefaultMaxSubmissionMB caps a submission, files included, when the form
+// sets no limit of its own.
+const DefaultMaxSubmissionMB = 10
+
+// maxPostedKeys bounds how many keys a submission may carry, so a body within
+// the size limit still cannot be a million tiny fields.
+const maxPostedKeys = 1000
+
+var errTooLarge = errors.New("this submission is larger than the form accepts")
+
+// readSubmission reads a JSON, urlencoded or multipart body, never more than
+// maxBytes of it.
+func readSubmission(w http.ResponseWriter, r *http.Request, maxBytes int64) (map[string]any, int, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	payload := make(map[string]any)
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			if tooLarge(err) {
+				return nil, http.StatusRequestEntityTooLarge, errTooLarge
+			}
+			return nil, http.StatusBadRequest, errors.New("the submission is not valid JSON")
+		}
+	} else {
+		err := r.ParseMultipartForm(maxBytes)
+		if errors.Is(err, http.ErrNotMultipart) {
+			err = r.ParseForm()
+		}
+		if err != nil {
+			if tooLarge(err) {
+				return nil, http.StatusRequestEntityTooLarge, errTooLarge
+			}
+			return nil, http.StatusBadRequest, errors.New("the form could not be read")
+		}
+		for k, v := range r.PostForm {
+			payload[k] = formValue(v)
+		}
+	}
+	if len(payload) > maxPostedKeys {
+		return nil, http.StatusRequestEntityTooLarge, errTooLarge
+	}
+	return payload, 0, nil
+}
+
+func tooLarge(err error) bool {
+	var mbe *http.MaxBytesError
+	return errors.As(err, &mbe) || strings.Contains(err.Error(), "request body too large")
+}
+
+// paramKeys is the comma-separated list of query parameters a form keeps.
+func paramKeys(list string) []string {
+	var keys []string
+	for k := range strings.SplitSeq(list, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// mergeExtraParams adds the form's fixed parameters to the answers. A visitor's
+// own answer keeps its key: a fixed parameter never overwrites it.
+func mergeExtraParams(answers map[string]any, extra string) {
+	if strings.TrimSpace(extra) == "" {
+		return
+	}
+	var params map[string]any
+	if json.Unmarshal([]byte(extra), &params) != nil {
+		return
+	}
+	for k, v := range params {
+		if _, taken := answers[k]; !taken {
+			answers[k] = v
+		}
+	}
+}
+
+// setPageSecurityHeaders: a page Hermod serves to the public runs no script,
+// loads nothing from elsewhere, and posts only back to Hermod. Escaping keeps
+// configured text from becoming markup; this keeps markup that slipped through
+// from doing anything.
+func setPageSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+}
