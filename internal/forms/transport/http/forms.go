@@ -49,7 +49,11 @@ type FormField struct {
 	MinLength       int      `json:"min_length"`
 	MaxLength       int      `json:"max_length"`
 	Rows            int      `json:"rows"`
-	EndLabel        string   `json:"end_label"`
+	// Uploads (image and file fields)
+	Accept    []string `json:"accept"` // MIME types; empty takes the type's defaults
+	MaxSizeMB int      `json:"max_size_mb"`
+	MaxFiles  int      `json:"max_files"`
+	EndLabel  string   `json:"end_label"`
 	// Layout metadata
 	Section string `json:"section"`
 	Width   string `json:"width"` // auto | half | full
@@ -153,6 +157,13 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		sendErr(err.Error(), http.StatusBadRequest)
 		return
 	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	if err := checkUploads(fields, r.MultipartForm, answers); err != nil {
+		sendErr(err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := checkEmailDomains(r.Context(), fields, answers); err != nil {
 		sendErr(err.Error(), http.StatusBadRequest)
 		return
@@ -192,7 +203,7 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, redirect, http.StatusFound)
 			return
 		}
-		setPageSecurityHeaders(w)
+		setPageSecurityHeaders(w, false)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		msg := cmp.Or(srcCfg["success_message"], "Your submission has been received.")
 		_, _ = w.Write([]byte("<!DOCTYPE html><meta charset=\"utf-8\"><title>Thank you</title><h1>Thank you!</h1><p>" + h.HtmlEscape(msg) + "</p>"))
@@ -293,10 +304,17 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	if submitLabel == "" {
 		submitLabel = "Submit"
 	}
+	// The captcha the server checks when a secret is set, drawn only when the
+	// site key that goes with it is set too.
+	captcha := cfg["turnstile_secret"] != "" && cfg["turnstile_site_key"] != ""
+	if captcha {
+		sb.WriteString("<div class=\"cf-turnstile\" data-sitekey=\"" + h.HtmlEscape(cfg["turnstile_site_key"]) + "\"></div>")
+		sb.WriteString("<script src=\"" + turnstileOrigin + "/turnstile/v0/api.js\" async defer></script>")
+	}
 	sb.WriteString("<div style=\"margin-top:30px;\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
 	sb.WriteString("</form></div></body></html>")
 
-	setPageSecurityHeaders(w)
+	setPageSecurityHeaders(w, captcha)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(sb.String()))
 }
@@ -410,8 +428,19 @@ func (h *FormHandler) RenderField(f FormField) string {
 			right = f.EndLabel
 		}
 		sb.WriteString("<div class=\"row\"><div><label>" + h.HtmlEscape(left) + star + "</label><input type=\"date\" name=\"" + h.HtmlEscape(f.Name) + "_start\"" + requiredAttr + "/></div><div><label>" + h.HtmlEscape(right) + star + "</label><input type=\"date\" name=\"" + h.HtmlEscape(f.Name) + "_end\"" + requiredAttr + "/></div></div>")
-	case "image":
-		sb.WriteString("<input type=\"file\" accept=\"image/*\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + "/>")
+	case "image", "file":
+		accept := f.Accept
+		if len(accept) == 0 {
+			accept = fileTypes
+			if strings.EqualFold(f.Type, "image") {
+				accept = imageTypes
+			}
+		}
+		multiple := ""
+		if f.MaxFiles > 1 {
+			multiple = " multiple"
+		}
+		sb.WriteString("<input type=\"file\" accept=\"" + h.HtmlEscape(strings.Join(accept, ",")) + "\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + multiple + requiredAttr + "/>")
 	case "multiple":
 		sb.WriteString("<select multiple id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
 		for _, opt := range f.Options {

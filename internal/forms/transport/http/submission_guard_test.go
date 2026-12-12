@@ -320,3 +320,32 @@ func TestStrictEmailVerificationChecksTheDomain(t *testing.T) {
 		t.Errorf("an address at a real domain answered %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestTheCaptchaIsShownWhenItIsChecked: a Turnstile secret made the server
+// demand a captcha answer that the page never asked for, since it drew no
+// widget, so every submission from the page was refused as a bot.
+func TestTheCaptchaIsShownWhenItIsChecked(t *testing.T) {
+	h, _ := handlerFor(map[string]string{"path": "contact", "turnstile_secret": "s", "turnstile_site_key": `0x4AAA"><script>`})
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/forms/contact", nil)
+	r.SetPathValue("path", "contact")
+	rec := httptest.NewRecorder()
+	h.ServeFormPage(rec, r)
+	body := rec.Body.String()
+	if !strings.Contains(body, `class="cf-turnstile" data-sitekey="0x4AAA&quot;&gt;&lt;script&gt;"`) {
+		t.Errorf("the page draws no captcha widget, or draws the site key unescaped:\n%s", body)
+	}
+	if !strings.Contains(body, `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`) {
+		t.Error("the page does not load the captcha script")
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src https://challenges.cloudflare.com") || strings.Contains(csp, "'unsafe-inline' https") {
+		t.Errorf("the CSP does not allow exactly the captcha's script: %q", csp)
+	}
+
+	h, _ = handlerFor(map[string]string{"path": "contact"})
+	rec = httptest.NewRecorder()
+	h.ServeFormPage(rec, r)
+	if strings.Contains(rec.Body.String(), "cf-turnstile") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "cloudflare") {
+		t.Error("a form with no captcha still loads one")
+	}
+}

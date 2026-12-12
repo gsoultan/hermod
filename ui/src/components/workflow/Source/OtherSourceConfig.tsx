@@ -8,6 +8,7 @@ import { ResponseModeFields, RESPONSE_MODE_SYNC } from './ResponseModeFields';
 import { GRPC_EXAMPLE_PATH } from './grpcContract';
 import { FormLayoutBuilder } from '../../forms/FormLayoutBuilder';
 import { formFieldsFromConfig } from '../../forms/formFields';
+import { FormSourceSettings } from './FormSourceSettings';
 import { useState } from 'react';
 import { IconLayout } from '@tabler/icons-react';
 interface OtherSourceConfigProps {
@@ -190,6 +191,9 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
                 />
               </Stack>
             </Fieldset>
+
+            <Divider my="sm" label="Sending and security" labelPosition="left" />
+            <FormSourceSettings config={config} updateConfig={updateConfig} />
           </Stack>
         )}
 

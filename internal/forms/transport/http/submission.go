@@ -44,7 +44,8 @@ func readSubmission(w http.ResponseWriter, r *http.Request, maxBytes int64) (map
 			return nil, http.StatusBadRequest, errors.New("the submission is not valid JSON")
 		}
 	} else {
-		err := r.ParseMultipartForm(maxBytes)
+		// Files past 8 MB are spooled to disk rather than held in memory.
+		err := r.ParseMultipartForm(min(maxBytes, 8<<20))
 		if errors.Is(err, http.ErrNotMultipart) {
 			err = r.ParseForm()
 		}
@@ -99,13 +100,21 @@ func mergeExtraParams(answers map[string]any, extra string) {
 	}
 }
 
+// turnstileOrigin serves the Turnstile captcha's script and frame.
+const turnstileOrigin = "https://challenges.cloudflare.com"
+
 // setPageSecurityHeaders: a page Hermod serves to the public runs no script,
 // loads nothing from elsewhere, and posts only back to Hermod. Escaping keeps
 // configured text from becoming markup; this keeps markup that slipped through
-// from doing anything.
-func setPageSecurityHeaders(w http.ResponseWriter) {
+// from doing anything. The one exception is the captcha, when the form uses
+// one: its script and frame, from its own origin and nowhere else.
+func setPageSecurityHeaders(w http.ResponseWriter, captcha bool) {
+	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'"
+	if captcha {
+		csp += "; script-src " + turnstileOrigin + "; frame-src " + turnstileOrigin + "; connect-src " + turnstileOrigin
+	}
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'")
+	h.Set("Content-Security-Policy", csp)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 }
