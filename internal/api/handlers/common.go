@@ -34,6 +34,7 @@ import (
 	"github.com/gsoultan/hermod/internal/config"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
+	agenttunnel "github.com/gsoultan/hermod/pkg/agent/tunnel"
 	"github.com/gsoultan/hermod/pkg/infra/filestorage"
 )
 
@@ -349,6 +350,9 @@ func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
 			path == "/api/environments/pair" ||
 			strings.HasPrefix(path, "/api/environments/peer/") ||
 			strings.HasPrefix(path, "/forms/") ||
+			// hermod-agent's WebSocket tunnel: the agent token inside the
+			// stream is its credential, checked by AgentService.
+			path == agenttunnel.Path ||
 			path == "/livez" || path == "/readyz" {
 			next.ServeHTTP(w, r)
 			return

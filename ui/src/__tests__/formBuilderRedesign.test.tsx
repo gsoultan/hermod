@@ -4,6 +4,10 @@ import { MantineProvider } from '@mantine/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FormLayoutBuilder, type FormFieldItem } from '@/components/forms/FormLayoutBuilder'
 
+// The builder draws its palette, canvas and settings at once, so each query
+// walks a large page; on a busy CI runner one test took past vitest's 5 s default.
+const BUILDER_TIMEOUT_MS = 20000
+
 const open = (props: Partial<Parameters<typeof FormLayoutBuilder>[0]> = {}) => {
   const onApply = vi.fn()
   render(<MantineProvider><FormLayoutBuilder opened onClose={vi.fn()} onApply={onApply} {...props} /></MantineProvider>)
@@ -25,7 +29,7 @@ describe('the redesigned form builder', () => {
     await userEvent.type(screen.getByLabelText('Search fields'), 'pho')
     expect(screen.getByRole('button', { name: 'Phone' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Email' })).not.toBeInTheDocument()
-  })
+  }, BUILDER_TIMEOUT_MS)
 
   it('saves each new kind of field with the type the server checks', async () => {
     const onApply = open()
@@ -38,7 +42,7 @@ describe('the redesigned form builder', () => {
     expect(fields[3]).toMatchObject({ label: 'I agree to the terms', required: true })
     expect(fields[4]).toMatchObject({ render: 'checkbox' })
     expect(fields[6].table?.columns).toHaveLength(2)
-  })
+  }, BUILDER_TIMEOUT_MS)
 
   it('keeps a calculation’s formula', async () => {
     const onApply = open()
@@ -46,7 +50,7 @@ describe('the redesigned form builder', () => {
     await userEvent.type(screen.getByLabelText('Formula'), 'price * qty')
     const [fields] = await save(onApply)
     expect(fields[0]).toMatchObject({ type: 'calculated', formula: 'price * qty', decimals: 2 })
-  })
+  }, BUILDER_TIMEOUT_MS)
 
   it('saves a rule that shows a field only for some answers', async () => {
     const onApply = open({
@@ -63,7 +67,7 @@ describe('the redesigned form builder', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Company', hidden: true }))
     const [fields] = await save(onApply)
     expect(fields[1]).toMatchObject({ dependsOn: 'kind', value: 'Company' })
-  })
+  }, BUILDER_TIMEOUT_MS)
 
   it('saves the form’s style and warns about colours that cannot be read', async () => {
     const onApply = open()
@@ -77,7 +81,7 @@ describe('the redesigned form builder', () => {
     expect(await screen.findByText(/Text in fields is 1\.0:1/)).toBeInTheDocument()
     const [, , , style] = await save(onApply)
     expect(style).toMatchObject({ theme: 'dark', accent: '#7c3aed', text: '#1f2937' })
-  })
+  }, BUILDER_TIMEOUT_MS)
 
   it('previews the real page at phone width', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ url: '/forms/_preview/abc' }), { status: 200 }))
@@ -92,5 +96,5 @@ describe('the redesigned form builder', () => {
     expect(url).toBe('/api/form-preview')
     expect(JSON.parse(String(init.body))).toMatchObject({ fields: [{ name: 'n' }], form_style: { theme: 'light' } })
     await waitFor(() => expect(within(document.body).getByTitle('Phone preview')).toBeInTheDocument())
-  })
+  }, BUILDER_TIMEOUT_MS)
 })

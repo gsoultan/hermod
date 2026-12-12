@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -36,7 +37,6 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
-	"google.golang.org/grpc/credentials"
 
 	"github.com/gsoultan/hermod/cmd/hermod-agent/internal/agent"
 	"github.com/gsoultan/hermod/cmd/hermod-agent/internal/discover"
@@ -50,6 +50,10 @@ var version = "dev"
 // tokenEnv carries the agent token. A flag would show it in the process list.
 const tokenEnv = "HERMOD_AGENT_TOKEN" //nolint:gosec // G101: the name of an environment variable, not a credential
 
+// cfSecretEnv carries a Cloudflare Access service token's secret, for the
+// same reason.
+const cfSecretEnv = "HERMOD_AGENT_CF_ACCESS_CLIENT_SECRET" //nolint:gosec // G101: the name of an environment variable, not a credential
+
 type flags struct {
 	server, tokenFile, caFile, dataDir string
 	plaintext, showVersion             bool
@@ -57,6 +61,11 @@ type flags struct {
 	// binary.
 	allowUpdate bool
 	spoolMaxMB  int64
+	// compress gzips the stream, for slow or metered links.
+	compress bool
+	// A Cloudflare Access service token for the tunnel: the id as a flag,
+	// the secret from a file or the environment, never a flag.
+	cfAccessID, cfAccessSecretFile string
 	// service is a -service action: install, uninstall, start, stop,
 	// restart or status. Empty runs the agent.
 	service string
@@ -92,12 +101,15 @@ func parseFlags(args []string, out io.Writer) (flags, error) {
 	var f flags
 	fs := flag.NewFlagSet("hermod-agent", flag.ContinueOnError)
 	fs.SetOutput(out)
-	fs.StringVar(&f.server, "server", "", "Hermod agent address, host:port (required)")
+	fs.StringVar(&f.server, "server", "", "where Hermod is (required): host:port for its gRPC port, or wss://host[:port] for a WebSocket tunnel to its HTTP port, which also works through Cloudflare Tunnel, reverse proxies and $HTTPS_PROXY")
 	fs.StringVar(&f.tokenFile, "token-file", "", "file holding the agent token; otherwise $"+tokenEnv)
 	fs.StringVar(&f.caFile, "ca-file", "", "extra CA certificate (PEM) to trust for the server")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "connect without TLS; only allowed to localhost")
 	fs.StringVar(&f.dataDir, "data-dir", defaultDataDir(runtime.GOOS, os.Getenv), "where the spool and cached settings live")
 	fs.Int64Var(&f.spoolMaxMB, "spool-max-mb", 1024, "largest the spool may grow on disk, in MiB")
+	fs.BoolVar(&f.compress, "compress", false, "gzip the stream to Hermod: a few times less data on a slow or metered link, for a little CPU")
+	fs.StringVar(&f.cfAccessID, "cf-access-client-id", "", "Cloudflare Access service token id, sent with the wss:// tunnel; the secret comes from -cf-access-secret-file or $"+cfSecretEnv)
+	fs.StringVar(&f.cfAccessSecretFile, "cf-access-secret-file", "", "file holding the Cloudflare Access service token's secret")
 	fs.BoolVar(&f.showVersion, "version", false, "print the version and exit")
 	fs.StringVar(&f.service, "service", "", "manage the agent as a system service: "+strings.Join(serviceActions, ", "))
 	fs.BoolVar(&f.allowUpdate, "allow-update", false, "install a newer release when Hermod offers one, checked against the release's published checksums, then restart")
@@ -141,6 +153,12 @@ func parseFlags(args []string, out io.Writer) (flags, error) {
 	if f.spoolMaxMB < 1 {
 		return f, errors.New("-spool-max-mb must be at least 1")
 	}
+	if f.cfAccessSecretFile != "" && f.cfAccessID == "" {
+		return f, errors.New("-cf-access-secret-file needs -cf-access-client-id")
+	}
+	if f.cfAccessID != "" && f.server != "" && !strings.Contains(f.server, "://") {
+		return f, errors.New("-cf-access-client-id applies to a wss:// server only: Cloudflare Access does not pass gRPC")
+	}
 	return f, nil
 }
 
@@ -163,8 +181,14 @@ func defaultDataDir(goos string, getenv func(string) string) string {
 }
 
 func readToken(file string) (string, error) {
+	return readSecret(file, tokenEnv, "agent token")
+}
+
+// readSecret reads a secret from file when one is named, else from the
+// environment variable env.
+func readSecret(file, env, what string) (string, error) {
 	if file != "" {
-		b, err := os.ReadFile(file) //nolint:gosec // G304: the operator's own -token-file
+		b, err := os.ReadFile(file) //nolint:gosec // G304: the operator's own secret file
 		if err != nil {
 			return "", err
 		}
@@ -173,10 +197,28 @@ func readToken(file string) (string, error) {
 		}
 		return "", errors.New(file + " is empty")
 	}
-	if t := strings.TrimSpace(os.Getenv(tokenEnv)); t != "" {
+	if t := strings.TrimSpace(os.Getenv(env)); t != "" {
 		return t, nil
 	}
-	return "", errors.New("no agent token: set " + tokenEnv + " or pass -token-file")
+	return "", errors.New("no " + what + ": set " + env + " or pass a file")
+}
+
+// tunnelHeader is what the WebSocket tunnel's upgrade carries besides the
+// handshake: the agent's name, and a Cloudflare Access service token when
+// one is configured.
+func tunnelHeader(f flags) (http.Header, error) {
+	h := http.Header{}
+	h.Set("User-Agent", "hermod-agent/"+version)
+	if f.cfAccessID == "" {
+		return h, nil
+	}
+	secret, err := readSecret(f.cfAccessSecretFile, cfSecretEnv, "a Cloudflare Access secret")
+	if err != nil {
+		return nil, err
+	}
+	h.Set("CF-Access-Client-Id", f.cfAccessID)
+	h.Set("CF-Access-Client-Secret", secret)
+	return h, nil
 }
 
 func main() {
@@ -205,7 +247,11 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	creds, err := uplink.TransportCredentials(f.server, f.caFile, f.plaintext)
+	header, err := tunnelHeader(f)
+	if err != nil {
+		return err
+	}
+	tr, err := uplink.NewTransport(f.server, uplink.TransportOptions{CAFile: f.caFile, Plaintext: f.plaintext, Header: header})
 	if err != nil {
 		return err
 	}
@@ -215,9 +261,9 @@ func run(args []string, out io.Writer) error {
 	interactive := service.Interactive()
 	work := func(ctx context.Context, logOut io.Writer) error {
 		log := slog.New(slog.NewTextHandler(logOut, nil))
-		log.Info("hermod-agent starting", "version", version, "server", f.server, "data_dir", f.dataDir,
-			"os", runtime.GOOS, "arch", runtime.GOARCH)
-		err := runAgent(ctx, f, token, creds, log)
+		log.Info("hermod-agent starting", "version", version, "server", f.server, "tunnel", tr.Tunnel,
+			"data_dir", f.dataDir, "os", runtime.GOOS, "arch", runtime.GOARCH)
+		err := runAgent(ctx, f, token, tr, log)
 		if errors.Is(err, agent.ErrRestart) {
 			if exeErr != nil {
 				return fmt.Errorf("updated, but cannot restart: %w", exeErr)
@@ -236,15 +282,19 @@ func run(args []string, out io.Writer) error {
 	return work(ctx, os.Stderr)
 }
 
-func runAgent(ctx context.Context, f flags, token string, creds credentials.TransportCredentials, log *slog.Logger) error {
+func runAgent(ctx context.Context, f flags, token string, tr uplink.Transport, log *slog.Logger) error {
 	return agent.Run(ctx, agent.Options{
-		DataDir: f.dataDir,
-		Server:  f.server,
-		Token:   token,
-		Creds:   creds,
-		Version: version,
-		Spool:   spool.Options{MaxBytes: f.spoolMaxMB << 20},
-		Log:     log,
+		DataDir:   f.dataDir,
+		Server:    f.server,
+		Target:    tr.Target,
+		Authority: tr.Authority,
+		Dialer:    tr.Dialer,
+		Compress:  f.compress,
+		Token:     token,
+		Creds:     tr.Creds,
+		Version:   version,
+		Spool:     spool.Options{MaxBytes: f.spoolMaxMB << 20},
+		Log:       log,
 
 		AllowUpdate:      f.allowUpdate,
 		MDNSServices:     mdnsServiceList(f.mdnsServices),

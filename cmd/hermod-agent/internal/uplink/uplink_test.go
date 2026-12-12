@@ -47,6 +47,7 @@ type fakeServer struct {
 	commands  []*pb.Command // sent after the welcome
 	results   []*pb.CommandResult
 	update    string // offered after the welcome when set
+	silent    bool   // take the hello and never answer
 }
 
 func newFake() *fakeServer { return &fakeServer{autoAck: true, changed: make(chan struct{}, 1000)} }
@@ -70,6 +71,11 @@ func (f *fakeServer) Connect(stream grpc.BidiStreamingServer[pb.ConnectRequest, 
 		return err
 	}
 	f.mu.Lock()
+	if f.silent {
+		f.mu.Unlock()
+		<-stream.Context().Done()
+		return stream.Context().Err()
+	}
 	f.hellos = append(f.hellos, first.GetHello())
 	welcome := &pb.Welcome{AgentId: "agent-1", AckedSeq: f.acked}
 	settings := f.settings
