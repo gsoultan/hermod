@@ -17,23 +17,35 @@ export const RUNNING_BUILD: string =
 
 /** Where the session remembers which build a reload was already tried for. */
 const TRIED_KEY = 'hermod-update-tried-for';
+/** Where the session remembers which build the service worker was cleared for. */
+const FORCED_KEY = 'hermod-update-forced-for';
 /** Where the session remembers when a missing chunk last caused a reload. */
 const CHUNK_KEY = 'hermod-chunk-reload-at';
 /** A second missing chunk this soon after a reload means the reload did not help. */
 const CHUNK_RETRY_MS = 60_000;
 
-export type UpdateDecision = 'current' | 'reload' | 'ask';
+export type UpdateDecision = 'current' | 'reload' | 'force' | 'ask';
 
 /**
- * What to do about the build the server serves. 'ask' when reloading would
- * lose unsaved work, or when a reload for this build already happened and the
- * old one is still running (a service worker still installing), so it never
- * loops.
+ * What to do about the build the server serves. 'reload' first. 'force' when
+ * a reload for this build already happened and the old build still runs: a
+ * service worker from an older build answers page loads with its own copy of
+ * the old page, so another plain reload would only bring that copy back.
+ * 'ask' when reloading would lose unsaved work, or when even clearing the
+ * worker did not move the tab, so it never loops.
  */
-export function decideUpdate(s: { running: string; served: string | null; unsaved: boolean; triedFor: string | null }): UpdateDecision {
+export function decideUpdate(s: {
+  running: string;
+  served: string | null;
+  unsaved: boolean;
+  triedFor: string | null;
+  forcedFor?: string | null;
+}): UpdateDecision {
   if (s.running === 'dev' || !s.served || s.served === s.running) return 'current';
-  if (s.unsaved || s.triedFor === s.served) return 'ask';
-  return 'reload';
+  if (s.unsaved) return 'ask';
+  if (s.triedFor !== s.served) return 'reload';
+  if (s.forcedFor !== s.served) return 'force';
+  return 'ask';
 }
 
 /** The build the server serves now, or null when that cannot be told. */
@@ -86,6 +98,50 @@ export function triedFor(storage: SessionStore = sessionStorage): string | null 
   } catch {
     return null;
   }
+}
+
+/** Which served build the service worker was already cleared for, this session. */
+export function forcedFor(storage: SessionStore = sessionStorage): string | null {
+  try {
+    return storage.getItem(FORCED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+interface ForceDeps {
+  storage: SessionStore;
+  serviceWorker: { getRegistrations(): Promise<ReadonlyArray<{ unregister(): Promise<boolean> }>> } | undefined;
+  cacheStorage: { keys(): Promise<string[]>; delete(name: string): Promise<boolean> } | undefined;
+  reload: () => void;
+}
+
+function browserForceDeps(): ForceDeps {
+  return {
+    storage: sessionStorage,
+    serviceWorker: typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined,
+    cacheStorage: typeof caches !== 'undefined' ? caches : undefined,
+    reload: () => window.location.reload(),
+  };
+}
+
+/**
+ * Reloads into the new build when a plain reload did not: it removes this
+ * site's service workers and the files they stored, so the next page load is
+ * answered by the server. The app registers a fresh worker once it loads.
+ * Each step is best effort; the reload always happens.
+ */
+export async function forceIntoBuild(served: string, deps: ForceDeps = browserForceDeps()) {
+  try {
+    deps.storage.setItem(FORCED_KEY, served);
+  } catch {
+    // Private mode without storage: the reload still happens.
+  }
+  const regs = await deps.serviceWorker?.getRegistrations().catch(() => []) ?? [];
+  await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+  const names = await deps.cacheStorage?.keys().catch(() => []) ?? [];
+  await Promise.all(names.map((n) => deps.cacheStorage!.delete(n).catch(() => false)));
+  deps.reload();
 }
 
 /**

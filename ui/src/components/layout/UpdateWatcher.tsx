@@ -4,6 +4,8 @@ import { notifications } from '@mantine/notifications';
 import {
   RUNNING_BUILD,
   decideUpdate,
+  forceIntoBuild,
+  forcedFor,
   hasUnsavedWork,
   reloadIntoBuild,
   servedBuild,
@@ -19,15 +21,26 @@ interface UpdateWatcherProps {
   running?: string;
   fetchImpl?: typeof fetch;
   reload?: (served: string) => unknown;
+  /** Clears the service worker and its stores, then reloads. */
+  force?: (served: string) => unknown;
 }
 
 /**
  * Keeps an open tab on the build the server serves. It checks when the tab
  * opens, when it comes back into view or online, and every minute, and moves
- * to a new build at once. With unsaved changes on the page it asks instead,
- * so an update never throws away someone's work.
+ * to a new build at once. When a reload did not move it (an old service worker
+ * answering with its stored page), it clears the worker and reloads again.
+ * With unsaved changes on the page it asks instead, so an update never throws
+ * away someone's work; the notice's Reload clears the worker too, so one
+ * click is enough.
  */
-export function UpdateWatcher({ intervalMs = 60_000, running = RUNNING_BUILD, fetchImpl, reload = reloadIntoBuild }: UpdateWatcherProps) {
+export function UpdateWatcher({
+  intervalMs = 60_000,
+  running = RUNNING_BUILD,
+  fetchImpl,
+  reload = reloadIntoBuild,
+  force = forceIntoBuild,
+}: UpdateWatcherProps) {
   const asked = useRef<string | null>(null);
 
   useEffect(() => {
@@ -38,8 +51,15 @@ export function UpdateWatcher({ intervalMs = 60_000, running = RUNNING_BUILD, fe
       busy = true;
       try {
         const served = await servedBuild(fetchImpl);
-        const decision = decideUpdate({ running, served, unsaved: hasUnsavedWork(), triedFor: triedFor() });
+        const decision = decideUpdate({
+          running,
+          served,
+          unsaved: hasUnsavedWork(),
+          triedFor: triedFor(),
+          forcedFor: forcedFor(),
+        });
         if (decision === 'reload' && served) await reload(served);
+        if (decision === 'force' && served) await force(served);
         if (decision === 'ask' && served && asked.current !== served) {
           asked.current = served;
           notifications.show({
@@ -54,7 +74,7 @@ export function UpdateWatcher({ intervalMs = 60_000, running = RUNNING_BUILD, fe
                     ? 'Save your changes, then reload to use the new version.'
                     : 'Reload to use the new version.'}
                 </Text>
-                <Button size="xs" onClick={() => window.location.reload()}>Reload</Button>
+                <Button size="xs" onClick={() => void force(served)}>Reload</Button>
               </Stack>
             ),
           });
@@ -77,7 +97,7 @@ export function UpdateWatcher({ intervalMs = 60_000, running = RUNNING_BUILD, fe
       window.removeEventListener('focus', whenVisible);
       window.removeEventListener('online', whenVisible);
     };
-  }, [running, intervalMs, fetchImpl, reload]);
+  }, [running, intervalMs, fetchImpl, reload, force]);
 
   return null;
 }

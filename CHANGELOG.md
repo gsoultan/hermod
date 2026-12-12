@@ -18,6 +18,18 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   proposal before/after table, the model call log and the steps of a message trace go from ms to
   seconds, minutes and hours as the figure grows, instead of "282,188 ms". The tile's note now
   says "per message", which is what the figure is.
+### Added — a running step says it is running
+
+- **Each step on a streaming flow's canvas now says Active or Idle.** A running webhook, CDC or
+  queue flow used to draw only its lines: the line into a step moved while records crossed it,
+  and the step itself stayed plain whether it was working or not, coloured only when something
+  was wrong. A step now carries a pill in its header, on the flow's page and in the editor:
+  **Active** with a green edge while a record has crossed a line into or out of it in the last
+  three seconds (the window the lines move in) or a run is in flight there, and **Idle**
+  otherwise, with how long once that is a minute or more. A step with a problem says what it is
+  (Failing, Behind, Stopped, Stuck, Held) and keeps its orange or red ring. Nothing is shown
+  while the flow is stopped or its live data is paused, and a scheduled flow keeps drawing each
+  run step by step.
 
 ### Changed — Redis runs on caduceus
 

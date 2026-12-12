@@ -6,7 +6,7 @@ import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWork
 import { SIMULATION_STATUS_STYLE, SimulationStatusBadge } from '@/pages/workflows/WorkflowEditor/simulation/SimulationStatusBadge';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { stepTitle } from '@/components/flows/stepTitle';
-import { StepProblem, StepSample, stepStats, useStepLive } from './stepLive';
+import { StepProblem, StepSample, StepState, problemState, stepStats, useStepLive } from './stepLive';
 
 export const WorkflowContext = createContext<{
   onPlusClick: (nodeId: string, handleId: string | null) => void;
@@ -118,7 +118,7 @@ export const BaseNode = ({ id, type, color, icon: Icon, children, data, selected
 
   const [hovered, setHovered] = useState(false);
 
-  const { metric, errorCount, sample, cbStatus, bufferFill, sourceStatus, sinkStatus, simulation, problemText, problemColor } =
+  const { metric, errorCount, sample, cbStatus, bufferFill, sourceStatus, sinkStatus, simulation, problemText, problemColor, liveState, liveLabel } =
     useStepLive(id, data);
 
   const nodeStatus = type === 'Source' ? sourceStatus : (type === 'Sink' ? sinkStatus : null);
@@ -154,6 +154,7 @@ export const BaseNode = ({ id, type, color, icon: Icon, children, data, selected
       radius="lg"
       className="hermod-step"
       data-selected={selected || undefined}
+      data-live={liveState ?? undefined}
       style={{
         border: ringColor
           ? `${problemColor ? '3px' : borderWidth} ${borderStyle} var(--mantine-color-${ringColor}-6)`
@@ -176,7 +177,8 @@ export const BaseNode = ({ id, type, color, icon: Icon, children, data, selected
             </Text>
           </Group>
           <Group gap={4} wrap="nowrap">
-            {nodeStatus && nodeStatus !== 'running' && (
+            {/* A problem's pill already says what the endpoint's status would. */}
+            {nodeStatus && nodeStatus !== 'running' && !problemState(liveState) && (
               <Badge 
                 size="xs" 
                 color={nodeStatus.startsWith('error') ? 'red' : 'blue'} 
@@ -185,6 +187,7 @@ export const BaseNode = ({ id, type, color, icon: Icon, children, data, selected
                 {nodeStatus}
               </Badge>
             )}
+            {liveState && liveLabel && <StepState state={liveState} label={liveLabel} />}
           </Group>
         </Group>
 
