@@ -212,6 +212,7 @@ fieldset.hf-group-set>legend{padding:0;margin-bottom:6px;font-weight:600;font-si
 .hf-page{display:contents}.hf-page[hidden],.field[hidden],button[hidden]{display:none}
 .hf-step{grid-column:span 12;font-size:.8em;font-weight:600;color:var(--accent);margin-bottom:12px}
 .hf-back{background:transparent;color:var(--text);border:1px solid color-mix(in srgb,var(--text) 22%,transparent)}
+.hf-preview-note{grid-column:span 12;text-align:center;font-size:.85em;color:var(--accent);margin:10px 0 0}
 .hf-count{font-size:.75em;text-align:right;color:color-mix(in srgb,var(--text) 55%,transparent);margin-top:2px}
 button{background:var(--accent);color:var(--button-text);border:none;padding:12px 20px;border-radius:var(--radius);cursor:pointer;font:inherit;font-weight:600;width:100%}
 button:hover{filter:brightness(.92)}

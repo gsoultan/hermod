@@ -81,6 +81,10 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 	// Public generated form page
 	mux.HandleFunc("GET /forms/{path...}", h.ServeFormPage)
 	mux.HandleFunc("GET "+formScriptPath, serveFormScript)
+	// The builder's preview: created by a signed-in user (this path is not
+	// public), shown by an unguessable link the builder frames.
+	mux.HandleFunc("POST /api/form-preview", h.CreatePreview)
+	mux.HandleFunc("GET /forms/_preview/{id}", h.ServePreview)
 }
 
 func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +265,12 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	h.renderPage(w, r, sourceID, fullPath, cfg, false)
+}
 
+// renderPage draws a form. A preview draws the same page with nothing to
+// post it with: no token, and a script that stops the submit.
+func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceID, fullPath string, cfg map[string]string, preview bool) {
 	title := cmp.Or(cfg["form_title"], cfg["title"], "Submit Form")
 	description := cmp.Or(cfg["form_description"], cfg["description"])
 
@@ -279,7 +288,10 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	// The token that proves the form was sent from this page, and when it was
 	// served. It travels in the form rather than in cookies, which a browser
 	// withholds from a form embedded on another site.
-	token := issueFormToken(sourceID, time.Now())
+	token := ""
+	if !preview {
+		token = issueFormToken(sourceID, time.Now())
+	}
 
 	var sb strings.Builder
 	sb.WriteString("<!DOCTYPE html><html><head>")
@@ -297,7 +309,11 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sb.WriteString("</div>")
 	sb.WriteString("<form data-hermod method=\"POST\" action=\"" + h.HtmlEscape(fullPath) + "\" enctype=\"multipart/form-data\">")
-	sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
+	if preview {
+		sb.WriteString("<input type=\"hidden\" data-preview>")
+	} else {
+		sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
+	}
 	// Honeypot: a text box people never see or reach, which form-filling bots
 	// fill in. A hidden input is skipped by most of them.
 	sb.WriteString("<div aria-hidden=\"true\" style=\"position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden\"><label>Leave this empty<input type=\"text\" name=\"website\" value=\"\" tabindex=\"-1\" autocomplete=\"off\"></label></div>")

@@ -120,7 +120,22 @@
 
   // A page that is not showing still holds required fields the browser
   // cannot point at, so a press of Enter checks the pages in turn.
+  // A builder preview is not a form anyone can send.
+  if (form.querySelector('[data-preview]')) {
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var note = form.querySelector('.hf-preview-note');
+      if (!note) {
+        note = document.createElement('p');
+        note.className = 'hf-preview-note';
+        actions.insertAdjacentElement('afterend', note);
+      }
+      note.textContent = pageValid(page) ? 'Preview only: the published form sends from here.' : '';
+    });
+  }
+
   form.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;
     if (!pages.length && !pageValid(0)) { e.preventDefault(); return; }
     for (var i = 0; i < pages.length; i++) {
       if (!pageValid(i)) { showPage(i); pageValid(i); e.preventDefault(); return; }
