@@ -6,6 +6,8 @@ import {
   hasUnsavedWork,
   registerUnsavedCheck,
   recoverFromStaleChunk,
+  forceIntoBuild,
+  forcedFor,
 } from '@/lib/appUpdate'
 
 // After Hermod updates itself, a tab that was already open kept running the
@@ -25,8 +27,19 @@ describe('decideUpdate', () => {
     expect(decideUpdate({ running: 'b1', served: 'b2', unsaved: true, triedFor: null })).toBe('ask')
   })
 
-  it('asks rather than loop when a reload for that build already happened', () => {
-    expect(decideUpdate({ running: 'b1', served: 'b2', unsaved: false, triedFor: 'b2' })).toBe('ask')
+  // A plain reload did not move the tab: the old service worker answered it
+  // with its own copy of the old page. Asking the person to click Reload only
+  // got the same old page again, so the notice came back after every click.
+  it('clears the old service worker when a plain reload for that build did not take', () => {
+    expect(decideUpdate({ running: 'b1', served: 'b2', unsaved: false, triedFor: 'b2', forcedFor: null })).toBe('force')
+  })
+
+  it('asks rather than loop when even clearing the worker did not move the tab', () => {
+    expect(decideUpdate({ running: 'b1', served: 'b2', unsaved: false, triedFor: 'b2', forcedFor: 'b2' })).toBe('ask')
+  })
+
+  it('never clears anything over unsaved work', () => {
+    expect(decideUpdate({ running: 'b1', served: 'b2', unsaved: true, triedFor: 'b2', forcedFor: null })).toBe('ask')
   })
 
   it('does nothing when the served build is unknown, or in development', () => {
@@ -105,5 +118,58 @@ describe('recoverFromStaleChunk', () => {
     recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, 1_000_000)
     expect(recoverFromStaleChunk({ preventDefault: vi.fn() }, storage(), reload, 1_070_000)).toBe(true)
     expect(reload).toHaveBeenCalledTimes(2)
+  })
+})
+
+// The update notice kept coming back after Reload: a service worker from an
+// older build answered every page load with the page it had stored, so the
+// reload ran the old build again and saw the new one still waiting. Clearing
+// the worker and its stores makes the next load come from the server.
+describe('forceIntoBuild', () => {
+  let store: Map<string, string>
+  const storage = () => ({
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  })
+  beforeEach(() => { store = new Map() })
+
+  it('removes every service worker and every cache, then reloads', async () => {
+    const order: string[] = []
+    const regs = [
+      { unregister: vi.fn(async () => { order.push('unregister'); return true }) },
+      { unregister: vi.fn(async () => { order.push('unregister'); return true }) },
+    ]
+    const cacheStorage = {
+      keys: vi.fn(async () => ['workbox-precache-v2', 'hermod-shell']),
+      delete: vi.fn(async (name: string) => { order.push(`delete ${name}`); return true }),
+    }
+    const reload = vi.fn(() => { order.push('reload') })
+    await forceIntoBuild('b2', {
+      storage: storage(),
+      serviceWorker: { getRegistrations: async () => regs },
+      cacheStorage,
+      reload,
+    })
+    expect(regs[0].unregister).toHaveBeenCalled()
+    expect(regs[1].unregister).toHaveBeenCalled()
+    expect(cacheStorage.delete).toHaveBeenCalledWith('workbox-precache-v2')
+    expect(cacheStorage.delete).toHaveBeenCalledWith('hermod-shell')
+    expect(order.at(-1)).toBe('reload')
+    expect(forcedFor(storage())).toBe('b2')
+  })
+
+  it('still reloads when the browser has no service worker or cache support, or they fail', async () => {
+    const reload = vi.fn()
+    await forceIntoBuild('b2', { storage: storage(), serviceWorker: undefined, cacheStorage: undefined, reload })
+    expect(reload).toHaveBeenCalledOnce()
+
+    const reload2 = vi.fn()
+    await forceIntoBuild('b2', {
+      storage: storage(),
+      serviceWorker: { getRegistrations: async () => { throw new Error('denied') } },
+      cacheStorage: { keys: async () => { throw new Error('denied') }, delete: async () => false },
+      reload: reload2,
+    })
+    expect(reload2).toHaveBeenCalledOnce()
   })
 })
