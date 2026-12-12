@@ -153,6 +153,10 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		sendErr(err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := checkEmailDomains(r.Context(), fields, answers); err != nil {
+		sendErr(err.Error(), http.StatusBadRequest)
+		return
+	}
 	mergeExtraParams(answers, srcCfg["form_extra_params"])
 
 	msgID := uuid.New().String()

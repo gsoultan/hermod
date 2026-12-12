@@ -91,7 +91,8 @@ test('FM1: a person fills in the form and typed answers arrive at the sink', asy
 test('FM2: the saved fields show again when the source is opened', async ({ page }) => {
   await login(page);
   const { sourceId } = await formFlow(page);
-  await page.goto(`/sources/${sourceId}`);
+  await page.goto(`/sources/${sourceId}/edit`);
+  await page.getByRole('button', { name: 'Next Step' }).click();
   await expect(page.getByText('7 fields')).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: /Configure Form Fields/ }).click();
   const dialog = page.getByRole('dialog');

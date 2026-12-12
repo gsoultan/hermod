@@ -303,3 +303,20 @@ func TestALongNumberSentAsJSONKeepsItsDigits(t *testing.T) {
 		t.Errorf("stored as %s, want \"9007199254740993\"", got)
 	}
 }
+
+// TestStrictEmailVerificationChecksTheDomain: the builder offers "Strict Email
+// Verification — check if the email domain exists", and nothing checked it.
+func TestStrictEmailVerificationChecksTheDomain(t *testing.T) {
+	was := domainAcceptsMail
+	t.Cleanup(func() { domainAcceptsMail = was })
+	domainAcceptsMail = func(_ context.Context, domain string) bool { return domain == "example.com" }
+
+	fields := `[{"name":"email","label":"Email","type":"email","verify_email":true}]`
+	h, store := handlerFor(map[string]string{"path": "contact", "bot_protection": "false", "fields": fields})
+	if rec := postJSON(t, h, `{"email":"a@nowhere.invalid"}`); rec.Code != http.StatusBadRequest || len(store.got) != 0 {
+		t.Errorf("an address at a domain that takes no mail answered %d", rec.Code)
+	}
+	if rec := postJSON(t, h, `{"email":"a@example.com"}`); rec.Code != http.StatusAccepted {
+		t.Errorf("an address at a real domain answered %d: %s", rec.Code, rec.Body.String())
+	}
+}
