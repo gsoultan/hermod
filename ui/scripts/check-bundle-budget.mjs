@@ -39,8 +39,12 @@ const dist = path.resolve(here, '..', 'dist');
  *  Raised to 882,000 for the update check's recovery from an old service
  *  worker (forceIntoBuild in src/lib/appUpdate.ts), measured in CI at 859.1 kB
  *  before and 859.8 kB after. It has to ship in the entry bundle: it runs when
- *  the tab is on an old build, whose lazy chunks the server may have deleted. */
-const BUDGET_RAW = 882_000;
+ *  the tab is on an old build, whose lazy chunks the server may have deleted.
+ *
+ *  Raised to 884,000 for the notice shown when a page's code cannot load after
+ *  an update (ChunkLoadFailed): 861.7 kB with it. It must not be lazy, because
+ *  it is what shows when the lazy chunks fail to load. */
+const BUDGET_RAW = 884_000;
 
 const report = process.argv.includes('--report');
 

@@ -21,6 +21,8 @@ const TRIED_KEY = 'hermod-update-tried-for';
 const FORCED_KEY = 'hermod-update-forced-for';
 /** Where the session remembers when a missing chunk last caused a reload. */
 const CHUNK_KEY = 'hermod-chunk-reload-at';
+/** Where the session remembers when a missing chunk last cleared the service worker. */
+const CHUNK_FORCED_KEY = 'hermod-chunk-forced-at';
 /** A second missing chunk this soon after a reload means the reload did not help. */
 const CHUNK_RETRY_MS = 60_000;
 
@@ -131,9 +133,9 @@ function browserForceDeps(): ForceDeps {
  * answered by the server. The app registers a fresh worker once it loads.
  * Each step is best effort; the reload always happens.
  */
-export async function forceIntoBuild(served: string, deps: ForceDeps = browserForceDeps()) {
+export async function forceIntoBuild(served: string | null, deps: ForceDeps = browserForceDeps()) {
   try {
-    deps.storage.setItem(FORCED_KEY, served);
+    if (served) deps.storage.setItem(FORCED_KEY, served);
   } catch {
     // Private mode without storage: the reload still happens.
   }
@@ -171,28 +173,45 @@ export async function reloadIntoBuild(served: string, storage: SessionStore = se
 /**
  * Answers vite:preloadError, raised when a page's code fails to load. After an
  * update that is a chunk the update deleted, and a reload fetches the new
- * build. Reloads at most once a minute, so a chunk that is still missing after
- * the reload ends as the error it is instead of a reload loop.
+ * build. When the chunk fails again within a minute of that reload, the
+ * browser is still answering from what it stored for the old build (a service
+ * worker and its caches, which a hard reload does not clear), so the second
+ * failure clears those and reloads. A third failure within the minute ends as
+ * the error it is instead of a reload loop.
  */
 export function recoverFromStaleChunk(
   event: { preventDefault(): void },
   storage: SessionStore,
   reload: () => void,
+  force: () => unknown,
   now: number = Date.now(),
 ): boolean {
-  let last = 0;
+  const recent = (key: string) => {
+    try {
+      const at = Number(storage.getItem(key) ?? 0);
+      return at > 0 && now - at < CHUNK_RETRY_MS;
+    } catch {
+      return false;
+    }
+  };
+  const step = !recent(CHUNK_KEY) ? CHUNK_KEY : !recent(CHUNK_FORCED_KEY) ? CHUNK_FORCED_KEY : null;
+  if (!step) return false;
   try {
-    last = Number(storage.getItem(CHUNK_KEY) ?? 0);
-  } catch {
-    last = 0;
-  }
-  if (last && now - last < CHUNK_RETRY_MS) return false;
-  try {
-    storage.setItem(CHUNK_KEY, String(now));
+    storage.setItem(step, String(now));
   } catch {
     return false;
   }
   event.preventDefault();
-  reload();
+  if (step === CHUNK_KEY) reload();
+  else void force();
   return true;
+}
+
+/** Each browser's words for a page's code that did not load, and Vite's for its CSS. */
+const CHUNK_ERROR =
+  /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Unable to preload CSS/;
+
+/** Whether an error is a page's code that failed to load, as after an update. */
+export function isChunkLoadError(error: unknown): boolean {
+  return error instanceof Error && CHUNK_ERROR.test(error.message);
 }

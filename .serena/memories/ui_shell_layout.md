@@ -67,7 +67,10 @@
   Cache Storage entry and reloads, once per build (`hermod-update-forced-for`); only then the notice.
   The notice's Reload button calls `forceIntoBuild` too: a plain `location.reload()` went back
   through the old worker, so the notice reappeared after every click. `vite:preloadError`
-  reloads once a minute at most. The server answers a missing file with a 404, never index.html
+  reloads once a minute at most; a second failure inside that minute calls `forceIntoBuild` (Safari
+  kept failing every chunk after v1.30.4 to v1.30.5 until site data was cleared; a hard reload did not
+  help), a third gives up. A chunk error the router catches renders the eager `ChunkLoadFailed`
+  notice (its Reload calls `forceIntoBuild`), never the lazy Layout or ErrorPage, which fail too. The server answers a missing file with a 404, never index.html
   (`servesIndexForMissingPath`), so a deleted old chunk is a failed import, not a MIME error.
 - Page loads are NetworkFirst in the service worker (cache `hermod-shell`, one key `/index.html`,
   5 s timeout); there is no precached `navigateFallback`. With the fallback, the first load after
