@@ -69,17 +69,23 @@ func shown(f FormField, answers map[string]any) bool {
 	case "includes":
 		return has && slices.Contains(answerList(v), r.Value)
 	case "gt", "lt":
-		a, errA := strconv.ParseFloat(answerText(v), 64)
-		b, errB := strconv.ParseFloat(r.Value, 64)
-		if !has || errA != nil || errB != nil {
-			return false
-		}
-		if r.Op == "gt" {
-			return a > b
-		}
-		return a < b
+		return has && compared(r.Op, answerText(v), r.Value)
 	}
 	return true
+}
+
+// compared reports whether an answer is above ("gt") or below ("lt") the
+// rule's value. Either one not being a number shows nothing.
+func compared(op, answer, value string) bool {
+	a, errA := strconv.ParseFloat(answer, 64)
+	b, errB := strconv.ParseFloat(value, 64)
+	if errA != nil || errB != nil {
+		return false
+	}
+	if op == "gt" {
+		return a > b
+	}
+	return a < b
 }
 
 func answerText(v any) string {

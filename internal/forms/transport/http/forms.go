@@ -268,6 +268,24 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(w, r, sourceID, fullPath, cfg, false)
 }
 
+// writeHead opens the page: its styles, then the card's logo, title and
+// description.
+func (h *FormHandler) writeHead(sb *strings.Builder, title, description string, style formStyle) {
+	sb.WriteString("<!DOCTYPE html><html><head>")
+	sb.WriteString("<title>" + h.HtmlEscape(title) + "</title>")
+	sb.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+	sb.WriteString("<style>" + style.css() + "</style></head>")
+	sb.WriteString("<body class=\"" + style.bodyClass() + "\"><div class=\"card\"><div class=\"head\">")
+	if style.Logo != "" {
+		sb.WriteString("<img class=\"hf-logo\" src=\"" + style.Logo + "\" alt=\"\">")
+	}
+	sb.WriteString("<h1>" + h.HtmlEscape(title) + "</h1>")
+	if description != "" {
+		sb.WriteString("<p class=\"desc\">" + h.HtmlEscape(description) + "</p>")
+	}
+	sb.WriteString("</div>")
+}
+
 // renderPage draws a form. A preview draws the same page with nothing to
 // post it with: no token, and a script that stops the submit.
 func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceID, fullPath string, cfg map[string]string, preview bool) {
@@ -294,20 +312,7 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 	}
 
 	var sb strings.Builder
-	sb.WriteString("<!DOCTYPE html><html><head>")
-	sb.WriteString("<title>" + h.HtmlEscape(title) + "</title>")
-	sb.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-	style := parseStyle(cfg["form_style"])
-	sb.WriteString("<style>" + style.css() + "</style></head>")
-	sb.WriteString("<body class=\"" + style.bodyClass() + "\"><div class=\"card\"><div class=\"head\">")
-	if style.Logo != "" {
-		sb.WriteString("<img class=\"hf-logo\" src=\"" + style.Logo + "\" alt=\"\">")
-	}
-	sb.WriteString("<h1>" + h.HtmlEscape(title) + "</h1>")
-	if description != "" {
-		sb.WriteString("<p class=\"desc\">" + h.HtmlEscape(description) + "</p>")
-	}
-	sb.WriteString("</div>")
+	h.writeHead(&sb, title, description, parseStyle(cfg["form_style"]))
 	sb.WriteString("<form data-hermod method=\"POST\" action=\"" + h.HtmlEscape(fullPath) + "\" enctype=\"multipart/form-data\">")
 	if preview {
 		sb.WriteString("<input type=\"hidden\" data-preview>")
@@ -325,10 +330,7 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 
 	h.writeFields(&sb, fields)
 
-	submitLabel := cfg["submit_label"]
-	if submitLabel == "" {
-		submitLabel = "Submit"
-	}
+	submitLabel := cmp.Or(cfg["submit_label"], "Submit")
 	// The captcha the server checks when a secret is set, drawn only when the
 	// site key that goes with it is set too.
 	captcha := cfg["turnstile_secret"] != "" && cfg["turnstile_site_key"] != ""

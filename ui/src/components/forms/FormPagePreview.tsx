@@ -1,5 +1,4 @@
-import { Box, Center, Group, Loader, SegmentedControl, Text } from '@mantine/core';
-import { IconDeviceDesktop, IconDeviceMobile } from '@tabler/icons-react';
+import { Box, Center, Loader, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/api';
 import type { FormStyle } from './formStyle';
@@ -22,7 +21,7 @@ export const PHONE_WIDTH = 390;
  * sends its draft and frames the link it gets back, so the preview is the real
  * page rather than a second rendering of it.
  */
-export function FormPagePreview({ draft, device, onDevice }: { draft: FormDraft; device: PreviewDevice; onDevice: (d: PreviewDevice) => void }) {
+export function FormPagePreview({ draft, device }: { draft: FormDraft; device: PreviewDevice }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const body = JSON.stringify(draft);
@@ -54,18 +53,6 @@ export function FormPagePreview({ draft, device, onDevice }: { draft: FormDraft;
 
   return (
     <Box>
-      <Group justify="center" mb="md">
-        <SegmentedControl
-          size="xs"
-          value={device}
-          onChange={(v) => onDevice(v as PreviewDevice)}
-          data={[
-            { value: 'desktop', label: <Group gap={6} wrap="nowrap"><IconDeviceDesktop size={14} /><span>Desktop</span></Group> },
-            { value: 'phone', label: <Group gap={6} wrap="nowrap"><IconDeviceMobile size={14} /><span>Phone</span></Group> },
-          ]}
-          aria-label="Preview device"
-        />
-      </Group>
       {error ? (
         <Center h={200}><Text size="sm" c="red">The preview could not be drawn: {error}</Text></Center>
       ) : !url ? (

@@ -139,7 +139,7 @@ func TestASignatureIsAPNGItKeeps(t *testing.T) {
 // signature pad.
 func TestTheComplexFieldsAreDrawn(t *testing.T) {
 	h, _ := handlerFor(map[string]string{"path": "contact", "fields": strings.ReplaceAll(orderFields, `"max_rows":3,`, `"max_rows":3,"add_label":"Add item",`)})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, want := range []string{
 		`<div class="hf-group" data-group="items" data-max="3">`,
 		`<select name="items.0.product" aria-label="Product">`,
@@ -152,7 +152,7 @@ func TestTheComplexFieldsAreDrawn(t *testing.T) {
 		}
 	}
 	h, _ = handlerFor(map[string]string{"path": "contact", "fields": `[{"name":"sig","label":"Signature","type":"signature","required":true}]`})
-	body = page(t, h, "contact")
+	body = page(t, h)
 	for _, want := range []string{
 		`<canvas class="hf-pad" width="600" height="180" aria-label="Signature: draw with a finger or mouse">`,
 		`<input type="hidden" name="sig" data-signature required>`,

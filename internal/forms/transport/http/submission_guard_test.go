@@ -200,7 +200,7 @@ func TestABrowserPostNeedsTheFormPagesToken(t *testing.T) {
 		t.Errorf("a forged token answered %d", rec.Code)
 	}
 
-	m := tokenField.FindStringSubmatch(page(t, h, "contact"))
+	m := tokenField.FindStringSubmatch(page(t, h))
 	if m == nil {
 		t.Fatal("the form page carries no token")
 	}
@@ -211,7 +211,7 @@ func TestABrowserPostNeedsTheFormPagesToken(t *testing.T) {
 
 func TestAFormSentTooQuicklyIsRefused(t *testing.T) {
 	h, store := handlerFor(map[string]string{"path": "contact", "min_submit_time": "60000"})
-	m := tokenField.FindStringSubmatch(page(t, h, "contact"))
+	m := tokenField.FindStringSubmatch(page(t, h))
 	if m == nil {
 		t.Fatal("the form page carries no token")
 	}

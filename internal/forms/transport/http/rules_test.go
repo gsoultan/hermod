@@ -85,7 +85,7 @@ func TestThePageCarriesTheRulesAndPages(t *testing.T) {
 		{"type":"page_break"},
 		{"name":"x","type":"text","dependsOn":"kind","operator":"eq","value":"B \"q\""}
 	]`})
-	body := page(t, h, "contact")
+	body := page(t, h)
 	for _, want := range []string{
 		`data-if="{&quot;field&quot;:&quot;kind&quot;,&quot;op&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;B \&quot;q\&quot;&quot;}"`,
 		`<section class="hf-page" data-page="1">`,
