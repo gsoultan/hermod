@@ -24,22 +24,22 @@ import (
 
 // telegramTypes maps the config's media type to the gateway's.
 var telegramTypes = map[string]sdk.TelegramMediaType{
-	"":          sdk.TelegramMediaText,
-	"text":      sdk.TelegramMediaText,
-	"photo":     sdk.TelegramMediaPhoto,
-	"document":  sdk.TelegramMediaDocument,
-	"video":     sdk.TelegramMediaVideo,
-	"audio":     sdk.TelegramMediaAudio,
-	"voice":     sdk.TelegramMediaVoice,
-	"animation": sdk.TelegramMediaAnimation,
+	"":          sdk.TelegramText,
+	"text":      sdk.TelegramText,
+	"photo":     sdk.TelegramPhoto,
+	"document":  sdk.TelegramDocument,
+	"video":     sdk.TelegramVideo,
+	"audio":     sdk.TelegramAudio,
+	"voice":     sdk.TelegramVoice,
+	"animation": sdk.TelegramAnimation,
 }
 
 // telegramParseModes maps the config's parse mode to the gateway's.
 var telegramParseModes = map[string]sdk.TelegramParseMode{
-	"":           sdk.TelegramParsePlain,
-	"plain":      sdk.TelegramParsePlain,
-	"html":       sdk.TelegramParseHTML,
-	"markdownv2": sdk.TelegramParseMarkdownV2,
+	"":           sdk.TelegramPlain,
+	"plain":      sdk.TelegramPlain,
+	"html":       sdk.TelegramHTML,
+	"markdownv2": sdk.TelegramMarkdownV2,
 }
 
 // reservedTelegramKeyPrefix starts the keys the gateway makes for itself; it
@@ -98,7 +98,7 @@ func newTelegramPlan(cfg TelegramConfig) (*telegramPlan, error) {
 // checkTelegramContent refuses content the gateway would refuse for good: a
 // text message without text, or a file without exactly one source.
 func checkTelegramContent(kind sdk.TelegramMediaType, text, mediaURL, mediaID string) error {
-	if kind == sdk.TelegramMediaText {
+	if kind == sdk.TelegramText {
 		if strings.TrimSpace(text) == "" {
 			return errors.New("panmail sink: a Telegram text message needs text")
 		}
@@ -139,10 +139,10 @@ func (s *Sink) composeTelegram(msg hermod.Message, botID string, metadata map[st
 
 	send := sdk.Telegram{BotID: botID, Metadata: metadata}
 	var err error
-	if send.Content.Type, err = p.kind.resolve(s, data); err != nil {
+	if send.Type, err = p.kind.resolve(s, data); err != nil {
 		return telegramOut{}, err
 	}
-	if send.Content.ParseMode, err = p.parse.resolve(s, data); err != nil {
+	if send.ParseMode, err = p.parse.resolve(s, data); err != nil {
 		return telegramOut{}, err
 	}
 	field := func(name, tmpl string) string {
@@ -154,22 +154,22 @@ func (s *Sink) composeTelegram(msg hermod.Message, botID string, metadata map[st
 		return normalChoice(rendered)
 	}
 	send.Name = field("Telegram send name", p.cfg.SendName)
-	send.Content.Text = field("Telegram text", p.cfg.Text)
+	send.Text = field("Telegram text", p.cfg.Text)
 	// A text message carries no file, so a media field a row filled in for
 	// another type is not sent with it.
-	if send.Content.Type != sdk.TelegramMediaText {
-		send.Content.MediaURL = field("Telegram media URL", p.cfg.MediaURL)
-		send.Content.MediaID = field("Telegram media id", p.cfg.MediaID)
+	if send.Type != sdk.TelegramText {
+		send.MediaURL = field("Telegram media URL", p.cfg.MediaURL)
+		send.MediaID = field("Telegram media id", p.cfg.MediaID)
 	}
-	send.Content.Silent = p.cfg.Silent
-	send.Content.ProtectContent = p.cfg.ProtectContent
-	send.Content.DisableLinkPreview = p.cfg.DisableLinkPreview
-	send.Content.Buttons = s.telegramButtons(field)
+	send.Silent = p.cfg.Silent
+	send.ProtectContent = p.cfg.ProtectContent
+	send.DisableLinkPreview = p.cfg.DisableLinkPreview
+	send.Buttons = s.telegramButtons(field)
 	chatName := field("Telegram chat name", p.cfg.ChatName)
 	if err != nil {
 		return telegramOut{}, err
 	}
-	if err := checkTelegramContent(send.Content.Type, send.Content.Text, send.Content.MediaURL, send.Content.MediaID); err != nil {
+	if err := checkTelegramContent(send.Type, send.Text, send.MediaURL, send.MediaID); err != nil {
 		return telegramOut{}, fmt.Errorf("%w, and this message rendered none", err)
 	}
 
