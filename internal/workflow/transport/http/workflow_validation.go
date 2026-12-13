@@ -298,6 +298,39 @@ func branchEdgeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 	return issues
 }
 
+// sinkOutputIssues warns about connections out of a sink that does not
+// continue after its write. Such a sink passes the record on as soon as it is
+// handed to the writer, along every connection, Failed included, so what
+// follows it runs whether or not the write lands. The editor draws a sink's
+// outputs only while "Continue after this write" is on, so these are left
+// over from turning it off. A warning, not a refusal: the workflow runs as it
+// always has.
+func sinkOutputIssues(wf storage.Workflow) (issues []ValidationIssue) {
+	for _, n := range wf.Nodes {
+		if n.Type != "sink" {
+			continue
+		}
+		if seq, _ := n.Config["sequential"].(bool); seq {
+			continue
+		}
+		for _, e := range wf.Edges {
+			if e.SourceID != n.ID {
+				continue
+			}
+			issues = append(issues, ValidationIssue{
+				Severity: "warning",
+				Message: fmt.Sprintf("Sink '%s' does not continue after its write, so the steps connected after it "+
+					"run for every record, before the write is done and whether or not it lands.", branchNodeName(n)),
+				Recommendation: "Turn on \"Continue after this write\" on the sink to run them once the write is done, " +
+					"or remove the connections out of it.",
+				NodeID: n.ID,
+			})
+			break
+		}
+	}
+	return issues
+}
+
 func branchNodeName(n storage.WorkflowNode) string {
 	if l, ok := n.Config["label"].(string); ok && l != "" {
 		return l
@@ -390,6 +423,7 @@ func (h *WorkflowHandler) ValidateWorkflow(ctx context.Context, wf storage.Workf
 	issues = append(issues, h.cdcQueryTargetIssues(ctx, wf)...)
 	issues = append(issues, edgeIssues(wf)...)
 	issues = append(issues, branchEdgeIssues(wf)...)
+	issues = append(issues, sinkOutputIssues(wf)...)
 	issues = append(issues, orphanIssues(wf)...)
 	issues = append(issues, aiNodeIssues(wf)...)
 	issues = append(issues, retryIssues(wf)...)

@@ -13,6 +13,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
@@ -36,18 +38,97 @@ func (e *SinkExecutor) Execute(ctx context.Context, nctx interfaces.NodeContext,
 	// so a simulation of a live workflow delivered its sample to the real
 	// destination. The preview follows the branch a landed write takes.
 	if sqlutil.Sandboxed(ctx) {
-		return []hermod.Message{msg}, "success", nil
+		return previewWrite(ctx, node, msg)
 	}
 
-	sink, ok := nctx.GetSink(workflowID, node.ID)
+	chained, _ := node.Config["_chained"].(bool)
+	res, ok, err := writeInline(ctx, nctx, workflowID, node.ID, msg, chained)
 	if !ok {
 		return nil, "error", fmt.Errorf("sink not found: %s", node.ID)
 	}
-
-	if err := sink.Write(ctx, msg); err != nil {
+	field := answerField(node, res.AnswerField)
+	if err != nil {
+		if handled, _ := node.Config["_failed_routed"].(bool); handled {
+			// The Failed output takes it from here, and the traversal logs it.
+			msg.SetData(field, hermod.FailureAnswer(err, res.Attempts))
+			return []hermod.Message{msg}, "error", err
+		}
 		nctx.BroadcastLog(workflowID, "ERROR", fmt.Sprintf("Sequential sink %s failed: %v", node.ID, err), msg.ID())
 		return []hermod.Message{msg}, "error", err
 	}
+	if chained {
+		msg.SetData(field, withCommonAnswer(res))
+	}
+	return []hermod.Message{msg}, "success", nil
+}
 
+// writeInline writes through the engine when the context offers it, so the
+// sink's retries apply, and otherwise calls the sink once.
+func writeInline(ctx context.Context, nctx interfaces.NodeContext, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
+	if w, ok := nctx.(interfaces.InlineSinkWriter); ok {
+		return w.WriteSinkInline(ctx, workflowID, nodeID, msg, wantAnswer)
+	}
+	sink, ok := nctx.GetSink(workflowID, nodeID)
+	if !ok {
+		return interfaces.InlineWrite{}, false, nil
+	}
+	res := interfaces.InlineWrite{AnswerField: hermod.AnswerFieldOf(sink), Attempts: 1}
+	start := time.Now()
+	var err error
+	res.Answer, err = hermod.WriteWithAnswer(ctx, sink, msg, wantAnswer)
+	res.Duration = time.Since(start)
+	return res, true, err
+}
+
+// answerField is the field the node's answer goes under: the one the
+// workflow named; else the sink's own, when it has one (live); else its kind
+// of sink's, which a preview knows without building the sink; else "answer".
+func answerField(node *storage.WorkflowNode, live string) string {
+	if f, _ := node.Config["answerField"].(string); strings.TrimSpace(f) != "" {
+		return strings.TrimSpace(f)
+	}
+	if live != "" && live != hermod.DefaultAnswerField {
+		return live
+	}
+	if f, _ := node.Config["_answer_field"].(string); f != "" {
+		return f
+	}
+	return hermod.DefaultAnswerField
+}
+
+// withCommonAnswer adds what every sink answers to what this one did.
+func withCommonAnswer(res interfaces.InlineWrite) map[string]any {
+	answer := make(map[string]any, len(res.Answer)+3)
+	for k, v := range res.Answer {
+		answer[k] = v
+	}
+	answer["written_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	answer["attempts"] = res.Attempts
+	answer["duration_ms"] = res.Duration.Milliseconds()
+	return answer
+}
+
+// previewWrite is a continuing sink in a preview: nothing is written, and the
+// steps after it get a sample answer in the shape a run gives, or, when the
+// preview makes writes fail, the failure a run would pass down the Failed
+// output.
+func previewWrite(ctx context.Context, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {
+	field := answerField(node, "")
+	if hermod.FailsWrites(ctx) {
+		if handled, _ := node.Config["_failed_routed"].(bool); handled {
+			msg.SetData(field, hermod.FailureAnswer(hermod.ErrPreviewFailure, 1))
+		}
+		return []hermod.Message{msg}, "error", hermod.ErrPreviewFailure
+	}
+	if chained, _ := node.Config["_chained"].(bool); chained {
+		keys, _ := node.Config["_answer_keys"].([]string)
+		sample := make(map[string]any, len(keys))
+		for _, k := range keys {
+			sample[k] = "preview"
+		}
+		answer := withCommonAnswer(interfaces.InlineWrite{Answer: sample, Attempts: 1})
+		answer["preview"] = true
+		msg.SetData(field, answer)
+	}
 	return []hermod.Message{msg}, "success", nil
 }

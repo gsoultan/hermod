@@ -458,7 +458,7 @@ func (r *Registry) StartWorkflow(id string, wf storage.Workflow) error {
 	}
 
 	// Pre-map nodes and edges for performance
-	r.prepareWorkflowNodes(context.Background(), wf.Nodes)
+	r.prepareWorkflowNodes(context.Background(), wf.Nodes, wf.Edges)
 	nodeMap := make(map[string]*storage.WorkflowNode)
 	nodeIndex := make(map[string]int)
 	for i := range wf.Nodes {
@@ -1332,6 +1332,11 @@ func (r *Registry) runWorkflowNodeFromReplay(ctx context.Context, workflowID str
 
 	start := time.Now()
 	rec := manualRunFrom(ctx)
+	inline := writesInline(node)
+	if inline {
+		// The node is the write: it writes through this walk's sinks.
+		ctx = withWalkSinks(ctx, sinks, sinkNodeToIndex)
+	}
 	// A recorded run keeps what each step waited for (hermod.StepWait).
 	stepCtx := ctx
 	if rec != nil {
@@ -1346,6 +1351,17 @@ func (r *Registry) runWorkflowNodeFromReplay(ctx context.Context, workflowID str
 		}
 	}()
 
+	if err != nil && ctx.Err() == nil && traversal.RoutesFailure(node) {
+		// As the live traversal does (takeFailedOutput): a failure the
+		// workflow handles goes down the Failed output, counted, not parked.
+		rec.record(stepCtx, node, start, m, processedMsgs, branch, err)
+		eng.ReportFailure(pkgengine.Failure{NodeID: node.ID, Message: m, Err: err})
+		r.broadcastLog(workflowID, "warn", fmt.Sprintf(
+			"Sink %s could not write the record, so it took the Failed output: %v", r.getNodeName(*node), err))
+		r.replayOn(ctx, workflowID, node, processedMsgs, "error", skipNodeID, eng, wf, nodeMap, adj, sinks, sinkNodeToIndex)
+		return
+	}
+
 	if err != nil {
 		rec.record(stepCtx, node, start, m, processedMsgs, branch, err)
 		r.broadcastLog(workflowID, "error", fmt.Sprintf("Node %s error: %v", r.getNodeName(*node), err))
@@ -1358,20 +1374,32 @@ func (r *Registry) runWorkflowNodeFromReplay(ctx context.Context, workflowID str
 		return
 	}
 
-	if node.Type == "sink" {
+	if node.Type == "sink" && !inline {
 		writeErr := r.replayWriteAll(ctx, workflowID, node, eng, processedMsgs, sinks, sinkNodeToIndex)
 		rec.record(stepCtx, node, start, m, processedMsgs, branch, writeErr)
 		return
 	}
 	rec.record(stepCtx, node, start, m, processedMsgs, branch, nil)
+	r.replayOn(ctx, workflowID, node, processedMsgs, branch, skipNodeID, eng, wf, nodeMap, adj, sinks, sinkNodeToIndex)
+}
 
-	for _, processedMsg := range processedMsgs {
+// replayOn walks each message a node passed on along the edges its branch
+// takes.
+func (r *Registry) replayOn(ctx context.Context, workflowID string, node *storage.WorkflowNode, msgs []hermod.Message, branch, skipNodeID string, eng *pkgengine.Engine, wf storage.Workflow, nodeMap map[string]*storage.WorkflowNode, adj map[string][]string, sinks []hermod.Sink, sinkNodeToIndex map[string]int) {
+	for _, processedMsg := range msgs {
 		for _, targetID := range replayTargets(wf, adj, node.ID, branch) {
 			if targetNode := nodeMap[targetID]; targetNode != nil {
 				r.runWorkflowNodeFromReplay(ctx, workflowID, targetNode, processedMsg, skipNodeID, eng, wf, nodeMap, adj, sinks, sinkNodeToIndex)
 			}
 		}
 	}
+}
+
+// writesInline reports whether a sink node writes its record itself
+// (sequential) rather than leaving it to the engine's writers.
+func writesInline(node *storage.WorkflowNode) bool {
+	seq, _ := node.Config["sequential"].(bool)
+	return node.Type == "sink" && seq
 }
 
 // replayWriteAll writes every message a sink node passed on, and returns the
@@ -1640,6 +1668,9 @@ type SimulationInput struct {
 	// Partial previews a workflow that is still being built; see
 	// SimulateWorkflow.
 	Partial bool
+	// FailWrites makes every write a continuing sink makes fail, so the
+	// preview takes each sink's Failed output ("Test as failed").
+	FailWrites bool
 }
 
 // seedFor is the message a source node starts with: its own sample when it has
@@ -1675,7 +1706,7 @@ func (r *Registry) SimulateWorkflow(ctx context.Context, wf storage.Workflow, in
 	if err := r.validateForSimulation(ctx, wf, in.Partial); err != nil {
 		return nil, err
 	}
-	r.prepareWorkflowNodes(ctx, wf.Nodes)
+	r.prepareWorkflowNodes(ctx, wf.Nodes, wf.Edges)
 
 	sim := newSimulation(r, wf)
 	// Every node of one run shares one overlay, so a Join / Enrich that stores
@@ -1683,6 +1714,9 @@ func (r *Registry) SimulateWorkflow(ctx context.Context, wf storage.Workflow, in
 	// sandbox, so a DB Lookup sees the row an Execute SQL before it wrote.
 	root, end := r.previewContext(context.Background(), ctx)
 	defer end()
+	if in.FailWrites {
+		root = hermod.WithFailingWrites(root)
+	}
 	sim.root = root
 	defer sim.releaseAll()
 	if err := sim.seed(in); err != nil {
@@ -1864,6 +1898,11 @@ func (s *simulation) run(id string, node *storage.WorkflowNode) (hermod.Message,
 		// nodes after a failure on its output.
 		if len(msgs) > 0 {
 			s.recordOutput(id, node, msgs[0], branch)
+			// Unless the node is a sink whose Failed output leads somewhere:
+			// the live traversal sends the record down it (takeFailedOutput).
+			if traversal.RoutesFailure(node) {
+				return msgs[0], "error"
+			}
 		}
 		return nil, branch
 	}
@@ -1944,7 +1983,9 @@ func (s *simulation) deliver(target string, msg hermod.Message) {
 	}
 }
 
-func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.WorkflowNode) {
+func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.WorkflowNode, edges []storage.WorkflowEdge) {
+	// After the loop below, which resolves each sink node's sequential flag.
+	defer markSinkChains(nodes, edges)
 	for i := range nodes {
 		node := &nodes[i]
 		if node.Type == "sink" && node.RefID != "" {
@@ -1959,6 +2000,7 @@ func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.Wor
 			cancel()
 			if err == nil {
 				resolveSinkNodeSequential(node, snk.Config)
+				resolveAnswerShape(node, snk.Type, snk.Config)
 			}
 		}
 		if node.Type == "transformation" {

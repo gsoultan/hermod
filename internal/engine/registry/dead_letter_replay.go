@@ -128,7 +128,7 @@ func (r *Registry) ReplayDeadLetter(ctx context.Context, wf storage.Workflow, dl
 	// Prepared on a copy: wf.Nodes is shared with the caller, and the drain
 	// replays in the background while StartWorkflow still reads it.
 	wf.Nodes = ownNodes(wf.Nodes)
-	r.prepareWorkflowNodes(ctx, wf.Nodes)
+	r.prepareWorkflowNodes(ctx, wf.Nodes, wf.Edges)
 	nodeMap, adj := workflowGraph(wf)
 	sinks, sinkNodeToIndex, err := r.buildWalkSinks(ctx, wf)
 	if err != nil {

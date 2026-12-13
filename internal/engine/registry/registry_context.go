@@ -12,6 +12,7 @@ package registry
 
 import (
 	"context"
+	"time"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/nodes/reliability"
@@ -97,6 +98,66 @@ func (r *Registry) GetSink(workflowID, nodeID string) (hermod.Sink, bool) {
 		return nil, false
 	}
 	return ae.sinks[idx], true
+}
+
+var _ interfaces.InlineSinkWriter = (*Registry)(nil)
+
+// WriteSinkInline writes msg through the running engine's sink for nodeID,
+// with that sink's retry settings. It implements interfaces.InlineSinkWriter.
+func (r *Registry) WriteSinkInline(ctx context.Context, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
+	if ws, ok := ctx.Value(walkSinksKey{}).(*walkSinks); ok {
+		return ws.write(ctx, nodeID, msg, wantAnswer)
+	}
+	r.mu.Lock()
+	ae, ok := r.engines[workflowID]
+	var idx int
+	if ok {
+		idx, ok = ae.sinkNodeToIndex[nodeID]
+		ok = ok && ae.engine != nil && idx >= 0 && idx < len(ae.sinks)
+	}
+	r.mu.Unlock()
+	if !ok {
+		return interfaces.InlineWrite{}, false, nil
+	}
+	res, err := ae.engine.WriteInline(ctx, idx, msg, wantAnswer)
+	return interfaces.InlineWrite{
+		Answer:      res.Answer,
+		AnswerField: hermod.AnswerFieldOf(ae.sinks[idx]),
+		Attempts:    res.Attempts,
+		Duration:    res.Duration,
+	}, true, err
+}
+
+type walkSinksKey struct{}
+
+// walkSinks are the sinks a walk outside the engine opened (a resumed
+// approval or wait, a dead-letter replay, Run now). A continuing sink node on
+// such a walk writes through them, not through the running engine, whose
+// sinks the walk does not use for anything else.
+type walkSinks struct {
+	sinks  []hermod.Sink
+	byNode map[string]int
+}
+
+func withWalkSinks(ctx context.Context, sinks []hermod.Sink, byNode map[string]int) context.Context {
+	return context.WithValue(ctx, walkSinksKey{}, &walkSinks{sinks: sinks, byNode: byNode})
+}
+
+// write is one attempt, as every write on such a walk is.
+func (w *walkSinks) write(ctx context.Context, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
+	idx, ok := w.byNode[nodeID]
+	if !ok || idx < 0 || idx >= len(w.sinks) {
+		return interfaces.InlineWrite{}, false, nil
+	}
+	msg.SetMetadata(hermod.MetaSinkNode, nodeID)
+	start := time.Now()
+	answer, err := hermod.WriteWithAnswer(ctx, w.sinks[idx], msg, wantAnswer)
+	return interfaces.InlineWrite{
+		Answer:      answer,
+		AnswerField: hermod.AnswerFieldOf(w.sinks[idx]),
+		Attempts:    1,
+		Duration:    time.Since(start),
+	}, true, err
 }
 
 // RecordCircuitBreakerFailure counts a downstream failure against a circuit

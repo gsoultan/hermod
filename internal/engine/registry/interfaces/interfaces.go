@@ -76,6 +76,26 @@ type NodeContext interface {
 	GetSink(workflowID, nodeID string) (hermod.Sink, bool)
 }
 
+// InlineSinkWriter is a NodeContext that writes a sink node's record through
+// the running engine, with the sink's retry settings. A sink node that writes
+// inline uses it when offered; without it, the node calls the sink once.
+//
+// ok is false when the workflow has no running engine or no sink for the node.
+type InlineSinkWriter interface {
+	WriteSinkInline(ctx context.Context, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (res InlineWrite, ok bool, err error)
+}
+
+// InlineWrite is what an inline write reports.
+type InlineWrite struct {
+	// Answer is what the destination answered, or nil.
+	Answer map[string]any
+	// AnswerField is where the sink puts its answer when the workflow names
+	// no field (hermod.AnswerFieldOf).
+	AnswerField string
+	Attempts    int
+	Duration    time.Duration
+}
+
 type NodeExecutor interface {
 	Execute(ctx context.Context, nctx NodeContext, workflowID string, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error)
 }

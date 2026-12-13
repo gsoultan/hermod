@@ -12,6 +12,7 @@ package registry
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
@@ -55,4 +56,91 @@ func resolveSinkNodeSequential(node *storage.WorkflowNode, entityConfig hermod.S
 		node.Config = map[string]any{}
 	}
 	node.Config["sequential"] = seq
+}
+
+// markSinkChains records, on each sink node that writes inline, whether any
+// step follows it (_chained: build an answer for it) and whether its Failed
+// output leads anywhere (_failed_routed: a failed write is the workflow's to
+// handle, not the dead letter's). The edge's label is its configured label,
+// else the handle it leaves from, as the traversal reads it.
+func markSinkChains(nodes []storage.WorkflowNode, edges []storage.WorkflowEdge) {
+	chained := make(map[string]bool)
+	failedRouted := make(map[string]bool)
+	for _, e := range edges {
+		chained[e.SourceID] = true
+		label := e.SourceHandle
+		if l, ok := e.Config["label"].(string); ok && l != "" {
+			label = l
+		}
+		if label == "error" {
+			failedRouted[e.SourceID] = true
+		}
+	}
+	for i := range nodes {
+		node := &nodes[i]
+		if node.Type != "sink" || node.Config == nil {
+			continue
+		}
+		delete(node.Config, "_chained")
+		delete(node.Config, "_failed_routed")
+		if seq, _ := node.Config["sequential"].(bool); !seq {
+			continue
+		}
+		if chained[node.ID] {
+			node.Config["_chained"] = true
+		}
+		if failedRouted[node.ID] {
+			node.Config["_failed_routed"] = true
+		}
+	}
+}
+
+// answerFieldByType is where each kind of sink puts its answer when the
+// workflow names no field. It matches each sink's own AnswerField, and is
+// needed beside it because a preview builds no sink to ask.
+var answerFieldByType = map[string]string{
+	"panmail": "sent", "telegram": "sent", "smtp": "sent", "fcm": "sent",
+	"slack": "sent", "discord": "sent", "twitter": "sent", "facebook": "sent",
+	"instagram": "sent", "linkedin": "sent", "tiktok": "sent",
+	"postgres": "row", "yugabyte": "row", "pgvector": "row", "mysql": "row",
+	"mariadb": "row", "mssql": "row", "oracle": "row", "sqlite": "row",
+	"txsql": "row", "clickhouse": "row", "cassandra": "row", "mongodb": "row",
+	"snowflake": "row", "elasticsearch": "row",
+}
+
+// panmailAnswerKeys is what a panmail send answers, by channel.
+var panmailAnswerKeys = map[string][]string{
+	"email":    {"message_id", "status"},
+	"push":     {"message_id", "deliveries"},
+	"whatsapp": {"message_id", "status", "deliveries"},
+	"telegram": {"message_id", "deliveries"},
+}
+
+// resolveAnswerShape records, on a sink node, the field its kind of sink puts
+// its answer under (_answer_field; a field the node names wins over it, see
+// SinkExecutor) and the keys a preview fills with sample values (_answer_keys).
+func resolveAnswerShape(node *storage.WorkflowNode, sinkType string, cfg hermod.StringMap) {
+	if node == nil || node.Type != "sink" {
+		return
+	}
+	if node.Config == nil {
+		node.Config = map[string]any{}
+	}
+	field := answerFieldByType[sinkType]
+	if field == "" {
+		field = hermod.DefaultAnswerField
+	}
+	node.Config["_answer_field"] = field
+
+	var keys []string
+	switch sinkType {
+	case "panmail":
+		channel := strings.ToLower(cfg["channel"])
+		if keys = panmailAnswerKeys[channel]; keys == nil {
+			keys = panmailAnswerKeys["email"]
+		}
+	case "telegram":
+		keys = []string{"message_id", "chat_id", "date"}
+	}
+	node.Config["_answer_keys"] = keys
 }
