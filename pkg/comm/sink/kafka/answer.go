@@ -25,7 +25,7 @@ func (s *KafkaSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[st
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *KafkaSink) AnswerField() string { return "record" }
+func (s *KafkaSink) AnswerField() string { return "published" }
 
 // reportLanding records the last acknowledged record's position. franz-go
 // fills Partition and Offset in once the broker acknowledges a record.

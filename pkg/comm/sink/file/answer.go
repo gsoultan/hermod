@@ -27,4 +27,4 @@ func (s *FileSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[str
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *FileSink) AnswerField() string { return "file" }
+func (s *FileSink) AnswerField() string { return "stored" }

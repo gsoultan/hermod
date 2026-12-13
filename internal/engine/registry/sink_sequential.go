@@ -11,6 +11,7 @@
 package registry
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,7 +98,8 @@ func markSinkChains(nodes []storage.WorkflowNode, edges []storage.WorkflowEdge) 
 
 // answerFieldByType is where each kind of sink puts its answer when the
 // workflow names no field. It matches each sink's own AnswerField, and is
-// needed beside it because a preview builds no sink to ask.
+// needed beside it because a preview builds no sink to ask. The UI holds the
+// same table (ui/src/components/workflow/Sink/sinkAnswer.ts).
 var answerFieldByType = map[string]string{
 	"panmail": "sent", "telegram": "sent", "smtp": "sent", "fcm": "sent",
 	"slack": "sent", "discord": "sent", "twitter": "sent", "facebook": "sent",
@@ -106,6 +108,54 @@ var answerFieldByType = map[string]string{
 	"mariadb": "row", "mssql": "row", "oracle": "row", "sqlite": "row",
 	"txsql": "row", "clickhouse": "row", "cassandra": "row", "mongodb": "row",
 	"snowflake": "row", "elasticsearch": "row",
+	"kafka": "published", "nats": "published", "pulsar": "published",
+	"kinesis": "published", "pubsub": "published", "rabbitmq": "published",
+	"rabbitmq_queue": "published", "mqtt": "published", "redis": "published",
+	"redis_set":  "published",
+	"http":       "response",
+	"salesforce": "record", "servicenow": "record", "dynamics365": "record",
+	"googlesheets": "record",
+	"file":         "stored", "ftp": "stored", "s3": "stored", "s3-parquet": "stored",
+}
+
+// answerKeysByType is what each kind of sink answers with, beyond the common
+// fields: the keys a preview fills with sample values. A kind missing here
+// answers with the common fields only.
+var answerKeysByType = map[string][]string{
+	"telegram":       {"message_id", "chat_id", "date"},
+	"slack":          {"ts", "channel"},
+	"discord":        {"message_id", "channel_id"},
+	"smtp":           {"recipients", "duplicate"},
+	"fcm":            {"message_id", "count"},
+	"twitter":        {"post_id"},
+	"facebook":       {"post_id"},
+	"linkedin":       {"post_id"},
+	"instagram":      {"media_id"},
+	"tiktok":         {"publish_id"},
+	"mysql":          {"rows_affected", "last_insert_id"},
+	"mariadb":        {"rows_affected", "last_insert_id"},
+	"sqlite":         {"rows_affected", "last_insert_id"},
+	"mssql":          {"rows_affected"},
+	"oracle":         {"rows_affected"},
+	"snowflake":      {"rows_affected"},
+	"pgvector":       {"rows_affected"},
+	"mongodb":        {"id", "matched", "modified", "upserted", "deleted"},
+	"elasticsearch":  {"id", "index", "version", "result"},
+	"kafka":          {"topic", "partition", "offset"},
+	"nats":           {"stream", "sequence", "duplicate"},
+	"pulsar":         {"message_id"},
+	"pubsub":         {"message_id"},
+	"kinesis":        {"shard_id", "sequence_number"},
+	"rabbitmq_queue": {"confirmed", "routing_key"},
+	"http":           {"status_code", "body"},
+	"salesforce":     {"id", "created", "status_code"},
+	"servicenow":     {"sys_id", "number"},
+	"dynamics365":    {"id", "status_code"},
+	"googlesheets":   {"updated_range", "updated_rows"},
+	"file":           {"path", "size"},
+	"ftp":            {"path", "size"},
+	"s3":             {"bucket", "key", "etag", "size", "version_id"},
+	"s3-parquet":     {"bucket", "key", "etag"},
 }
 
 // panmailAnswerKeys is what a panmail send answers, by channel.
@@ -132,17 +182,15 @@ func resolveAnswerShape(node *storage.WorkflowNode, sinkType string, cfg hermod.
 	}
 	node.Config["_answer_field"] = field
 
-	var keys []string
-	switch sinkType {
-	case "panmail":
+	keys := answerKeysByType[sinkType]
+	if sinkType == "panmail" {
 		channel := strings.ToLower(cfg["channel"])
 		if keys = panmailAnswerKeys[channel]; keys == nil {
 			keys = panmailAnswerKeys["email"]
 		}
-	case "telegram":
-		keys = []string{"message_id", "chat_id", "date"}
 	}
-	node.Config["_answer_keys"] = keys
+	// A copy: the node is the workflow's, the table is shared.
+	node.Config["_answer_keys"] = slices.Clone(keys)
 }
 
 // previewedByWrite are the kinds of sink whose answer a preview shows by

@@ -27,4 +27,4 @@ func (s *GoogleSheetsSink) WriteAnswer(ctx context.Context, msg hermod.Message) 
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *GoogleSheetsSink) AnswerField() string { return "row" }
+func (s *GoogleSheetsSink) AnswerField() string { return "record" }

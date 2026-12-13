@@ -29,7 +29,7 @@ func (s *ElasticsearchSink) WriteAnswer(ctx context.Context, msg hermod.Message)
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *ElasticsearchSink) AnswerField() string { return "document" }
+func (s *ElasticsearchSink) AnswerField() string { return "row" }
 
 // documentReply is the part of an index or delete reply worth passing on.
 type documentReply struct {

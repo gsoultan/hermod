@@ -27,4 +27,4 @@ func (s *S3ParquetSink) WriteAnswer(ctx context.Context, msg hermod.Message) (ma
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *S3ParquetSink) AnswerField() string { return "object" }
+func (s *S3ParquetSink) AnswerField() string { return "stored" }

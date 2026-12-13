@@ -26,4 +26,4 @@ func (s *PulsarSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[s
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *PulsarSink) AnswerField() string { return "message" }
+func (s *PulsarSink) AnswerField() string { return "published" }

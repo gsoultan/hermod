@@ -31,7 +31,7 @@ func (s *S3Sink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[strin
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *S3Sink) AnswerField() string { return "object" }
+func (s *S3Sink) AnswerField() string { return "stored" }
 
 // reportObject records where PutObject stored the object.
 func reportObject(ctx context.Context, bucket, key string, size int64, out *s3.PutObjectOutput) {

@@ -27,4 +27,4 @@ func (s *MongoDBSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *MongoDBSink) AnswerField() string { return "document" }
+func (s *MongoDBSink) AnswerField() string { return "row" }

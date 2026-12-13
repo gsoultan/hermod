@@ -27,7 +27,7 @@ func (s *Sink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *Sink) AnswerField() string { return "vector" }
+func (s *Sink) AnswerField() string { return "row" }
 
 // reportKeys records the keys Insert returned in the write's answer slot.
 func reportKeys(ctx context.Context, keys entity.Column) {

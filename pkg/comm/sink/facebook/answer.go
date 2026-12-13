@@ -26,4 +26,4 @@ func (s *FacebookSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *FacebookSink) AnswerField() string { return "post" }
+func (s *FacebookSink) AnswerField() string { return "sent" }

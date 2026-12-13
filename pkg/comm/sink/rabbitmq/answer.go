@@ -27,4 +27,4 @@ func (s *RabbitMQQueueSink) WriteAnswer(ctx context.Context, msg hermod.Message)
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *RabbitMQQueueSink) AnswerField() string { return "message" }
+func (s *RabbitMQQueueSink) AnswerField() string { return "published" }

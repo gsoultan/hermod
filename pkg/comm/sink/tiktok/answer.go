@@ -26,4 +26,4 @@ func (s *TikTokSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[s
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *TikTokSink) AnswerField() string { return "post" }
+func (s *TikTokSink) AnswerField() string { return "sent" }

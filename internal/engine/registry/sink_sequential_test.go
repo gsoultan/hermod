@@ -147,8 +147,14 @@ func TestResolveAnswerShape(t *testing.T) {
 		{"panmail", "", "", "sent", 2},
 		{"panmail", " receipt ", "push", "sent", 2},
 		{"postgres", "", "", "row", 0},
-		{"http", "", "", "answer", 0},
+		{"http", "", "", "response", 2},
 		{"telegram", "", "", "sent", 3},
+		{"kafka", "", "", "published", 3},
+		{"mysql", "", "", "row", 2},
+		{"s3", "", "", "stored", 5},
+		{"salesforce", "", "", "record", 3},
+		{"twitter", "", "", "sent", 1},
+		{"stdout", "", "", "answer", 0},
 	} {
 		node := &storage.WorkflowNode{Type: "sink", Config: map[string]any{"answerField": tc.named}}
 		resolveAnswerShape(node, tc.typ, hermod.StringMap{"channel": tc.channel})

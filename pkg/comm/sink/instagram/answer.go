@@ -26,4 +26,4 @@ func (s *InstagramSink) WriteAnswer(ctx context.Context, msg hermod.Message) (ma
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *InstagramSink) AnswerField() string { return "post" }
+func (s *InstagramSink) AnswerField() string { return "sent" }

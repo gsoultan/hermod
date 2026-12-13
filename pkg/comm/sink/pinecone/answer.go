@@ -26,7 +26,7 @@ func (s *Sink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *Sink) AnswerField() string { return "vector" }
+func (s *Sink) AnswerField() string { return "row" }
 
 // reportUpsert records the upsert reply in the write's answer slot. The body
 // is read only when someone asked; an undecodable reply still reports the id.

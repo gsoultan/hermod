@@ -27,4 +27,4 @@ func (s *KinesisSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *KinesisSink) AnswerField() string { return "record" }
+func (s *KinesisSink) AnswerField() string { return "published" }

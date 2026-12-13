@@ -27,4 +27,4 @@ func (s *FTPSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[stri
 }
 
 // AnswerField is where the answer goes when the workflow names no field.
-func (s *FTPSink) AnswerField() string { return "file" }
+func (s *FTPSink) AnswerField() string { return "stored" }
