@@ -213,6 +213,9 @@ find a claim that outruns the code, fix the claim.
   answered by the server, and the TypeScript one in `transformationUtils.ts` is
   dead code. `testdata/functions/` is its contract; `split` shares `SplitText`
   with Data Conversion's Array target.
+- [panmail: email, push and WhatsApp channels](panmail_channels.md) — one sink, a
+  `channel` key; why the email key must never change, why push/WhatsApp always
+  forward a derived key, and why JSON fields are rendered value by value.
 - [panmail: templated routing fields](panmail_templated_routing_fields.md) — why
   templating `base_url`/`api_key` turns the SDK client into a per-message
   resource and its cache into a map keyed by row data, the mandatory
