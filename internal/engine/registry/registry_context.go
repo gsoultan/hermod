@@ -123,12 +123,12 @@ func (r *Registry) WriteSinkInline(ctx context.Context, workflowID, nodeID strin
 		return interfaces.InlineWrite{}, false, nil
 	}
 	res, err := ae.engine.WriteInline(ctx, idx, msg, wantAnswer)
-	return interfaces.InlineWrite{
-		Answer:      res.Answer,
-		AnswerField: hermod.AnswerFieldOf(ae.sinks[idx]),
-		Attempts:    res.Attempts,
-		Duration:    res.Duration,
-	}, true, err
+	out := interfaces.InlineWrite{Answer: res.Answer, Attempts: res.Attempts, Duration: res.Duration}
+	// Only an answer, or a failure some output takes, goes under a field.
+	if wantAnswer || err != nil {
+		out.AnswerField = hermod.AnswerFieldOf(ae.sinks[idx])
+	}
+	return out, true, err
 }
 
 var _ interfaces.SinkPreviewer = (*Registry)(nil)

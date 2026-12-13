@@ -177,3 +177,17 @@ func TestWriteInlineHonoursTheCircuitBreaker(t *testing.T) {
 		t.Errorf("err %v, writes %d -> %d; an open breaker must stop the call", err, writes, snk.writes)
 	}
 }
+
+// A sequential sink with nothing after it asks for no answer. Its write goes
+// through the engine for the sink's retries and breaker, and must stay as
+// cheap as calling the sink: no allocation per message.
+func BenchmarkWriteInlineWithoutAnswer(b *testing.B) {
+	e := inlineEngine(&writeOnly{}, 3)
+	msg := inlineMsg()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := e.WriteInline(b.Context(), 0, msg, false); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

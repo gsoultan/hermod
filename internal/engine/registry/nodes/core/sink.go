@@ -46,24 +46,24 @@ func (e *SinkExecutor) Execute(ctx context.Context, nctx interfaces.NodeContext,
 	if !ok {
 		return nil, "error", fmt.Errorf("sink not found: %s", node.ID)
 	}
-	field := answerField(node, res.AnswerField)
 	if err != nil {
 		if handled, _ := node.Config["_failed_routed"].(bool); handled {
 			// The Failed output takes it from here, and the traversal logs it.
-			msg.SetData(field, hermod.FailureAnswer(err, res.Attempts))
+			msg.SetData(answerField(node, res.AnswerField), hermod.FailureAnswer(err, res.Attempts))
 			return []hermod.Message{msg}, "error", err
 		}
 		nctx.BroadcastLog(workflowID, "ERROR", fmt.Sprintf("Sequential sink %s failed: %v", node.ID, err), msg.ID())
 		return []hermod.Message{msg}, "error", err
 	}
 	if chained {
-		msg.SetData(field, withCommonAnswer(res))
+		msg.SetData(answerField(node, res.AnswerField), withCommonAnswer(res))
 	}
 	return []hermod.Message{msg}, "success", nil
 }
 
 // writeInline writes through the engine when the context offers it, so the
-// sink's retries apply, and otherwise calls the sink once.
+// sink's retries apply, and otherwise calls the sink once. A write nothing
+// continues after is only the write: no clock reads and no answer lookup.
 func writeInline(ctx context.Context, nctx interfaces.NodeContext, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
 	if w, ok := nctx.(interfaces.InlineSinkWriter); ok {
 		return w.WriteSinkInline(ctx, workflowID, nodeID, msg, wantAnswer)
@@ -72,10 +72,18 @@ func writeInline(ctx context.Context, nctx interfaces.NodeContext, workflowID, n
 	if !ok {
 		return interfaces.InlineWrite{}, false, nil
 	}
-	res := interfaces.InlineWrite{AnswerField: hermod.AnswerFieldOf(sink), Attempts: 1}
+	res := interfaces.InlineWrite{Attempts: 1}
+	if !wantAnswer {
+		err := sink.Write(ctx, msg)
+		if err != nil {
+			res.AnswerField = hermod.AnswerFieldOf(sink)
+		}
+		return res, true, err
+	}
+	res.AnswerField = hermod.AnswerFieldOf(sink)
 	start := time.Now()
 	var err error
-	res.Answer, err = hermod.WriteWithAnswer(ctx, sink, msg, wantAnswer)
+	res.Answer, err = hermod.WriteWithAnswer(ctx, sink, msg, true)
 	res.Duration = time.Since(start)
 	return res, true, err
 }
