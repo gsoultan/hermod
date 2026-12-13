@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { SegmentedControl, Textarea, TextInput } from '@mantine/core';
+import { SegmentedControl, Textarea } from '@mantine/core';
+import { TextInput } from '@/components/shared/ReferenceInputs';
 import { IconAdjustmentsHorizontal, IconBell, IconTarget } from '@tabler/icons-react';
 import { FormRow } from '@/components/common/FormRow';
 import { PanmailChoice } from './PanmailChoice';
@@ -156,7 +157,7 @@ export function PanmailPushFields({ config, updateConfig }: Props) {
       <PanmailSection
         icon={<IconAdjustmentsHorizontal size="1rem" />}
         title="Push options"
-        hint="All optional, and each can be a variable. A retry is answered with the first push, never sent twice."
+        hint="All optional; each can be a variable or a secret. A retry is answered with the first push, never sent twice."
       >
         <FormRow cols={2}>
           <TextInput

@@ -1,4 +1,5 @@
-import { Badge, Group, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Badge, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { TextInput } from '@/components/shared/ReferenceInputs';
 import { IconSend, IconTemplate, IconUsers } from '@tabler/icons-react';
 import { FormRow } from '@/components/common/FormRow';
 import { PanmailChoice } from './PanmailChoice';
@@ -35,7 +36,7 @@ export function PanmailWhatsAppFields({ config, updateConfig }: Props) {
       <PanmailSection
         icon={<IconTemplate size="1rem" />}
         title="Template"
-        hint="An approved template of the sending number. Every field here can be a variable, so the row can pick the template."
+        hint="An approved template of the sending number. Every field here can be a variable or a secret (the key button inserts one)."
       >
         <FormRow cols={2}>
           <TextInput
