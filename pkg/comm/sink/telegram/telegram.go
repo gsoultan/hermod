@@ -63,11 +63,12 @@ type sentMessage struct {
 	} `json:"chat"`
 }
 
-// SendReceipt is Write that also returns what Telegram answered, as plain
+// WriteAnswer is Write that also returns what Telegram answered, as plain
 // values for a message's data. The message id is what editMessageText and
-// deleteMessage need later, so a step that sends and carries on can store it.
-// Ids are strings, as a chat id overflows a JavaScript number.
-func (s *TelegramSink) SendReceipt(ctx context.Context, msg hermod.Message) (map[string]any, error) {
+// deleteMessage need later, so a sink that continues after its write passes
+// it on. Ids are strings, as a chat id overflows a JavaScript number. It
+// implements hermod.AnsweringSink.
+func (s *TelegramSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
 	var answer sentMessage
 	if err := s.send(ctx, msg, &answer); err != nil {
 		return nil, err
@@ -84,6 +85,9 @@ func (s *TelegramSink) SendReceipt(ctx context.Context, msg hermod.Message) (map
 		"date":       answer.Date,
 	}, nil
 }
+
+// AnswerField is where the answer goes when the workflow names no field.
+func (s *TelegramSink) AnswerField() string { return "sent" }
 
 func (s *TelegramSink) send(ctx context.Context, msg hermod.Message, out any) error {
 	if msg == nil {

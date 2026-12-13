@@ -11,24 +11,27 @@
 package telegram
 
 import (
+	"github.com/gsoultan/hermod"
 	"testing"
 
 	"github.com/gsoultan/hermod/pkg/comm/message"
 )
 
-// SendReceipt is Write that also returns what Telegram answered — the
-// message id is what editMessageText and deleteMessage need later — so a step
-// that sends and carries on can store it next to the row.
-func TestSendReceiptReturnsTelegramsAnswer(t *testing.T) {
+// WriteAnswer is Write that also returns what Telegram answered — the
+// message id is what editMessageText and deleteMessage need later — so a sink
+// that continues after its write can pass it on for a later step to store.
+var _ hermod.AnsweringSink = (*TelegramSink)(nil)
+
+func TestWriteAnswerReturnsTelegramsAnswer(t *testing.T) {
 	srv := fakeBotAPI(t, map[string]string{"sendMessage": `{"ok":true,"result":{"message_id":321,"date":1765600000,"message_thread_id":7,"chat":{"id":-1004,"type":"supergroup"}}}`}, nil)
 	s := NewTelegramSink("123:abc", "-1004", nil)
 	s.SetBaseURL(srv.URL)
 	msg := message.AcquireMessage()
 	defer message.ReleaseMessage(msg)
 	msg.SetPayload([]byte("hello"))
-	got, err := s.SendReceipt(t.Context(), msg)
+	got, err := s.WriteAnswer(t.Context(), msg)
 	if err != nil {
-		t.Fatalf("SendReceipt: %v", err)
+		t.Fatalf("WriteAnswer: %v", err)
 	}
 	want := map[string]any{"channel": "telegram", "message_id": "321", "chat_id": "-1004", "thread_id": "7", "date": int64(1765600000)}
 	for key, v := range want {
@@ -38,14 +41,14 @@ func TestSendReceiptReturnsTelegramsAnswer(t *testing.T) {
 	}
 }
 
-func TestSendReceiptReportsARefusal(t *testing.T) {
+func TestWriteAnswerReportsARefusal(t *testing.T) {
 	srv := fakeBotAPI(t, map[string]string{"sendMessage": `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`}, nil)
 	s := NewTelegramSink("123:abc", "5", nil)
 	s.SetBaseURL(srv.URL)
 	msg := message.AcquireMessage()
 	defer message.ReleaseMessage(msg)
 	msg.SetPayload([]byte("hello"))
-	if _, err := s.SendReceipt(t.Context(), msg); err == nil {
-		t.Fatal("SendReceipt succeeded on a refusal")
+	if _, err := s.WriteAnswer(t.Context(), msg); err == nil {
+		t.Fatal("WriteAnswer succeeded on a refusal")
 	}
 }

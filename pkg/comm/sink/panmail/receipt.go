@@ -81,12 +81,16 @@ func (r Receipt) Fields() map[string]any {
 	}
 }
 
-// SendReceipt is Send with the receipt as Fields: what a workflow step that
-// sends and carries on writes into the message.
-func (s *Sink) SendReceipt(ctx context.Context, msg hermod.Message) (map[string]any, error) {
+// WriteAnswer is Send with the receipt as Fields: what a sink node that
+// continues after its write passes on to the steps after it. It implements
+// hermod.AnsweringSink.
+func (s *Sink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
 	receipt, err := s.Send(ctx, msg)
 	if err != nil {
 		return nil, err
 	}
 	return receipt.Fields(), nil
 }
+
+// AnswerField is where the answer goes when the workflow names no field.
+func (s *Sink) AnswerField() string { return "sent" }

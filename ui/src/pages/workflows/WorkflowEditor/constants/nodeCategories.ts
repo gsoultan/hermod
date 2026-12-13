@@ -9,7 +9,7 @@ import {
   IconSparkles, IconTextScan2, IconTags, IconFileDescription, IconLanguage, IconVector, IconDatabaseSearch, IconRobot, IconBrain, IconSchool,
   IconLayoutList, IconStack2, IconArrowsMaximize, IconBraces, IconTemplate, IconGitCompare, IconFileSearch, IconMapPin,
   IconScale, IconBinary, IconChartHistogram, IconTimeline, IconAlertTriangle, IconBolt, IconMessageCheck,
-  IconBoxMultiple, IconLogin, IconLogout, IconCpu, IconFingerprint, IconSend,
+  IconBoxMultiple, IconLogin, IconLogout, IconCpu, IconFingerprint,
 } from '@tabler/icons-react';
 
 export const NODE_CATEGORIES = [
@@ -78,7 +78,6 @@ export const NODE_CATEGORIES = [
       { type: 'transformation', refId: 'new', label: 'Redis Lookup', subType: 'redis_lookup', icon: IconBolt, color: 'teal', description: 'Read a key from Redis and merge it' },
       { type: 'transformation', refId: 'new', label: 'Redis Set', subType: 'redis_set', icon: IconBolt, color: 'teal', description: 'Write a Redis key and pass the record on' },
       { type: 'transformation', refId: 'new', label: 'Panmail Providers', subType: 'panmail_providers', icon: IconMail, color: 'teal', description: 'List a panmail tenant\'s email providers' },
-      { type: 'transformation', refId: 'new', label: 'Send and Record', subType: 'send_record', icon: IconSend, color: 'teal', description: 'Send via panmail or Telegram and keep the reply', defaults: { targetField: 'sent', onRefusal: 'fail' } as Record<string, unknown> },
       { type: 'transformation', refId: 'new', label: 'Metis Decision', subType: 'metis_decide', icon: IconSitemap, color: 'teal', description: 'Run a Metis decision table (DMN) on the record', defaults: { targetField: 'decision', inputs: [{ name: '', field: '' }] } as Record<string, unknown> },
       { type: 'transformation', refId: 'new', label: 'Pipeline', subType: 'pipeline', icon: IconPlaylist, color: 'teal', description: 'Compose multiple steps' },
       { type: 'transformation', refId: 'new', label: 'Lua Script', subType: 'lua', icon: IconCode, color: 'teal', description: 'Custom logic with Lua' },

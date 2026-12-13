@@ -12,7 +12,6 @@ export function transformationLabel(transType: string | undefined): string {
     case 'redis_lookup': return 'Redis Lookup';
     case 'redis_set': return 'Redis Set';
     case 'panmail_providers': return 'Panmail Providers';
-    case 'send_record': return 'Send and Record';
     case 'metis_decide': return 'Metis Decision';
     case 'fuzzy_lookup': return 'Fuzzy Lookup';
     case 'char_map': return 'Char Map';

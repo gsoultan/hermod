@@ -12,7 +12,10 @@ package panmail
 
 import (
 	"context"
+	"fmt"
+	"github.com/gsoultan/hermod"
 	"net/http"
+	"sync"
 	"testing"
 )
 
@@ -108,18 +111,67 @@ func TestReceipt_FieldsArePlainValues(t *testing.T) {
 	}
 }
 
-// SendReceipt is the shape the send step reads: Send's receipt as Fields.
-func TestSendReceipt_IsTheReceiptsFields(t *testing.T) {
+// The sink answers a continuing sink node with Send's receipt as Fields,
+// under "sent" unless the workflow names another field.
+var _ hermod.AnsweringSink = (*Sink)(nil)
+
+func TestWriteAnswer_IsTheReceiptsFields(t *testing.T) {
 	srv, _ := channelGateway(t, sendPushPath, pushAccepted)
 	sink, err := New(pushConfig(srv.URL), nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	got, err := sink.SendReceipt(context.Background(), channelMessage())
+	got, err := sink.WriteAnswer(context.Background(), channelMessage())
 	if err != nil {
-		t.Fatalf("SendReceipt: %v", err)
+		t.Fatalf("WriteAnswer: %v", err)
 	}
 	if got["message_id"] != "push-1" || got["channel"] != "push" {
 		t.Errorf("fields = %v", got)
+	}
+	if f := sink.AnswerField(); f != "sent" {
+		t.Errorf("AnswerField = %q, want sent", f)
+	}
+}
+
+// A continuing sink is written from many records at once (up to the engine's
+// in-flight limit), all through one Sink. Every caller must get its own
+// answer, with no shared state between the sends.
+func TestWriteAnswer_IsSafeFromManyGoroutines(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  func(string) Config
+		path string
+		ok   func(http.ResponseWriter)
+	}{
+		{"push", pushConfig, sendPushPath, pushAccepted},
+		{"whatsapp", whatsAppConfig, sendWhatsAppPath, whatsAppAccepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := channelGateway(t, tc.path, tc.ok)
+			sink, err := New(tc.cfg(srv.URL), nil)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			var wg sync.WaitGroup
+			errs := make(chan error, 32)
+			for i := range 32 {
+				wg.Go(func() {
+					msg := channelMessage()
+					msg.id = fmt.Sprintf("ord-%d", i)
+					got, err := sink.WriteAnswer(t.Context(), msg)
+					if err == nil && (got["message_id"] == "" || got["channel"] != tc.name) {
+						err = fmt.Errorf("answer %v", got)
+					}
+					if err != nil {
+						errs <- err
+					}
+				})
+			}
+			wg.Wait()
+			close(errs)
+			for err := range errs {
+				t.Error(err)
+			}
+		})
 	}
 }
