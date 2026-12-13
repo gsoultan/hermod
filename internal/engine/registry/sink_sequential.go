@@ -144,3 +144,8 @@ func resolveAnswerShape(node *storage.WorkflowNode, sinkType string, cfg hermod.
 	}
 	node.Config["_answer_keys"] = keys
 }
+
+// previewedByWrite are the kinds of sink whose answer a preview shows by
+// writing and rolling back (hermod.PreviewingSink). A preview builds the sink
+// only for these, so it opens no connection for a sink that cannot.
+var previewedByWrite = map[string]bool{"postgres": true, "yugabyte": true}

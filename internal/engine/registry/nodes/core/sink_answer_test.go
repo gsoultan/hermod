@@ -19,6 +19,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
 // writerCtx writes through the engine, as the registry does.
@@ -126,4 +127,64 @@ func TestAnUnhandledFailureLeavesTheRecordAlone(t *testing.T) {
 	if len(w.logs) != 1 {
 		t.Errorf("logs %v; want the one ERROR line as before", w.logs)
 	}
+}
+
+// previewCtx can show the row a rolled-back write would store.
+type previewCtx struct {
+	sinkCtx
+	answer map[string]any
+	err    error
+	asked  int
+}
+
+func (p *previewCtx) PreviewSinkAnswer(context.Context, string, *storage.WorkflowNode, hermod.Message) (map[string]any, bool, error) {
+	p.asked++
+	return p.answer, true, p.err
+}
+
+// A preview of a continuing sink that can roll a write back shows the real
+// answer, not a sample: the steps after a database sink are set up against
+// the row's real columns.
+func TestAPreviewShowsTheRolledBackAnswer(t *testing.T) {
+	p := &previewCtx{answer: map[string]any{"id": int64(7), "status": "new"}}
+	ctx := sandboxed(t)
+	out, status, err := (&SinkExecutor{}).Execute(ctx, p, "wf", chainedNode(map[string]any{"_answer_field": "row"}), testMessage(t))
+	if err != nil || status != "success" {
+		t.Fatalf("status %q, err %v", status, err)
+	}
+	row, _ := out[0].Data()["row"].(map[string]any)
+	if row["id"] != int64(7) || row["status"] != "new" || row["preview"] != true {
+		t.Errorf("row = %v", row)
+	}
+}
+
+// A rolled-back write that fails shows the failure the run would meet.
+func TestAPreviewShowsARolledBackFailure(t *testing.T) {
+	p := &previewCtx{err: errors.New(`duplicate key value violates unique constraint "orders_pkey"`)}
+	node := chainedNode(map[string]any{"_answer_field": "row", "_failed_routed": true})
+	out, status, err := (&SinkExecutor{}).Execute(sandboxed(t), p, "wf", node, testMessage(t))
+	if err == nil || status != "error" {
+		t.Fatalf("status %q, err %v", status, err)
+	}
+	if row, _ := out[0].Data()["row"].(map[string]any); row["error_code"] != "failed" {
+		t.Errorf("row = %v", row)
+	}
+}
+
+// A sink with nothing after it is not previewed against its database.
+func TestAPreviewOfASinkWithNothingAfterItDoesNotTouchTheDatabase(t *testing.T) {
+	p := &previewCtx{}
+	if _, _, err := (&SinkExecutor{}).Execute(sandboxed(t), p, "wf", sinkNode(true), testMessage(t)); err != nil {
+		t.Fatal(err)
+	}
+	if p.asked != 0 {
+		t.Errorf("asked the sink %d time(s)", p.asked)
+	}
+}
+
+func sandboxed(t *testing.T) context.Context {
+	t.Helper()
+	sb := sqlutil.NewSandbox(t.Context())
+	t.Cleanup(func() { _ = sb.Rollback() })
+	return sqlutil.WithSandbox(t.Context(), sb)
 }

@@ -192,3 +192,12 @@ func capText(s string) string {
 	}
 	return s[:cut]
 }
+
+// PreviewingSink is an optional interface for a sink that can show the
+// answer a write would give without keeping the write: it writes inside a
+// transaction it then rolls back. The editor's preview uses it for a sink
+// that continues after its write, so the steps after it see the real shape.
+type PreviewingSink interface {
+	Sink
+	PreviewAnswer(ctx context.Context, msg Message) (map[string]any, error)
+}

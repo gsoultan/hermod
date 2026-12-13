@@ -85,6 +85,14 @@ type InlineSinkWriter interface {
 	WriteSinkInline(ctx context.Context, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (res InlineWrite, ok bool, err error)
 }
 
+// SinkPreviewer is a NodeContext that can show, in a preview, the answer a
+// sink node's write would give, by writing and rolling back
+// (hermod.PreviewingSink). ok is false when the node's sink cannot do that,
+// and the preview shows a sample instead.
+type SinkPreviewer interface {
+	PreviewSinkAnswer(ctx context.Context, workflowID string, node *storage.WorkflowNode, msg hermod.Message) (answer map[string]any, ok bool, err error)
+}
+
 // InlineWrite is what an inline write reports.
 type InlineWrite struct {
 	// Answer is what the destination answered, or nil.

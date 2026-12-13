@@ -38,7 +38,7 @@ func (e *SinkExecutor) Execute(ctx context.Context, nctx interfaces.NodeContext,
 	// so a simulation of a live workflow delivered its sample to the real
 	// destination. The preview follows the branch a landed write takes.
 	if sqlutil.Sandboxed(ctx) {
-		return previewWrite(ctx, node, msg)
+		return previewWrite(ctx, nctx, workflowID, node, msg)
 	}
 
 	chained, _ := node.Config["_chained"].(bool)
@@ -112,7 +112,7 @@ func withCommonAnswer(res interfaces.InlineWrite) map[string]any {
 // steps after it get a sample answer in the shape a run gives, or, when the
 // preview makes writes fail, the failure a run would pass down the Failed
 // output.
-func previewWrite(ctx context.Context, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {
+func previewWrite(ctx context.Context, nctx interfaces.NodeContext, workflowID string, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {
 	field := answerField(node, "")
 	if hermod.FailsWrites(ctx) {
 		if handled, _ := node.Config["_failed_routed"].(bool); handled {
@@ -120,15 +120,36 @@ func previewWrite(ctx context.Context, node *storage.WorkflowNode, msg hermod.Me
 		}
 		return []hermod.Message{msg}, "error", hermod.ErrPreviewFailure
 	}
-	if chained, _ := node.Config["_chained"].(bool); chained {
-		keys, _ := node.Config["_answer_keys"].([]string)
-		sample := make(map[string]any, len(keys))
-		for _, k := range keys {
-			sample[k] = "preview"
-		}
-		answer := withCommonAnswer(interfaces.InlineWrite{Answer: sample, Attempts: 1})
-		answer["preview"] = true
-		msg.SetData(field, answer)
+	chained, _ := node.Config["_chained"].(bool)
+	if !chained {
+		return []hermod.Message{msg}, "success", nil
 	}
+	answer, err := previewAnswer(ctx, nctx, workflowID, node, msg)
+	if err != nil {
+		if handled, _ := node.Config["_failed_routed"].(bool); handled {
+			msg.SetData(field, hermod.FailureAnswer(err, 1))
+		}
+		return []hermod.Message{msg}, "error", err
+	}
+	answer = withCommonAnswer(interfaces.InlineWrite{Answer: answer, Attempts: 1})
+	answer["preview"] = true
+	msg.SetData(field, answer)
 	return []hermod.Message{msg}, "success", nil
+}
+
+// previewAnswer is the answer a preview shows: the one a rolled-back write
+// gave, when the sink can do that, else sample values for the keys the sink
+// answers with.
+func previewAnswer(ctx context.Context, nctx interfaces.NodeContext, workflowID string, node *storage.WorkflowNode, msg hermod.Message) (map[string]any, error) {
+	if p, ok := nctx.(interfaces.SinkPreviewer); ok {
+		if answer, ok, err := p.PreviewSinkAnswer(ctx, workflowID, node, msg); ok {
+			return answer, err
+		}
+	}
+	keys, _ := node.Config["_answer_keys"].([]string)
+	sample := make(map[string]any, len(keys))
+	for _, k := range keys {
+		sample[k] = "preview"
+	}
+	return sample, nil
 }
