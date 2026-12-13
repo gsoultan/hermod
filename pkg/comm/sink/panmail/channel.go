@@ -10,8 +10,6 @@
 
 package panmail
 
-import "time"
-
 // Channel is what the gateway delivers a message as.
 type Channel string
 
@@ -41,6 +39,7 @@ type PushConfig struct {
 
 	// Platform is what the tokens are for: android, ios or web. It is
 	// reported back in delivery events, not sent to FCM, so it may be blank.
+	// Like AndroidPriority and TTL it may be a template, checked per message.
 	Platform string
 
 	Title    string
@@ -63,9 +62,9 @@ type PushConfig struct {
 	// webhook.
 	RecipientID string
 
-	// TTL is how long FCM keeps trying, in whole seconds. Zero takes the
-	// provider's.
-	TTL time.Duration
+	// TTL is how long FCM keeps trying: a Go duration in whole seconds, such
+	// as 1h, or a bare number of seconds. Blank takes the provider's.
+	TTL string
 }
 
 // WhatsAppConfig is a WhatsApp sink's message: an approved template of the
@@ -84,7 +83,8 @@ type WhatsAppConfig struct {
 	// Values fill the template's {{1}}, {{2}}… in order.
 	Values []string
 
-	// Mode is "direct" (the default) or "bulk", a single Qontak broadcast.
+	// Mode is "direct" (the default) or "bulk", a single Qontak broadcast. It
+	// may be a template, checked per message, like HeaderFormat.
 	Mode string
 
 	// SendName labels the send in the gateway, for finding it later.

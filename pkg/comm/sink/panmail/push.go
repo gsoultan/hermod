@@ -14,6 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +34,9 @@ var pushPlatforms = map[string]sdk.PushPlatform{
 // pushPlan is a push sink's message, checked once when the sink is built.
 type pushPlan struct {
 	cfg      PushConfig
-	platform sdk.PushPlatform
+	platform choice[sdk.PushPlatform]
+	priority choice[string]
+	ttl      choice[time.Duration]
 	data     fieldTemplates
 }
 
@@ -49,18 +53,17 @@ func newPushPlan(cfg PushConfig) (*pushPlan, error) {
 	if targets != 1 {
 		return nil, errors.New("panmail sink: a push needs exactly one target — device tokens, a topic or a condition")
 	}
-	platform, ok := pushPlatforms[strings.ToLower(strings.TrimSpace(cfg.Platform))]
-	if !ok {
-		return nil, fmt.Errorf("panmail sink: push platform %q is not android, ios or web", cfg.Platform)
+	platform, err := newChoice("push platform", cfg.Platform, parsePlatform)
+	if err != nil {
+		return nil, err
 	}
-	switch strings.ToLower(strings.TrimSpace(cfg.AndroidPriority)) {
-	case "", "normal", "high":
-		cfg.AndroidPriority = strings.ToLower(strings.TrimSpace(cfg.AndroidPriority))
-	default:
-		return nil, fmt.Errorf("panmail sink: android priority %q is not normal or high", cfg.AndroidPriority)
+	priority, err := newChoice("android priority", cfg.AndroidPriority, parsePriority)
+	if err != nil {
+		return nil, err
 	}
-	if cfg.TTL < 0 || cfg.TTL%time.Second != 0 {
-		return nil, fmt.Errorf("panmail sink: a push ttl is whole seconds, not %v", cfg.TTL)
+	ttl, err := newChoice("push ttl", cfg.TTL, parseTTL)
+	if err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(cfg.Title) == "" && strings.TrimSpace(cfg.Body) == "" && strings.TrimSpace(cfg.DataJSON) == "" {
 		return nil, errors.New("panmail sink: a push needs a title, a body or data, or there is nothing to deliver")
@@ -81,7 +84,7 @@ func newPushPlan(cfg PushConfig) (*pushPlan, error) {
 	if err := checkTemplates(fields); err != nil {
 		return nil, err
 	}
-	return &pushPlan{cfg: cfg, platform: platform, data: data}, nil
+	return &pushPlan{cfg: cfg, platform: platform, priority: priority, ttl: ttl, data: data}, nil
 }
 
 // composePush renders the push for one message.
@@ -89,13 +92,14 @@ func (s *Sink) composePush(msg hermod.Message, providerID string, metadata map[s
 	p := s.push
 	data := renderData(msg)
 
-	push := sdk.Push{
-		ProviderID:      providerID,
-		AndroidPriority: p.cfg.AndroidPriority,
-		TTL:             p.cfg.TTL,
-		Metadata:        metadata,
-	}
+	push := sdk.Push{ProviderID: providerID, Metadata: metadata}
 	var err error
+	if push.AndroidPriority, err = p.priority.resolve(s, data); err != nil {
+		return pushOut{}, err
+	}
+	if push.TTL, err = p.ttl.resolve(s, data); err != nil {
+		return pushOut{}, err
+	}
 	field := func(name, tmpl string) string {
 		if err != nil {
 			return ""
@@ -130,7 +134,10 @@ func (s *Sink) composePush(msg hermod.Message, providerID string, metadata map[s
 // refused, not sent to nobody — or worse, to a topic of "<no value>".
 func (s *Sink) pushTarget(push *sdk.Push, data map[string]any) error {
 	p := s.push
-	var err error
+	platform, err := p.platform.resolve(s, data)
+	if err != nil {
+		return err
+	}
 	switch {
 	case len(p.cfg.Tokens) > 0:
 		tokens, err := s.renderRecipients("device token", p.cfg.Tokens, data)
@@ -142,7 +149,7 @@ func (s *Sink) pushTarget(push *sdk.Push, data map[string]any) error {
 			return errors.New("panmail sink: the device token templates rendered no token for this message, so there is nothing to push to")
 		}
 		for _, token := range tokens {
-			push.Devices = append(push.Devices, sdk.PushDevice{Token: token, Platform: p.platform})
+			push.Devices = append(push.Devices, sdk.PushDevice{Token: token, Platform: platform})
 		}
 	case strings.TrimSpace(p.cfg.Topic) != "":
 		push.Topic, err = s.renderRequired("push topic", p.cfg.Topic, data)
@@ -171,6 +178,47 @@ func (p pushOut) gatewayKey(key string) (string, bool) { return channelGatewayKe
 func (pushOut) keyRequired() bool { return true }
 
 func (pushOut) noun() string { return "push" }
+
+// parsePlatform reads a push platform.
+func parsePlatform(v string) (sdk.PushPlatform, error) {
+	platform, ok := pushPlatforms[strings.ToLower(v)]
+	if !ok {
+		return "", fmt.Errorf("push platform %q is not android, ios or web", v)
+	}
+	return platform, nil
+}
+
+// parsePriority reads an Android priority.
+func parsePriority(v string) (string, error) {
+	switch v = strings.ToLower(v); v {
+	case "", "normal", "high":
+		return v, nil
+	}
+	return "", fmt.Errorf("android priority %q is not normal or high", v)
+}
+
+// maxTTLSeconds keeps a number of seconds inside a time.Duration.
+const maxTTLSeconds = math.MaxInt64 / int64(time.Second)
+
+// parseTTL reads a push TTL: a Go duration such as 1h, or a bare number of
+// seconds, which is how a row usually holds one.
+func parseTTL(v string) (time.Duration, error) {
+	if v == "" {
+		return 0, nil
+	}
+	ttl, err := time.ParseDuration(v)
+	if err != nil {
+		seconds, nerr := strconv.ParseInt(v, 10, 64)
+		if nerr != nil || seconds > maxTTLSeconds {
+			return 0, fmt.Errorf("push ttl %q is not a duration such as 1h or a number of seconds", v)
+		}
+		ttl = time.Duration(seconds) * time.Second
+	}
+	if ttl < 0 || ttl%time.Second != 0 {
+		return 0, fmt.Errorf("a push ttl is whole seconds, not %v", ttl)
+	}
+	return ttl, nil
+}
 
 // nonBlank drops blank entries, so a list the form saved as "" is no list.
 func nonBlank(in []string) []string {

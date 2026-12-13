@@ -49,20 +49,35 @@ permanent failure no retry fixes.
   folded (`strings.Fields`), because WhatsApp refuses a line break, tab or run of
   spaces permanently.
 - Header params come from `whatsapp_header_url` → `url` and
-  `whatsapp_header_filename` → `filename`.
+  `whatsapp_header_filename` → `filename`. They are dropped when the header
+  format (for that row) is empty.
+- Buttons: index, type and value are each templates; a button whose value
+  renders empty is left out, so one list serves every template a templated id
+  picks.
+
+## Choices can be variables
+
+Platform, Android priority, TTL, WhatsApp mode and header format are a
+`choice[T]` (`choice.go`): a fixed value is checked at `New`, a templated one is
+checked per message before anything is sent. TTL is a string — a Go duration in
+whole seconds or a bare number of seconds. The UI renders them with
+`PanmailChoice` (an Autocomplete), so a variable can be typed.
 - `whatsapp_to` and `push_tokens` are comma-split after rendering, like email
   recipients; an empty rendering is refused, not sent.
 
 ## Config keys and the UI
 
 Factory keys are read in `internal/factory/panmail_channels.go`
-(`panmailChannelConfig`). `push_ttl` that does not parse is refused, not read
-as zero. `TestPanmailFormMatchesTheKeysTheFactoryReads` reads every
+(`panmailChannelConfig`), passed through as typed; `push_ttl` that does not
+parse is refused by the sink, not read as zero. `TestPanmailFormMatchesTheKeysTheFactoryReads` reads every
 `ui/src/components/workflow/Sink/Panmail*.tsx` for `updateConfig('key'` and the
 factory source for the keys it reads, and fails in both directions — keep
 `updateConfig` keys string literals and new form files under that glob.
 
-The form: `PanmailSinkConfig` (channel SegmentedControl, vertical under 36em),
+The form is bordered `PanmailSection`s (Gateway, then the channel's own
+sections, then Reliability). Message fields use Mantine's `TextInput`, not the
+secret-picker one, so paired fields line up; gateway URL, key, provider and the
+store DSN keep the picker. `PanmailSinkConfig` (channel SegmentedControl, vertical under 36em),
 `PanmailPushFields` (target picker clears the other two targets — FCM takes
 exactly one), `PanmailWhatsAppFields` (numbered `{{n}}` preview of the values).
 `connectorRequirements.ts` gates `from`/`to` on email, one push target

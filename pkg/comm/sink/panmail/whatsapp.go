@@ -43,7 +43,8 @@ type buttonTemplate struct {
 // built.
 type whatsAppPlan struct {
 	cfg        WhatsAppConfig
-	mode       sdk.WhatsAppMode
+	mode       choice[sdk.WhatsAppMode]
+	header     choice[string]
 	headerKeys []string
 	buttons    []buttonTemplate
 }
@@ -58,13 +59,13 @@ func newWhatsAppPlan(cfg WhatsAppConfig) (*whatsAppPlan, error) {
 	if len(cfg.To) == 0 {
 		return nil, errors.New("panmail sink: a WhatsApp send needs at least one number to send to")
 	}
-	mode, ok := whatsAppModes[strings.ToLower(strings.TrimSpace(cfg.Mode))]
-	if !ok {
-		return nil, fmt.Errorf("panmail sink: WhatsApp mode %q is not direct or bulk", cfg.Mode)
+	mode, err := newChoice("WhatsApp mode", cfg.Mode, parseWhatsAppMode)
+	if err != nil {
+		return nil, err
 	}
-	cfg.HeaderFormat = strings.ToUpper(strings.TrimSpace(cfg.HeaderFormat))
-	if !slices.Contains(whatsAppHeaderFormats, cfg.HeaderFormat) {
-		return nil, fmt.Errorf("panmail sink: WhatsApp header format %q is not IMAGE, VIDEO, DOCUMENT or TEXT", cfg.HeaderFormat)
+	header, err := newChoice("WhatsApp header format", cfg.HeaderFormat, parseHeaderFormat)
+	if err != nil {
+		return nil, err
 	}
 
 	var buttons []buttonTemplate
@@ -86,7 +87,7 @@ func newWhatsAppPlan(cfg WhatsAppConfig) (*whatsAppPlan, error) {
 		}
 	}
 	slices.Sort(headerKeys)
-	return &whatsAppPlan{cfg: cfg, mode: mode, headerKeys: headerKeys, buttons: buttons}, nil
+	return &whatsAppPlan{cfg: cfg, mode: mode, header: header, headerKeys: headerKeys, buttons: buttons}, nil
 }
 
 // checkWhatsAppTemplates refuses a template field of a WhatsApp send that does
@@ -107,6 +108,8 @@ func checkWhatsAppTemplates(cfg WhatsAppConfig, buttons []buttonTemplate) error 
 	}
 	for i, b := range buttons {
 		fields[fmt.Sprintf("WhatsApp button %d", i+1)] = b.Value
+		fields[fmt.Sprintf("WhatsApp button %d index", i+1)] = b.Index
+		fields[fmt.Sprintf("WhatsApp button %d type", i+1)] = b.Type
 	}
 	return checkTemplates(fields)
 }
@@ -120,12 +123,12 @@ func (s *Sink) composeWhatsApp(msg hermod.Message, providerID string, metadata m
 	if err != nil {
 		return whatsAppOut{}, err
 	}
-	send := sdk.WhatsApp{
-		ProviderID:   providerID,
-		TemplateID:   templateID,
-		Mode:         p.mode,
-		HeaderFormat: p.cfg.HeaderFormat,
-		Metadata:     metadata,
+	send := sdk.WhatsApp{ProviderID: providerID, TemplateID: templateID, Metadata: metadata}
+	if send.Mode, err = p.mode.resolve(s, data); err != nil {
+		return whatsAppOut{}, err
+	}
+	if send.HeaderFormat, err = p.header.resolve(s, data); err != nil {
+		return whatsAppOut{}, err
 	}
 	field := func(name, tmpl string) string {
 		if err != nil {
@@ -145,16 +148,16 @@ func (s *Sink) composeWhatsApp(msg hermod.Message, providerID string, metadata m
 	for i, v := range p.cfg.Values {
 		values = append(values, foldWhitespace(field(fmt.Sprintf("WhatsApp value {{%d}}", i+1), v)))
 	}
+	// A template without a header has nowhere to put header values.
 	for _, key := range p.headerKeys {
+		if send.HeaderFormat == "" {
+			break
+		}
 		send.HeaderParams = append(send.HeaderParams, sdk.WhatsAppHeaderParam{
 			Key: key, Value: field("WhatsApp header "+key, p.cfg.HeaderParams[key]),
 		})
 	}
-	for i, b := range p.buttons {
-		send.Buttons = append(send.Buttons, sdk.WhatsAppButtonParam{
-			Index: b.Index, Type: b.Type, Value: field(fmt.Sprintf("WhatsApp button %d", i+1), b.Value),
-		})
-	}
+	send.Buttons = s.whatsAppButtons(field)
 	if err != nil {
 		return whatsAppOut{}, err
 	}
@@ -163,6 +166,44 @@ func (s *Sink) composeWhatsApp(msg hermod.Message, providerID string, metadata m
 		return whatsAppOut{}, err
 	}
 	return whatsAppOut{msg: send}, nil
+}
+
+// whatsAppButtons renders the buttons. One whose value renders empty is left
+// out, so a single list can serve every template a templated id picks: an empty
+// value would be refused by the gateway, and refused again on every retry.
+func (s *Sink) whatsAppButtons(field func(name, tmpl string) string) []sdk.WhatsAppButtonParam {
+	var out []sdk.WhatsAppButtonParam
+	for i, b := range s.whatsApp.buttons {
+		name := fmt.Sprintf("WhatsApp button %d", i+1)
+		value := normalChoice(field(name, b.Value))
+		if value == "" {
+			continue
+		}
+		out = append(out, sdk.WhatsAppButtonParam{
+			Index: field(name+" index", b.Index),
+			Type:  strings.ToLower(field(name+" type", b.Type)),
+			Value: value,
+		})
+	}
+	return out
+}
+
+// parseWhatsAppMode reads a WhatsApp send mode.
+func parseWhatsAppMode(v string) (sdk.WhatsAppMode, error) {
+	mode, ok := whatsAppModes[strings.ToLower(v)]
+	if !ok {
+		return "", fmt.Errorf("WhatsApp mode %q is not direct or bulk", v)
+	}
+	return mode, nil
+}
+
+// parseHeaderFormat reads a WhatsApp template header format.
+func parseHeaderFormat(v string) (string, error) {
+	v = strings.ToUpper(v)
+	if !slices.Contains(whatsAppHeaderFormats, v) {
+		return "", fmt.Errorf("WhatsApp header format %q is not IMAGE, VIDEO, DOCUMENT or TEXT", v)
+	}
+	return v, nil
 }
 
 // whatsAppRecipients renders the numbers, each sent the same name and values.

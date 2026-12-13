@@ -11,9 +11,7 @@
 package factory
 
 import (
-	"fmt"
 	"strings"
-	"time"
 
 	"github.com/gsoultan/hermod"
 	sinkpanmail "github.com/gsoultan/hermod/pkg/comm/sink/panmail"
@@ -24,18 +22,10 @@ import (
 // others are read anyway, because they cost nothing and a channel switched in
 // the form leaves its old keys behind.
 //
-// A value the parser cannot read is refused rather than read as zero: a push
-// ttl of zero means "the provider's default", which is not what was typed.
-func panmailChannelConfig(c hermod.StringMap, split func(string) []string) (sinkpanmail.PushConfig, sinkpanmail.WhatsAppConfig, error) {
-	var ttl time.Duration
-	if raw := strings.TrimSpace(c["push_ttl"]); raw != "" {
-		parsed, err := time.ParseDuration(raw)
-		if err != nil {
-			return sinkpanmail.PushConfig{}, sinkpanmail.WhatsAppConfig{},
-				fmt.Errorf("panmail sink: push_ttl %q is not a duration such as 1h or 30m: %w", raw, err)
-		}
-		ttl = parsed
-	}
+// The choices — platform, priority, ttl, mode, header format — are passed as
+// typed, because each may be a template; the sink checks a fixed one when it
+// is built and a templated one per message.
+func panmailChannelConfig(c hermod.StringMap, split func(string) []string) (sinkpanmail.PushConfig, sinkpanmail.WhatsAppConfig) {
 	push := sinkpanmail.PushConfig{
 		Tokens:           split("push_tokens"),
 		Topic:            c["push_topic"],
@@ -50,7 +40,7 @@ func panmailChannelConfig(c hermod.StringMap, split func(string) []string) (sink
 		DataJSON:         c["push_data_json"],
 		CollapseKey:      c["push_collapse_key"],
 		RecipientID:      c["push_recipient_id"],
-		TTL:              ttl,
+		TTL:              c["push_ttl"],
 	}
 
 	header := map[string]string{}
@@ -71,7 +61,7 @@ func panmailChannelConfig(c hermod.StringMap, split func(string) []string) (sink
 		HeaderParams: header,
 		ButtonsJSON:  c["whatsapp_buttons_json"],
 	}
-	return push, whatsApp, nil
+	return push, whatsApp
 }
 
 // templateValues reads one value per line, dropping blank lines at the end. A value

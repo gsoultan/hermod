@@ -104,6 +104,29 @@ describe('the WhatsApp channel', () => {
     expect(screen.getByLabelText(/^header media url/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/^file name/i)).toBeInTheDocument()
   })
+
+  // A templated id picks a different template per row, and those have
+  // different headers, so a templated header format may be a document: its
+  // link and file name must still be reachable.
+  it('offers every header field when the header format is a variable', () => {
+    ui({ ...gatewayOnly, channel: 'whatsapp', whatsapp_header_format: '{{.header}}' })
+    expect(screen.getByLabelText(/^header media url/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^file name/i)).toBeInTheDocument()
+  })
+
+  it('reads a lower-case saved header format as the same choice', () => {
+    ui({ ...gatewayOnly, channel: 'whatsapp', whatsapp_header_format: 'image' })
+    expect(screen.getByLabelText(/^header media url/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^file name/i)).not.toBeInTheDocument()
+  })
+
+  it('lets a picker take a variable as well as a choice', () => {
+    const update = ui({ ...gatewayOnly, channel: 'push' })
+    fireEvent.change(screen.getByRole('combobox', { name: /^platform/i }), { target: { value: '{{.platform}}' } })
+    expect(update).toHaveBeenCalledWith('push_platform', '{{.platform}}')
+    fireEvent.change(screen.getByRole('combobox', { name: /^android priority/i }), { target: { value: '{{.priority}}' } })
+    expect(update).toHaveBeenCalledWith('push_android_priority', '{{.priority}}')
+  })
 })
 
 describe('what the wizard requires per channel', () => {

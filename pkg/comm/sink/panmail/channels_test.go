@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // channelGateway stands in for one panmail procedure other than the mail send.
@@ -72,7 +71,7 @@ func pushConfig(url string) Config {
 			Title:    "Order {{.id}}",
 			Body:     "Thanks, {{.name}}",
 			DataJSON: `{"order":"{{.id}}","total":"{{.total}}"}`,
-			TTL:      time.Minute,
+			TTL:      "1m",
 		},
 	}
 }
@@ -143,7 +142,9 @@ func TestNew_PushNamesTheMissingSetting(t *testing.T) {
 		{"nothing to show", func(c *Config) { c.Push.Title = ""; c.Push.Body = ""; c.Push.DataJSON = "" }, "title, a body or data"},
 		{"bad platform", func(c *Config) { c.Push.Platform = "symbian" }, "platform"},
 		{"bad priority", func(c *Config) { c.Push.AndroidPriority = "urgent" }, "priority"},
-		{"fractional ttl", func(c *Config) { c.Push.TTL = 1500 * time.Millisecond }, "whole seconds"},
+		{"fractional ttl", func(c *Config) { c.Push.TTL = "1500ms" }, "whole seconds"},
+		{"unreadable ttl", func(c *Config) { c.Push.TTL = "soon" }, "ttl"},
+		{"platform template", func(c *Config) { c.Push.Platform = "{{.p" }, "platform"},
 		{"broken data template", func(c *Config) { c.Push.DataJSON = `{"a":"{{.x"}` }, "data"},
 		{"data not json", func(c *Config) { c.Push.DataJSON = `{"a":` }, "data"},
 	} {
@@ -370,6 +371,89 @@ func TestWrite_PushStatedRefusalReleasesTheClaim(t *testing.T) {
 	}
 }
 
+// The pickers take a variable as well as a fixed choice, so one sink can send
+// to Android and iOS devices, urgent and routine pushes, from the row. A plain
+// number of seconds is a TTL too, since that is how a row usually holds one.
+func TestWrite_PushChoicesFollowTheRow(t *testing.T) {
+	srv, received := channelGateway(t, sendPushPath, pushAccepted)
+	cfg := pushConfig(srv.URL)
+	cfg.Push.Platform = "{{.platform}}"
+	cfg.Push.AndroidPriority = "{{.priority}}"
+	cfg.Push.TTL = "{{.ttl}}"
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msg := channelMessage()
+	msg.data["platform"] = "iOS"
+	msg.data["priority"] = "High"
+	msg.data["ttl"] = "90"
+	if err := sink.Write(context.Background(), msg); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	sent := (*received)[0]
+	device := sent["devices"].([]any)[0].(map[string]any)
+	if device["platform"] != "PUSH_PLATFORM_IOS" {
+		t.Errorf("platform = %v, want the row's", device["platform"])
+	}
+	if sent["androidPriority"] != "high" {
+		t.Errorf("androidPriority = %v, want high", sent["androidPriority"])
+	}
+	if sent["ttlSeconds"] != "90" && sent["ttlSeconds"] != float64(90) {
+		t.Errorf("ttlSeconds = %v, want 90", sent["ttlSeconds"])
+	}
+}
+
+// A choice the row renders that the gateway would refuse is refused here,
+// before anything is sent, naming the field.
+func TestWrite_PushRefusesAnUnknownRenderedChoice(t *testing.T) {
+	for _, tc := range []struct{ field, value, want string }{
+		{"platform", "symbian", "platform"},
+		{"priority", "urgent", "priority"},
+		{"ttl", "1.5s", "whole seconds"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			srv, received := channelGateway(t, sendPushPath, pushAccepted)
+			cfg := pushConfig(srv.URL)
+			cfg.Push.Platform = "{{.platform}}"
+			cfg.Push.AndroidPriority = "{{.priority}}"
+			cfg.Push.TTL = "{{.ttl}}"
+			sink, err := New(cfg, nil)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			msg := channelMessage()
+			msg.data[tc.field] = tc.value
+			err = sink.Write(context.Background(), msg)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Write error = %v, want one naming %s", err, tc.want)
+			}
+			if len(*received) != 0 {
+				t.Errorf("sent %d requests, want none", len(*received))
+			}
+		})
+	}
+}
+
+// The mode follows the row too.
+func TestWrite_WhatsAppModeFollowsTheRow(t *testing.T) {
+	srv, received := channelGateway(t, sendWhatsAppPath, whatsAppAccepted)
+	cfg := whatsAppConfig(srv.URL)
+	cfg.WhatsApp.Mode = "{{.mode}}"
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msg := channelMessage()
+	msg.data["mode"] = "Bulk"
+	if err := sink.Write(context.Background(), msg); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if got := (*received)[0]["mode"]; got != "WHATS_APP_SEND_MODE_BULK" {
+		t.Errorf("mode = %v, want bulk", got)
+	}
+}
+
 func TestNew_WhatsAppNamesTheMissingSetting(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -381,6 +465,9 @@ func TestNew_WhatsAppNamesTheMissingSetting(t *testing.T) {
 		{"no recipients", func(c *Config) { c.WhatsApp.To = nil }, "number"},
 		{"bad mode", func(c *Config) { c.WhatsApp.Mode = "blast" }, "mode"},
 		{"bad buttons", func(c *Config) { c.WhatsApp.ButtonsJSON = `{"x"` }, "buttons"},
+		{"bad header format", func(c *Config) { c.WhatsApp.HeaderFormat = "AUDIO" }, "header format"},
+		{"header format template", func(c *Config) { c.WhatsApp.HeaderFormat = "{{.x" }, "header format"},
+		{"button type template", func(c *Config) { c.WhatsApp.ButtonsJSON = `[{"index":"0","type":"{{.t","value":"v"}]` }, "button 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := whatsAppConfig("http://127.0.0.1:1")
@@ -447,6 +534,87 @@ func TestWrite_WhatsAppRendersTheMessageIntoASend(t *testing.T) {
 	}
 	if got := sink.LastMessageID(); got != "wa-1" {
 		t.Errorf("LastMessageID = %q, want wa-1", got)
+	}
+}
+
+// A sink whose template id is a variable sends different templates, and those
+// have different headers and buttons. The header format and each button's
+// index and type therefore follow the row too, and a button whose value
+// renders empty is left out, so one list of buttons can serve every template:
+// it used to be sent with an empty value, which the gateway refuses for good.
+func TestWrite_WhatsAppHeaderFormatAndButtonsFollowTheRow(t *testing.T) {
+	srv, received := channelGateway(t, sendWhatsAppPath, whatsAppAccepted)
+	cfg := whatsAppConfig(srv.URL)
+	cfg.WhatsApp.HeaderFormat = "{{.header}}"
+	cfg.WhatsApp.HeaderParams = map[string]string{"url": "https://files.example.com/{{.id}}.pdf"}
+	cfg.WhatsApp.ButtonsJSON = `[{"index":"{{.btn_index}}","type":"{{.btn_type}}","value":"{{.id}}"},` +
+		`{"index":"1","type":"quick_reply","value":"{{.coupon}}"}]`
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msg := channelMessage()
+	msg.data["header"] = " document "
+	msg.data["btn_index"] = "0"
+	msg.data["btn_type"] = "url"
+	if err := sink.Write(context.Background(), msg); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	sent := (*received)[0]
+	if got := sent["headerFormat"]; got != "DOCUMENT" {
+		t.Errorf("headerFormat = %v, want the row's, upper-cased", got)
+	}
+	buttons, _ := sent["buttons"].([]any)
+	if len(buttons) != 1 {
+		t.Fatalf("buttons = %v, want only the button whose value rendered", sent["buttons"])
+	}
+	b := buttons[0].(map[string]any)
+	if b["index"] != "0" || b["type"] != "url" || b["value"] != "ord-1" {
+		t.Errorf("button = %v, want index 0, type url, value ord-1", b)
+	}
+}
+
+// A row with no header format sends no header values either: the template it
+// picked has no header to put them in.
+func TestWrite_WhatsAppEmptyHeaderFormatSendsNoHeader(t *testing.T) {
+	srv, received := channelGateway(t, sendWhatsAppPath, whatsAppAccepted)
+	cfg := whatsAppConfig(srv.URL)
+	cfg.WhatsApp.HeaderFormat = "{{.header}}"
+	cfg.WhatsApp.HeaderParams = map[string]string{"url": "https://files.example.com/{{.id}}.pdf"}
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := sink.Write(context.Background(), channelMessage()); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	sent := (*received)[0]
+	if got, ok := sent["headerFormat"]; ok && got != "" {
+		t.Errorf("headerFormat = %v, want none", got)
+	}
+	if got, ok := sent["headerParams"]; ok && len(got.([]any)) != 0 {
+		t.Errorf("headerParams = %v, want none", got)
+	}
+}
+
+// A header format a row renders that the gateway does not know is refused
+// before anything is sent, naming the field.
+func TestWrite_WhatsAppRefusesAnUnknownRenderedHeaderFormat(t *testing.T) {
+	srv, received := channelGateway(t, sendWhatsAppPath, whatsAppAccepted)
+	cfg := whatsAppConfig(srv.URL)
+	cfg.WhatsApp.HeaderFormat = "{{.header}}"
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	msg := channelMessage()
+	msg.data["header"] = "audio"
+	err = sink.Write(context.Background(), msg)
+	if err == nil || !strings.Contains(err.Error(), "header format") {
+		t.Fatalf("Write error = %v, want one naming the header format", err)
+	}
+	if len(*received) != 0 {
+		t.Errorf("sent %d requests, want none", len(*received))
 	}
 }
 
