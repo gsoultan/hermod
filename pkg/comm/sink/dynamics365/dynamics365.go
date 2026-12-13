@@ -185,6 +185,7 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("dynamics 365 api error (%d): %s", resp.StatusCode, string(body))
 	}
+	reportEntity(ctx, resp)
 
 	if s.logger != nil {
 		s.logger.Info("Dynamics 365: record written", "entity", s.config.Entity, "operation", s.config.Operation, "message_id", msg.ID())
