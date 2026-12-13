@@ -13,10 +13,11 @@ package panmail
 import (
 	"context"
 	"fmt"
-	"github.com/gsoultan/hermod"
 	"net/http"
 	"sync"
 	"testing"
+
+	"github.com/gsoultan/hermod"
 )
 
 // Send is Write that also returns what the gateway answered, so a workflow

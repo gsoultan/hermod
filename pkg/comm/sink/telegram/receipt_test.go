@@ -11,9 +11,9 @@
 package telegram
 
 import (
-	"github.com/gsoultan/hermod"
 	"testing"
 
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 )
 

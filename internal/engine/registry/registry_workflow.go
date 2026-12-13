@@ -1987,52 +1987,73 @@ func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.Wor
 	// After the loop below, which resolves each sink node's sequential flag.
 	defer markSinkChains(nodes, edges)
 	for i := range nodes {
-		node := &nodes[i]
-		if node.Type == "sink" && node.RefID != "" {
-			// The sequential flag is only settable on the sink entity in the
-			// current UI, but the executor reads it from the node. Carry it
-			// across so the feature is reachable; see resolveSinkNodeSequential.
-			//
-			// Bounded: this runs on the workflow-start path, and an unresponsive
-			// metadata store must not hang startup indefinitely.
-			lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			snk, err := r.store().GetSink(lookupCtx, node.RefID)
-			cancel()
-			if err == nil {
-				resolveSinkNodeSequential(node, snk.Config)
-				resolveAnswerShape(node, snk.Type, snk.Config)
-			}
-		}
-		if node.Type == "transformation" {
-			transType, _ := node.Config["transType"].(string)
-			if transType == "pipeline" {
-				stepsStr, _ := node.Config["steps"].(string)
-				var steps []map[string]any
-				if err := json.Unmarshal([]byte(stepsStr), &steps); err == nil {
-					for j := range steps {
-						step := steps[j]
-						st, _ := step["transType"].(string)
-						if t, ok := transformer.Get(st); ok {
-							if pt, ok := t.(transformer.PreparedTransformer); ok {
-								if prepared, err := pt.Prepare(step); err == nil {
-									steps[j] = prepared
-								}
-							}
-						}
-					}
-					node.Config["_parsed_steps"] = steps
-				}
-			} else {
-				if t, ok := transformer.Get(transType); ok {
-					if pt, ok := t.(transformer.PreparedTransformer); ok {
-						if prepared, err := pt.Prepare(node.Config); err == nil {
-							node.Config = prepared
-						}
-					}
-				}
-			}
+		switch node := &nodes[i]; node.Type {
+		case "sink":
+			r.prepareSinkNode(ctx, node)
+		case "transformation":
+			prepareTransformationNode(node)
 		}
 	}
+}
+
+// prepareSinkNode carries the sink entity's settings the executor reads onto
+// the node.
+func (r *Registry) prepareSinkNode(ctx context.Context, node *storage.WorkflowNode) {
+	if node.RefID == "" {
+		return
+	}
+	// The sequential flag is only settable on the sink entity in the
+	// current UI, but the executor reads it from the node. Carry it
+	// across so the feature is reachable; see resolveSinkNodeSequential.
+	//
+	// Bounded: this runs on the workflow-start path, and an unresponsive
+	// metadata store must not hang startup indefinitely.
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	snk, err := r.store().GetSink(lookupCtx, node.RefID)
+	cancel()
+	if err == nil {
+		resolveSinkNodeSequential(node, snk.Config)
+		resolveAnswerShape(node, snk.Type, snk.Config)
+	}
+}
+
+// prepareTransformationNode prepares a transformation node's config, and each
+// step of a pipeline's, once, so the hot path does not.
+func prepareTransformationNode(node *storage.WorkflowNode) {
+	transType, _ := node.Config["transType"].(string)
+	if transType != "pipeline" {
+		if prepared, ok := prepareStep(transType, node.Config); ok {
+			node.Config = prepared
+		}
+		return
+	}
+	stepsStr, _ := node.Config["steps"].(string)
+	var steps []map[string]any
+	if err := json.Unmarshal([]byte(stepsStr), &steps); err != nil {
+		return
+	}
+	for j, step := range steps {
+		st, _ := step["transType"].(string)
+		if prepared, ok := prepareStep(st, step); ok {
+			steps[j] = prepared
+		}
+	}
+	node.Config["_parsed_steps"] = steps
+}
+
+// prepareStep is cfg prepared by its transformer, when that transformer
+// prepares and the preparation succeeds.
+func prepareStep(transType string, cfg map[string]any) (map[string]any, bool) {
+	t, ok := transformer.Get(transType)
+	if !ok {
+		return nil, false
+	}
+	pt, ok := t.(transformer.PreparedTransformer)
+	if !ok {
+		return nil, false
+	}
+	prepared, err := pt.Prepare(cfg)
+	return prepared, err == nil
 }
 
 // engineConfigFor is the registry's engine config with wf's own settings laid
