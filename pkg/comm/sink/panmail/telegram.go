@@ -163,7 +163,9 @@ func (s *Sink) composeTelegram(msg hermod.Message, botID string, metadata map[st
 	}
 	send.Silent = p.cfg.Silent
 	send.ProtectContent = p.cfg.ProtectContent
-	send.DisableLinkPreview = p.cfg.DisableLinkPreview
+	// Only a text has a link preview to turn off, and the SDK refuses the
+	// setting on a file send rather than ignoring it.
+	send.DisableLinkPreview = p.cfg.DisableLinkPreview && send.Type == sdk.TelegramText
 	send.Buttons = s.telegramButtons(field)
 	chatName := field("Telegram chat name", p.cfg.ChatName)
 	if err != nil {

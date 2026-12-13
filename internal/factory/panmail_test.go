@@ -270,11 +270,16 @@ func TestCreateSink_PanmailTelegramFromTheFormKeys(t *testing.T) {
 	for key, want := range map[string]any{
 		"type": "TELEGRAM_MEDIA_TYPE_PHOTO", "text": "Order ord-1", "parseMode": "TELEGRAM_PARSE_MODE_HTML",
 		"mediaUrl": "https://files.example.com/ord-1.png",
-		"silent":   true, "protectContent": true, "disableLinkPreview": true,
+		"silent":   true, "protectContent": true,
 	} {
 		if content[key] != want {
 			t.Errorf("content.%s = %v, want %v", key, content[key], want)
 		}
+	}
+	// A photo has no link preview. panmail-sdk v0.1.6 refuses the setting on a
+	// file send, and passing it on made every photo send fail before it left.
+	if _, ok := content["disableLinkPreview"]; ok {
+		t.Errorf("a photo send carries disableLinkPreview %v; the SDK refuses it", content["disableLinkPreview"])
 	}
 	if b, _ := content["buttons"].([]any); len(b) != 1 {
 		t.Errorf("buttons = %v, want one row", content["buttons"])
