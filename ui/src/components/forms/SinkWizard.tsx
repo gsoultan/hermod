@@ -99,7 +99,7 @@ export function SinkWizard({
 
   const nextStep = () => {
     if (missingForStep(active).length > 0) return;
-    setActive((current) => (current < 3 ? current + 1 : current));
+    setActive((current) => (current < lastStep ? current + 1 : current));
   };
   const prevStep = () => setActive((current) => (current > 0 ? current - 1 : current));
 

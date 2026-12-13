@@ -48,10 +48,27 @@ export const ColumnMappingEditor: FC<ColumnMappingEditorProps> = ({
   loadingSource,
   sinkType,
 }) => {
-  const fieldPaths = useMemo(() => 
-    (availableFields || []).map(f => typeof f === 'string' ? f : f.path),
-    [availableFields]
-  );
+  // The record's own fields first, then what each continuing sink upstream
+  // answered, grouped under that sink's name, so a field such as
+  // sent.message_id says where it comes from.
+  const fieldPaths = useMemo(() => {
+    const record: string[] = [];
+    const answers = new Map<string, string[]>();
+    for (const f of availableFields || []) {
+      const path = typeof f === 'string' ? f : f.path;
+      const from = typeof f === 'string' ? undefined : f.from;
+      if (!from) {
+        record.push(path);
+        continue;
+      }
+      answers.set(from, [...(answers.get(from) ?? []), path]);
+    }
+    if (answers.size === 0) return record;
+    return [
+      { group: 'Record', items: record },
+      ...[...answers].map(([from, items]) => ({ group: `Answer from ${from}`, items })),
+    ];
+  }, [availableFields]);
 
   const addMapping = () => {
     onChange([...mappings, { source_field: '', target_column: '', is_primary_key: false, is_nullable: true, is_identity: false }]);
@@ -127,6 +144,8 @@ export const ColumnMappingEditor: FC<ColumnMappingEditorProps> = ({
                     onChange={(val) => updateMapping(index, 'source_field', val)}
                     searchable
                     size="xs"
+                    comboboxProps={{ width: 280, position: 'bottom-start' }}
+                    maxDropdownHeight={320}
                   />
                 </Table.Td>
                 <Table.Td>

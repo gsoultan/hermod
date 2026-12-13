@@ -5,6 +5,20 @@ import { useShallow } from 'zustand/react/shallow';
 import { getAllFieldsWithTypes, deepMergeSim, preparePayload, getValByPath, type FieldInfo } from '@/utils/transformationUtils';
 import { ownPayloadOf } from '../sampleCapture';
 import { staleSimulationNodes } from '../simulation/simulationPath';
+import { answerFields } from '@/components/workflow/Sink/SequentialSection';
+
+/** How the editor types each answer field a sending sink passes on. */
+const ANSWER_FIELD_TYPES: Record<string, string> = {
+  message_id: 'string',
+  status: 'string',
+  deliveries: 'array',
+  chat_id: 'number',
+  date: 'number',
+};
+
+/** True for an edge that leaves a sink's Failed output. */
+const isFailedBranch = (e: Edge): boolean =>
+  e.sourceHandle === 'error' || (e.data as any)?.label === 'error';
 
 export function useNodeContext(selectedNode: Node | null, testResults: any[] | null, sources: any[], sinks: any[]) {
   const { nodes, edges, nodeSamples, nodePreviews, testRunGraph } = useWorkflowStore(useShallow(state => ({
@@ -280,11 +294,39 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
         }
 
         const inc = edges.filter((e: Edge) => e.target === nodeId);
-        inc.forEach(e => collectInferredFields(e.source));
+        inc.forEach(e => collectFrom(e));
+      };
+
+      // A sink that continues hands the record on with what the provider
+      // answered under its answerField, on the Written output only: a failed
+      // send has no message id to pass on. Every step after it, however many
+      // transforms or sinks later, can read those fields.
+      const addSinkAnswer = (edge: Edge) => {
+        const node = nodes.find(n => n.id === edge.source);
+        if (!node || node.type !== 'sink' || isFailedBranch(edge)) return;
+        const data = configOf(node);
+        const sink = sinks?.find((s: any) => s.id === data.ref_id);
+        const continues = typeof data.sequential === 'boolean'
+          ? data.sequential
+          : String(sink?.config?.sequential ?? '') === 'true';
+        const target = String(data.answerField ?? '').trim();
+        if (!continues || !target || !sink) return;
+        const from = data.label || sink.name || 'sink';
+        answerFields(sink).forEach(f => {
+          const path = `${target}.${f}`;
+          if (!availableFields.find(x => x.path === path)) {
+            availableFields.push({ path, type: ANSWER_FIELD_TYPES[f] ?? 'any', from });
+          }
+        });
+      };
+
+      const collectFrom = (edge: Edge) => {
+        addSinkAnswer(edge);
+        collectInferredFields(edge.source);
       };
 
       const immediateIncoming = edges.filter((e: Edge) => e.target === selectedNode.id);
-      immediateIncoming.forEach(e => collectInferredFields(e.source));
+      immediateIncoming.forEach(e => collectFrom(e));
     }
 
     return JSON.stringify({ incomingPayload, availableFields, sinkSchema, upstreamSource, inputSkipped });

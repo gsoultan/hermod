@@ -41,6 +41,8 @@ export function FieldExplorer({ availableFields = [], incomingPayload, onAdd }: 
           {filtered.map((f) => {
             const path = typeof f === 'string' ? f : f.path;
             const type = typeof f === 'string' ? undefined : f.type;
+            const from = typeof f === 'string' ? undefined : f.from;
+            const value = getValByPath(incomingPayload, path);
             
             return (
               <Group
@@ -66,13 +68,13 @@ export function FieldExplorer({ availableFields = [], incomingPayload, onAdd }: 
                       {path}
                     </Text>
                     {type && (
-                      <Badge variant="outline" size="xs" color="blue" radius="xs">
+                      <Badge variant="outline" size="xs" color="blue" radius="xs" style={{ flexShrink: 0 }}>
                         {type}
                       </Badge>
                     )}
                   </Group>
                   <Text size="xs" c="dimmed" truncate>
-                    {JSON.stringify(getValByPath(incomingPayload, path))}
+                    {value === undefined && from ? `Answer from ${from}` : JSON.stringify(value)}
                   </Text>
                 </Box>
                 <Group gap={4}>
