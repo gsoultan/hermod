@@ -124,7 +124,9 @@ describe('the WhatsApp channel', () => {
   // button that inserts one; these were plain inputs that hid it.
   it('offers a secret on the WhatsApp and push value fields', () => {
     const wrapperOf = (label: RegExp) =>
-      screen.getByLabelText(label).closest('.mantine-InputWrapper-root') as HTMLElement;
+      (screen.queryAllByRole('textbox', { name: label })[0] ?? screen.getByRole('combobox', { name: label })).closest(
+        '.mantine-InputWrapper-root',
+      ) as HTMLElement;
     const offersSecret = (label: RegExp) =>
       expect(within(wrapperOf(label)).getByRole('button', { name: /insert a secret/i })).toBeInTheDocument();
 
@@ -132,6 +134,7 @@ describe('the WhatsApp channel', () => {
     offersSecret(/^header media url/i);
     offersSecret(/^file name/i);
     offersSecret(/^template id/i);
+    offersSecret(/^header format/i);
     cleanup();
 
     ui({ ...gatewayOnly, channel: 'push' });
