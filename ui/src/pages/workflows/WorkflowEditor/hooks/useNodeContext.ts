@@ -5,16 +5,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { getAllFieldsWithTypes, deepMergeSim, preparePayload, getValByPath, type FieldInfo } from '@/utils/transformationUtils';
 import { ownPayloadOf } from '../sampleCapture';
 import { staleSimulationNodes } from '../simulation/simulationPath';
-import { answerFields } from '@/components/workflow/Sink/SequentialSection';
-
-/** How the editor types each answer field a sending sink passes on. */
-const ANSWER_FIELD_TYPES: Record<string, string> = {
-  message_id: 'string',
-  status: 'string',
-  deliveries: 'array',
-  chat_id: 'number',
-  date: 'number',
-};
+import {
+  ANSWER_FIELD_TYPES,
+  FAILURE_ANSWER_FIELDS,
+  answerFieldName,
+  writtenFields,
+} from '@/components/workflow/Sink/sinkAnswer';
 
 /** True for an edge that leaves a sink's Failed output. */
 const isFailedBranch = (e: Edge): boolean =>
@@ -297,22 +293,23 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
         inc.forEach(e => collectFrom(e));
       };
 
-      // A sink that continues hands the record on with what the provider
-      // answered under its answerField, on the Written output only: a failed
-      // send has no message id to pass on. Every step after it, however many
-      // transforms or sinks later, can read those fields.
+      // A sink that continues hands the record on with its answer under the
+      // node's answer field (the sink's default when blank): what was written
+      // on the Written output, why it failed on the Failed one. Every step
+      // after it, however many transforms or sinks later, can read them.
       const addSinkAnswer = (edge: Edge) => {
         const node = nodes.find(n => n.id === edge.source);
-        if (!node || node.type !== 'sink' || isFailedBranch(edge)) return;
+        if (!node || node.type !== 'sink') return;
         const data = configOf(node);
         const sink = sinks?.find((s: any) => s.id === data.ref_id);
         const continues = typeof data.sequential === 'boolean'
           ? data.sequential
           : String(sink?.config?.sequential ?? '') === 'true';
-        const target = String(data.answerField ?? '').trim();
-        if (!continues || !target || !sink) return;
+        if (!continues || !sink) return;
+        const target = answerFieldName(data, sink);
         const from = data.label || sink.name || 'sink';
-        answerFields(sink).forEach(f => {
+        const fields = isFailedBranch(edge) ? FAILURE_ANSWER_FIELDS : writtenFields(sink);
+        fields.forEach(f => {
           const path = `${target}.${f}`;
           if (!availableFields.find(x => x.path === path)) {
             availableFields.push({ path, type: ANSWER_FIELD_TYPES[f] ?? 'any', from });

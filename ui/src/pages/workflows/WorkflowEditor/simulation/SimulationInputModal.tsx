@@ -1,4 +1,4 @@
-import { Alert, Button, Group, JsonInput, Modal, PasswordInput, Stack, Tabs, Text } from '@mantine/core';
+import { Alert, Button, Group, JsonInput, Modal, PasswordInput, Stack, Switch, Tabs, Text } from '@mantine/core';
 import { IconBraces, IconInfoCircle, IconPlayerPlay } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -11,11 +11,13 @@ import { useWorkflowStore } from '../store/useWorkflowStore';
  * same item on the read-only view.
  */
 export function SimulationInputModal({ onRun, isTesting }: { onRun: () => void; isTesting: boolean }) {
-  const { testModalOpened, testInput, setTestModalOpened, setTestInput } = useWorkflowStore(useShallow((state) => ({
+  const { testModalOpened, testInput, testFailWrites, setTestModalOpened, setTestInput, setTestFailWrites } = useWorkflowStore(useShallow((state) => ({
     testModalOpened: state.testModalOpened,
     testInput: state.testInput,
+    testFailWrites: state.testFailWrites,
     setTestModalOpened: state.setTestModalOpened,
     setTestInput: state.setTestInput,
+    setTestFailWrites: state.setTestFailWrites,
   })));
   const [cryptoKey, setCryptoKey] = useState('');
   const [saveStatus, setSaveStatus] = useState<null | { ok: boolean; msg: string }>(null);
@@ -88,6 +90,14 @@ export function SimulationInputModal({ onRun, isTesting }: { onRun: () => void; 
                 maxRows={15}
                 value={testInput}
                 onChange={setTestInput}
+              />
+              <Switch
+                mt="md"
+                label="Test as failed"
+                description="Every sink that continues after its write fails, so you can check what its Failed output does. Nothing is written either way."
+                checked={testFailWrites}
+                onChange={(e) => setTestFailWrites(e.currentTarget.checked)}
+                data-testid="test-fail-writes"
               />
             </Tabs.Panel>
 

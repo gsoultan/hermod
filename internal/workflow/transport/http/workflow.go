@@ -1372,6 +1372,9 @@ type simulationRequest struct {
 	// Messages seeds source nodes, by node ID, with their own sample, so each
 	// branch of a multi-source workflow is previewed from its own data.
 	Messages map[string]map[string]any `json:"messages"`
+	// FailWrites makes every write a continuing sink makes fail ("Test as
+	// failed"), to preview the steps on its Failed output.
+	FailWrites bool `json:"fail_writes"`
 }
 
 // input builds the simulation's seeds for a workflow of nodes. release returns
@@ -1390,7 +1393,7 @@ func (req simulationRequest) input(nodes []storage.WorkflowNode) (registry.Simul
 		return m
 	}
 
-	var in registry.SimulationInput
+	in := registry.SimulationInput{FailWrites: req.FailWrites}
 	// A request naming per-source samples and no shared message leaves a source
 	// without a sample unseeded, rather than seeding it with an empty message.
 	if req.Message != nil || len(req.Messages) == 0 {

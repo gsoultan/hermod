@@ -76,7 +76,7 @@ export function useSimulation(sourcesData: any[] | undefined, savedWorkflowId?: 
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             silent: quiet,
-            body: JSON.stringify({ message: msg, messages: inputs }),
+            body: JSON.stringify({ message: msg, messages: inputs, fail_writes: !quiet && s.testFailWrites }),
           })
         : await apiFetch(`${API_BASE}/workflows/test`, {
         method: 'POST',
@@ -116,6 +116,9 @@ export function useSimulation(sourcesData: any[] | undefined, savedWorkflowId?: 
           message: msg,
           messages: inputs,
           partial,
+          // A background refresh of the fields never fails writes: the
+          // fields after a sink are the ones a landed write gives.
+          fail_writes: !quiet && s.testFailWrites,
         }),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -130,6 +133,8 @@ export function useSimulation(sourcesData: any[] | undefined, savedWorkflowId?: 
       // only updates it.
       setTestResults(data, { graph, replay: !vars?.quiet });
       if (vars?.quiet) return;
+      // "Test as failed" is for one run, so the next Test is a normal one.
+      useWorkflowStore.getState().setTestFailWrites(false);
       notifications.show({ title: 'Test Complete', message: 'The flow has been simulated. Active paths are highlighted.', color: 'blue' });
     },
     onError: (err, vars, run) => {

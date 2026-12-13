@@ -7,6 +7,7 @@ import { useNodeContext } from '../hooks/useNodeContext';
 import { IconX } from '@tabler/icons-react';
 import { CommitTogetherSection } from '../../../../components/workflow/Sink/CommitTogetherSection';
 import { SequentialSection } from '../../../../components/workflow/Sink/SequentialSection';
+import { canContinue } from '../../../../components/workflow/Sink/sinkAnswer';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 
 type NodeConfigDrawerProps = {
@@ -160,12 +161,16 @@ export function NodeConfigDrawer({
             onRefreshFields={onRefreshFields}
             isRefreshing={isRefreshing}
             afterWrite={
+              // Offered on the sinks built to pass an answer on; a node that
+              // already continues keeps the switch so it can be turned off.
+              (canContinue(sinkData) || selectedNode.data?.sequential === true) && (
               <SequentialSection
                 nodeId={selectedNode.id}
                 data={selectedNode.data || {}}
                 sink={sinkData}
                 updateNodeConfig={updateNodeConfig}
               />
+              )
             }
           />
         )}

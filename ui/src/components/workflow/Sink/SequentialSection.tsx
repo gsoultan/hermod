@@ -1,5 +1,7 @@
 import {
+  Alert,
   Badge,
+  Button,
   Code,
   Collapse,
   Divider,
@@ -13,7 +15,15 @@ import {
   ThemeIcon,
 } from "@mantine/core";
 import { IconCircleCheck, IconCircleX } from "@tabler/icons-react";
-import type { FC, ReactNode } from "react";
+import { useState, type FC, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { useWorkflowStore } from "@/pages/workflows/WorkflowEditor/store/useWorkflowStore";
+import {
+  FAILURE_ANSWER_FIELDS,
+  answerFieldName,
+  defaultAnswerField,
+  writtenFields,
+} from "./sinkAnswer";
 
 export type SequentialSectionProps = {
   /** The sink node being edited. */
@@ -24,26 +34,6 @@ export type SequentialSectionProps = {
   sink?: { type?: string; config?: Record<string, any> } | null;
   updateNodeConfig: (nodeId: string, config: Record<string, any>) => void;
 };
-
-/** What a sink that sends a message can hand on, by channel. */
-const ANSWER_FIELDS: Record<string, string[]> = {
-  email: ["message_id", "status"],
-  push: ["message_id", "deliveries"],
-  whatsapp: ["message_id", "status", "deliveries"],
-  telegram: ["message_id", "deliveries"],
-  telegram_bot: ["message_id", "chat_id", "date"],
-};
-
-/** The answer fields this sink can pass on, or none for a sink that only stores. */
-export function answerFields(data: {
-  type?: string;
-  config?: Record<string, any>;
-}): string[] {
-  if (data.type === "telegram") return ANSWER_FIELDS.telegram_bot;
-  if (data.type !== "panmail") return [];
-  const channel = String(data.config?.channel || "email").toLowerCase();
-  return ANSWER_FIELDS[channel] ?? ANSWER_FIELDS.email;
-}
 
 /**
  * "Continue after this write" on a sink node.
@@ -61,14 +51,36 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
   sink,
   updateNodeConfig,
 }) => {
+  const { edges, setEdges, testResults } = useWorkflowStore(
+    useShallow((st) => ({
+      edges: st.edges,
+      setEdges: st.setEdges,
+      testResults: st.testResults,
+    })),
+  );
+  const [confirmOff, setConfirmOff] = useState(false);
+
   // A node with no decision of its own follows the connection's Sequential
   // Execution, as the engine does (resolveSinkNodeSequential).
   const on =
     typeof data.sequential === "boolean"
       ? data.sequential
       : String(sink?.config?.sequential ?? "") === "true";
-  const fields = answerFields(sink ?? data);
-  const target = String(data.answerField ?? "").trim();
+  const target = answerFieldName(data, sink);
+  const fields = writtenFields(sink);
+  const outgoing = edges.filter((e) => e.source === nodeId);
+
+  // What this node passed on in the last Test, under its answer field.
+  const lastStep = (testResults ?? []).find((r: any) => r?.node_id === nodeId);
+  const lastAnswer = lastStep?.payload?.[target];
+
+  const turnOff = (removeConnections: boolean) => {
+    if (removeConnections) {
+      setEdges((eds) => eds.filter((e) => e.source !== nodeId));
+    }
+    updateNodeConfig(nodeId, { sequential: false });
+    setConfirmOff(false);
+  };
 
   return (
     <Stack gap="lg" data-testid="sink-sequential">
@@ -78,27 +90,58 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
           label="Continue after this write"
           description="Write the record here, then hand it to the next steps: transforms, another sink, anything. They run only once this write has finished."
           checked={on}
-          onChange={(e) =>
-            updateNodeConfig(nodeId, { sequential: e.currentTarget.checked })
-          }
+          onChange={(e) => {
+            if (e.currentTarget.checked) {
+              setConfirmOff(false);
+              updateNodeConfig(nodeId, { sequential: true });
+            } else if (outgoing.length > 0) {
+              setConfirmOff(true);
+            } else {
+              turnOff(false);
+            }
+          }}
           styles={{ label: { fontWeight: 600 }, description: { marginTop: 4 } }}
         />
+        {confirmOff && (
+          <Alert
+            mt="md"
+            color="orange"
+            variant="light"
+            title="Remove the steps' connections?"
+            data-testid="sink-sequential-confirm-off"
+          >
+            <Stack gap="sm">
+              <Text size="sm">
+                {outgoing.length === 1
+                  ? "One connection leaves this sink."
+                  : `${outgoing.length} connections leave this sink.`}{" "}
+                Without Continue, a sink is the end of its branch, so turning it
+                off removes them.
+              </Text>
+              <Group gap="sm">
+                <Button size="xs" color="orange" onClick={() => turnOff(true)}>
+                  Remove and turn off
+                </Button>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => setConfirmOff(false)}
+                >
+                  Keep it on
+                </Button>
+              </Group>
+            </Stack>
+          </Alert>
+        )}
       </Paper>
 
       <Collapse expanded={on}>
         <Stack gap="lg">
           <Stack gap="xs">
-            <Text
-              size="xs"
-              fw={700}
-              c="dimmed"
-              tt="uppercase"
-              style={{ letterSpacing: "0.04em" }}
-            >
-              Outputs
-            </Text>
+            <SectionLabel>Outputs</SectionLabel>
             <SimpleGrid
-              cols={{ base: 1, sm: 2 }}
+              type="container"
+              cols={{ base: 1, "520px": 2 }}
               spacing="md"
               aria-label="Where the record goes next"
             >
@@ -112,79 +155,100 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
                 color="red"
                 icon={<IconCircleX size="1.1rem" />}
                 title="Failed"
-                text="Every retry failed or the provider refused. The record and its error go down the red output."
+                text={`Every retry failed or the destination refused. The record carries on down the red output with ${FAILURE_ANSWER_FIELDS.map((f) => `${target}.${f}`).join(", ")}.`}
                 note="Left unconnected, the record goes to the dead-letter queue as it does today."
               />
             </SimpleGrid>
           </Stack>
 
-          {fields.length > 0 && (
-            <Stack gap="xs">
-              <Divider />
-              <Text
-                size="xs"
-                fw={700}
-                c="dimmed"
-                tt="uppercase"
-                pt="xs"
-                style={{ letterSpacing: "0.04em" }}
+          <Stack gap="xs">
+            <Divider />
+            <SectionLabel pt="xs">Answer</SectionLabel>
+            <Group align="flex-start" gap="xl" wrap="wrap">
+              <TextInput
+                w={260}
+                label="Pass on the answer as"
+                placeholder={defaultAnswerField(sink)}
+                value={data.answerField ?? ""}
+                onChange={(e) =>
+                  updateNodeConfig(nodeId, {
+                    answerField: e.currentTarget.value,
+                  })
+                }
+                description={`Blank uses "${defaultAnswerField(sink)}".`}
+              />
+              <Stack
+                gap={6}
+                style={{ flex: 1, minWidth: 240 }}
+                aria-label="Fields the next steps can read"
               >
-                Provider answer
-              </Text>
-              <Group align="flex-start" gap="xl" wrap="wrap">
-                <TextInput
-                  w={260}
-                  label="Pass on the answer as"
-                  placeholder="sent"
-                  value={data.answerField ?? ""}
-                  onChange={(e) =>
-                    updateNodeConfig(nodeId, {
-                      answerField: e.currentTarget.value,
-                    })
-                  }
-                  description="Blank passes the record on unchanged."
-                />
-                <Stack
-                  gap={6}
-                  style={{ flex: 1, minWidth: 240 }}
-                  aria-label="Fields the next steps can read"
-                >
-                  <Text size="sm" fw={500}>
-                    Fields the next steps can read
+                <Text size="sm" fw={500}>
+                  Fields the next steps can read
+                </Text>
+                <Group gap={6}>
+                  {fields.map((f) => (
+                    <Badge
+                      key={f}
+                      variant="light"
+                      color="indigo"
+                      radius="sm"
+                      size="lg"
+                      style={{ textTransform: "none", fontWeight: 500 }}
+                    >
+                      <Code bg="transparent" fz="xs" c="inherit">
+                        {`${target}.${f}`}
+                      </Code>
+                    </Badge>
+                  ))}
+                </Group>
+                {defaultAnswerField(sink) === "row" && (
+                  <Text size="xs" c="dimmed">
+                    Plus any column the database fills in, such as a generated
+                    id or a default.
                   </Text>
-                  {target ? (
-                    <Group gap={6}>
-                      {fields.map((f) => (
-                        <Badge
-                          key={f}
-                          variant="light"
-                          color="indigo"
-                          radius="sm"
-                          size="lg"
-                          style={{ textTransform: "none", fontWeight: 500 }}
-                        >
-                          <Code
-                            bg="transparent"
-                            fz="xs"
-                            c="inherit"
-                          >{`${target}.${f}`}</Code>
-                        </Badge>
-                      ))}
-                    </Group>
-                  ) : (
-                    <Text size="xs" c="dimmed">
-                      Name the field to see what the next steps receive.
-                    </Text>
-                  )}
-                </Stack>
-              </Group>
-            </Stack>
-          )}
+                )}
+              </Stack>
+            </Group>
+          </Stack>
+
+          <Stack gap="xs" data-testid="sink-sequential-last-answer">
+            <SectionLabel>Answer in the last Test</SectionLabel>
+            {lastAnswer !== undefined ? (
+              <Code block fz="xs">
+                {JSON.stringify(lastAnswer, null, 2)}
+              </Code>
+            ) : (
+              <Text size="xs" c="dimmed">
+                Run Test to see what this write passes on.
+                {defaultAnswerField(sink) === "row"
+                  ? " The row is written and rolled back, so nothing is kept."
+                  : " Nothing is sent: the values are samples."}{" "}
+                Turn on Test as failed to see the Failed output.
+              </Text>
+            )}
+          </Stack>
         </Stack>
       </Collapse>
     </Stack>
   );
 };
+
+/** A small uppercase heading inside the section. */
+const SectionLabel: FC<{ children: ReactNode; pt?: string }> = ({
+  children,
+  pt,
+}) => (
+  <Text
+    size="xs"
+    fw={700}
+    c="dimmed"
+    tt="uppercase"
+    pt={pt}
+    style={{ letterSpacing: "0.04em" }}
+  >
+    {children}
+  </Text>
+);
 
 type OutputCardProps = {
   color: "green" | "red";
