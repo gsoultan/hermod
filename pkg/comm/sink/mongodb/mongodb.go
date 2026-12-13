@@ -138,6 +138,7 @@ func (s *MongoDBSink) WriteBatch(ctx context.Context, msgs []hermod.Message) err
 				}
 			}
 
+			hermod.AnswerTo(ctx).Set("id", id)
 			model = mongo.NewUpdateOneModel().
 				SetFilter(bson.M{"_id": id}).
 				SetUpdate(bson.M{"$set": data}).
@@ -159,6 +160,7 @@ func (s *MongoDBSink) WriteBatch(ctx context.Context, msgs []hermod.Message) err
 				}
 			}
 
+			hermod.AnswerTo(ctx).Set("id", id)
 			if s.deleteStrategy == "soft_delete" && s.softDeleteColumn != "" {
 				model = mongo.NewUpdateOneModel().
 					SetFilter(bson.M{"_id": id}).
@@ -176,9 +178,15 @@ func (s *MongoDBSink) WriteBatch(ctx context.Context, msgs []hermod.Message) err
 
 	for collName, models := range byCollection {
 		collection := s.client.Database(s.database).Collection(collName)
-		_, err := collection.BulkWrite(ctx, models)
+		res, err := collection.BulkWrite(ctx, models)
 		if err != nil {
 			return fmt.Errorf("failed to bulk write to mongodb collection %s: %w", collName, err)
+		}
+		if answer := hermod.AnswerTo(ctx); answer != nil && res != nil {
+			answer.Add("matched", res.MatchedCount)
+			answer.Add("modified", res.ModifiedCount)
+			answer.Add("upserted", res.UpsertedCount)
+			answer.Add("deleted", res.DeletedCount)
 		}
 	}
 
