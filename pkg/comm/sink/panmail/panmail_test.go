@@ -690,7 +690,7 @@ func TestIdempotencyKey_ATemplatedGatewayIsPartOfTheIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compose: %v", err)
 		}
-		k, err := sink.idempotencyKey(msg, mail)
+		k, err := sink.idempotencyKey(msg, emailOut{mail: mail})
 		if err != nil {
 			t.Fatalf("idempotencyKey: %v", err)
 		}
@@ -722,7 +722,7 @@ func TestIdempotencyKey_AStaticGatewayIsNotPartOfTheIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compose: %v", err)
 		}
-		k, err := s.idempotencyKey(msg, mail)
+		k, err := s.idempotencyKey(msg, emailOut{mail: mail})
 		if err != nil {
 			t.Fatalf("idempotencyKey: %v", err)
 		}

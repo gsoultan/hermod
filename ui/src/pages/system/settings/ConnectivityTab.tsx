@@ -1,5 +1,5 @@
-import { Button, Checkbox, Code, Group, NumberInput, Paper, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
-import { IconAlertTriangle, IconBrandDiscord, IconBrandSlack, IconBrandTelegram, IconMail, IconMailForward, IconWebhook } from '@tabler/icons-react';
+import { Button, Checkbox, Code, Divider, Group, NumberInput, Paper, PasswordInput, SimpleGrid, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { IconAlertTriangle, IconBrandDiscord, IconBrandSlack, IconBrandTelegram, IconBrandWhatsapp, IconDeviceMobileMessage, IconMail, IconMailForward, IconWebhook } from '@tabler/icons-react';
 
 import type { SettingsController } from './useSettingsController';
 import { TelegramChatSetup } from '@/components/workflow/Sink/TelegramChatSetup';
@@ -110,7 +110,7 @@ export function ConnectivityTab({ ctx }: { ctx: SettingsController }) {
                 <Title order={4}>Panmail</Title>
               </Group>
               <Text size="sm" c="dimmed" mb="md">
-                Sends alerts through a Panmail gateway. Any field can hold <Code>{'{{secret.NAME}}'}</Code> (a
+                Sends alerts through a Panmail gateway as email, push notifications and WhatsApp messages — each part below is on once it is filled in. Any field can hold <Code>{'{{secret.NAME}}'}</Code> (a
                 global secret) or <Code>{'{{env.NAME}}'}</Code> (the server&apos;s HERMOD_ENV_NAME).
               </Text>
               <Stack gap="md">
@@ -164,6 +164,88 @@ export function ConnectivityTab({ ctx }: { ctx: SettingsController }) {
                     onChange={(e) => setNotifSettings({ ...notifSettings, panmail_hide_payload: e.currentTarget.checked })}
                   />
                 )}
+
+                <Divider
+                  mt="xs"
+                  labelPosition="left"
+                  label={
+                    <Group gap={6}>
+                      <IconDeviceMobileMessage size="1rem" />
+                      <Text size="sm" fw={500}>Push alerts (FCM)</Text>
+                    </Group>
+                  }
+                />
+                <Text size="xs" c="dimmed" mt={-8}>
+                  Pushes each alert to phones through the gateway&apos;s FCM provider, with the same gateway and key.
+                  Fill in the provider and a topic or device tokens to turn it on.
+                </Text>
+                <Group grow align="flex-start">
+                  <TextInput
+                    label="Push provider ID"
+                    placeholder="From Panmail's Push Providers page"
+                    description="The FCM provider holds the Firebase credentials; Hermod never does."
+                    value={notifSettings.panmail_push_provider_id ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_push_provider_id: e.target.value })}
+                  />
+                  <TextInput
+                    label="Push topic"
+                    placeholder="hermod-alerts"
+                    description="The on-call app subscribes to it. Used instead of device tokens when both are set."
+                    value={notifSettings.panmail_push_topic ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_push_topic: e.target.value })}
+                  />
+                </Group>
+                <TextInput
+                  label="Device tokens"
+                  placeholder="FCM registration tokens, comma-separated"
+                  value={notifSettings.panmail_push_tokens ?? ''}
+                  onChange={(e) => setNotifSettings({ ...notifSettings, panmail_push_tokens: e.target.value })}
+                />
+
+                <Divider
+                  mt="xs"
+                  labelPosition="left"
+                  label={
+                    <Group gap={6}>
+                      <IconBrandWhatsapp size="1rem" />
+                      <Text size="sm" fw={500}>WhatsApp alerts</Text>
+                    </Group>
+                  }
+                />
+                <Text size="xs" c="dimmed" mt={-8}>
+                  Sends each alert as an approved WhatsApp template with two values: <Code>{'{{1}}'}</Code> is the
+                  alert&apos;s title and <Code>{'{{2}}'}</Code> its message, on one line.
+                </Text>
+                <Group grow align="flex-start">
+                  <TextInput
+                    label="WhatsApp number ID"
+                    placeholder="From Panmail's WhatsApp Numbers page"
+                    value={notifSettings.panmail_whatsapp_provider_id ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_whatsapp_provider_id: e.target.value })}
+                  />
+                  <TextInput
+                    label="Template ID"
+                    placeholder="hermod_alert"
+                    value={notifSettings.panmail_whatsapp_template_id ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_whatsapp_template_id: e.target.value })}
+                  />
+                </Group>
+                <Group grow align="flex-start">
+                  <TextInput
+                    label="Template language"
+                    placeholder="en"
+                    description="Blank takes the template's own."
+                    value={notifSettings.panmail_whatsapp_language ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_whatsapp_language: e.target.value })}
+                  />
+                  <TextInput
+                    label="WhatsApp numbers"
+                    placeholder="6281234567890, 6289876543210"
+                    description="International form, comma-separated."
+                    value={notifSettings.panmail_whatsapp_to ?? ''}
+                    onChange={(e) => setNotifSettings({ ...notifSettings, panmail_whatsapp_to: e.target.value })}
+                  />
+                </Group>
               </Stack>
             </Paper>
 

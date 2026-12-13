@@ -81,6 +81,22 @@ type NotificationSettings struct {
 	// PanmailHidePayload leaves message contents out of those digests.
 	PanmailHidePayload bool `json:"panmail_hide_payload"`
 
+	// PanmailPush* push alerts to phones through the same gateway and key,
+	// via an FCM provider of the gateway's. The target is a topic the app
+	// subscribes to, or a comma-separated list of device tokens.
+	PanmailPushProviderID string `json:"panmail_push_provider_id"`
+	PanmailPushTopic      string `json:"panmail_push_topic"`
+	PanmailPushTokens     string `json:"panmail_push_tokens"`
+
+	// PanmailWhatsApp* send alerts as an approved WhatsApp template through
+	// the same gateway and key. The template takes two values: {{1}} is the
+	// alert's title and {{2}} its message. PanmailWhatsAppTo is a
+	// comma-separated list of numbers in international form.
+	PanmailWhatsAppProviderID string `json:"panmail_whatsapp_provider_id"`
+	PanmailWhatsAppTemplateID string `json:"panmail_whatsapp_template_id"`
+	PanmailWhatsAppLanguage   string `json:"panmail_whatsapp_language"`
+	PanmailWhatsAppTo         string `json:"panmail_whatsapp_to"`
+
 	// EmailDeadLetters and TelegramDeadLetters send the same dead-letter
 	// digest through SMTP and Telegram.
 	EmailDeadLetters    bool `json:"email_dead_letters"`
@@ -126,7 +142,7 @@ func (ns NotificationSettings) Test(ctx context.Context) []TestResult {
 // TestWith is Test with the resolver panmail's references are read through.
 func (ns NotificationSettings) TestWith(ctx context.Context, resolve Resolver) []TestResult {
 	wf := storage.Workflow{ID: "test", Name: "Test Notification"}
-	results := make([]TestResult, 0, 6)
+	results := make([]TestResult, 0, 8)
 
 	// Helper to execute and capture result
 	exec := func(ch string, enabled bool, send func() error) {
@@ -157,7 +173,16 @@ func (ns NotificationSettings) TestWith(ctx context.Context, resolve Resolver) [
 		return ns.SendTelegram(ctx, "Hermod Test", "This is a test notification.", wf)
 	})
 	exec("panmail", ns.panmailConfigured(), func() error {
-		return ns.sendPanmailAlert(ctx, resolve, "Hermod Test", "This is a test notification.", wf)
+		return ns.SendPanmail(ctx, resolve, PanmailMail{
+			Subject: "[Hermod] Hermod Test",
+			Text:    alertBody(ns, "This is a test notification.", wf),
+		})
+	})
+	exec("panmail_push", ns.panmailPushConfigured(), func() error {
+		return ns.SendPanmailPush(ctx, resolve, "[Hermod] Hermod Test", alertBody(ns, "This is a test notification.", wf))
+	})
+	exec("panmail_whatsapp", ns.panmailWhatsAppConfigured(), func() error {
+		return ns.SendPanmailWhatsApp(ctx, resolve, "[Hermod] Hermod Test", alertBody(ns, "This is a test notification.", wf))
 	})
 
 	return results

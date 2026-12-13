@@ -49,6 +49,12 @@ func TestChannelErrorsDoNotCarryCredentials(t *testing.T) {
 			PanmailProviderID: "prov-1",
 			PanmailFrom:       "alerts@example.com",
 			PanmailTo:         "ops@example.com",
+
+			PanmailPushProviderID:     "fcm-1",
+			PanmailPushTopic:          "alerts",
+			PanmailWhatsAppProviderID: "wa-1",
+			PanmailWhatsAppTemplateID: "alert",
+			PanmailWhatsAppTo:         "6281111",
 		}
 
 		tested := 0
@@ -65,8 +71,9 @@ func TestChannelErrorsDoNotCarryCredentials(t *testing.T) {
 				t.Errorf("%s: error carries the credential: %s", r.Channel, r.Error)
 			}
 		}
-		if tested != 5 {
-			t.Errorf("examined %d channels, want 5 (telegram, slack, discord, webhook, panmail)", tested)
+		if tested != 7 {
+			t.Errorf("examined %d channels, want 7 (telegram, slack, discord, webhook, panmail, "+
+				"panmail_push, panmail_whatsapp)", tested)
 		}
 	}
 }

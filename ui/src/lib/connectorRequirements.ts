@@ -157,6 +157,12 @@ const rabbitmqSinkRequirements: RequiredField[] = [
   },
 ];
 
+/** The panmail sink's channel; blank is email (`panmail.parseChannel`). */
+export function panmailChannel(config: Record<string, unknown>): 'email' | 'push' | 'whatsapp' {
+  const raw = String(config.channel ?? '').trim().toLowerCase();
+  return raw === 'push' || raw === 'whatsapp' ? raw : 'email';
+}
+
 const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
   // db_path is the key the form wrote before it was fixed; sinks saved then
   // still open their file (BuildConnectionString reads both).
@@ -248,8 +254,30 @@ const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
     { key: 'base_url', label: 'Gateway URL', example: 'https://mail.example.com' },
     { key: 'api_key', label: 'API key', example: 'pk_live_…' },
     { key: 'provider_id', label: 'Provider ID', example: '0f8b1c2d-…' },
-    { key: 'from', label: 'From', example: 'noreply@example.com' },
-    { key: 'to', label: 'To', example: '{{.email}}' },
+    // The channel decides what a message is. Blank is email, which is what
+    // every sink saved before channels existed sends.
+    { key: 'from', label: 'From', example: 'noreply@example.com', when: (c) => panmailChannel(c) === 'email' },
+    { key: 'to', label: 'To', example: '{{.email}}', when: (c) => panmailChannel(c) === 'email' },
+    // FCM takes exactly one target; any of the three satisfies this.
+    {
+      key: 'push_tokens',
+      label: 'Device tokens, topic or condition',
+      example: '{{.fcm_token}}',
+      aliases: ['push_topic', 'push_condition'],
+      when: (c) => panmailChannel(c) === 'push',
+    },
+    {
+      key: 'whatsapp_template_id',
+      label: 'Template ID',
+      example: 'order_receipt',
+      when: (c) => panmailChannel(c) === 'whatsapp',
+    },
+    {
+      key: 'whatsapp_to',
+      label: 'Numbers',
+      example: '{{.phone}}',
+      when: (c) => panmailChannel(c) === 'whatsapp',
+    },
     // panmail.New refuses to start without this once either of the two is
     // templated, because between them they decide where a tenant-wide api key
     // is sent and a row would be deciding it. Asking here means the wizard says
