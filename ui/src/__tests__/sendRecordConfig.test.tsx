@@ -18,7 +18,7 @@ import { resolveConfigComponent } from '@/components/workflow/Transformation/con
  * message id every later webhook is keyed by.
  */
 
-const sinks = [
+const sinks: { id: string; name: string; type: string; config: Record<string, string> }[] = [
   { id: 's-mail', name: 'Receipts', type: 'panmail', config: {} },
   { id: 's-wa', name: 'Orders WA', type: 'panmail', config: { channel: 'whatsapp' } },
   { id: 's-tg', name: 'Ops bot', type: 'telegram', config: {} },
