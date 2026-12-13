@@ -88,6 +88,7 @@ func (s *TwitterSink) Write(ctx context.Context, msg hermod.Message) error {
 		_ = json.NewDecoder(resp.Body).Decode(&result)
 		return fmt.Errorf("twitter api returned status: %d, detail: %v", resp.StatusCode, result["detail"])
 	}
+	httpclient.ReportID(ctx, resp, "post_id", "data", "id")
 
 	return nil
 }

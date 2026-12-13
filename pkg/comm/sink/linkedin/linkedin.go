@@ -101,6 +101,11 @@ func (s *LinkedInSink) Write(ctx context.Context, msg hermod.Message) error {
 		_ = json.NewDecoder(resp.Body).Decode(&result)
 		return fmt.Errorf("linkedin api returned status: %d, error: %v", resp.StatusCode, result["message"])
 	}
+	if id := resp.Header.Get("X-RestLi-Id"); id != "" {
+		hermod.AnswerTo(ctx).Set("post_id", id)
+	} else {
+		httpclient.ReportID(ctx, resp, "post_id", "id")
+	}
 
 	return nil
 }

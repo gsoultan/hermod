@@ -103,6 +103,7 @@ func (s *TikTokSink) Write(ctx context.Context, msg hermod.Message) error {
 		_ = json.NewDecoder(resp.Body).Decode(&result)
 		return fmt.Errorf("tiktok api returned status: %d, error: %v", resp.StatusCode, result["error"])
 	}
+	httpclient.ReportID(ctx, resp, "publish_id", "data", "publish_id")
 
 	return nil
 }
