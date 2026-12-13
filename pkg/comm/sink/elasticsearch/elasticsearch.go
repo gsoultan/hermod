@@ -107,6 +107,7 @@ func (s *ElasticsearchSink) Write(ctx context.Context, msg hermod.Message) error
 	if res.IsError() {
 		return fmt.Errorf("elasticsearch request error: %s", res.String())
 	}
+	reportReply(ctx, res)
 
 	return nil
 }
