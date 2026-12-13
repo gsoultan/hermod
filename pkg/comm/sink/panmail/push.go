@@ -1,0 +1,189 @@
+// Copyright (c) 2025 Gembit Soultan Shirazi. All rights reserved.
+// SPDX-License-Identifier: LicenseRef-Hermod-Proprietary
+//
+// Governed by the Hermod Proprietary License; see LICENSE for the terms.
+// Every use, copy, change or distribution needs written permission.
+// May not be sold, resold or sublicensed to any third party.
+// Bundling it into a paid or hosted service for others is prohibited.
+// It is proprietary and confidential to Gembit Soultan Shirazi.
+// There is no warranty of any kind; it is provided "AS IS".
+
+package panmail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/gsoultan/hermod"
+	sdk "github.com/gsoultan/panmail-sdk"
+)
+
+// pushPlatforms maps the config's platform to the gateway's.
+var pushPlatforms = map[string]sdk.PushPlatform{
+	"":        "",
+	"android": sdk.PushPlatformAndroid,
+	"ios":     sdk.PushPlatformIOS,
+	"web":     sdk.PushPlatformWeb,
+}
+
+// pushPlan is a push sink's message, checked once when the sink is built.
+type pushPlan struct {
+	cfg      PushConfig
+	platform sdk.PushPlatform
+	data     fieldTemplates
+}
+
+// newPushPlan refuses a push configuration that could never send, so the
+// mistake is found at save rather than on the first message.
+func newPushPlan(cfg PushConfig) (*pushPlan, error) {
+	cfg.Tokens = nonBlank(cfg.Tokens)
+	targets := 0
+	for _, set := range []bool{len(cfg.Tokens) > 0, strings.TrimSpace(cfg.Topic) != "", strings.TrimSpace(cfg.Condition) != ""} {
+		if set {
+			targets++
+		}
+	}
+	if targets != 1 {
+		return nil, errors.New("panmail sink: a push needs exactly one target — device tokens, a topic or a condition")
+	}
+	platform, ok := pushPlatforms[strings.ToLower(strings.TrimSpace(cfg.Platform))]
+	if !ok {
+		return nil, fmt.Errorf("panmail sink: push platform %q is not android, ios or web", cfg.Platform)
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.AndroidPriority)) {
+	case "", "normal", "high":
+		cfg.AndroidPriority = strings.ToLower(strings.TrimSpace(cfg.AndroidPriority))
+	default:
+		return nil, fmt.Errorf("panmail sink: android priority %q is not normal or high", cfg.AndroidPriority)
+	}
+	if cfg.TTL < 0 || cfg.TTL%time.Second != 0 {
+		return nil, fmt.Errorf("panmail sink: a push ttl is whole seconds, not %v", cfg.TTL)
+	}
+	if strings.TrimSpace(cfg.Title) == "" && strings.TrimSpace(cfg.Body) == "" && strings.TrimSpace(cfg.DataJSON) == "" {
+		return nil, errors.New("panmail sink: a push needs a title, a body or data, or there is nothing to deliver")
+	}
+	data, err := parseFieldTemplates("push data", cfg.DataJSON)
+	if err != nil {
+		return nil, err
+	}
+	fields := map[string]string{
+		"push topic": cfg.Topic, "push condition": cfg.Condition, "push title": cfg.Title,
+		"push body": cfg.Body, "push image url": cfg.ImageURL, "push sound": cfg.Sound,
+		"android channel": cfg.AndroidChannelID, "collapse key": cfg.CollapseKey,
+		"recipient id": cfg.RecipientID,
+	}
+	for i, token := range cfg.Tokens {
+		fields[fmt.Sprintf("device token %d", i+1)] = token
+	}
+	if err := checkTemplates(fields); err != nil {
+		return nil, err
+	}
+	return &pushPlan{cfg: cfg, platform: platform, data: data}, nil
+}
+
+// composePush renders the push for one message.
+func (s *Sink) composePush(msg hermod.Message, providerID string, metadata map[string]string) (pushOut, error) {
+	p := s.push
+	data := renderData(msg)
+
+	push := sdk.Push{
+		ProviderID:      providerID,
+		AndroidPriority: p.cfg.AndroidPriority,
+		TTL:             p.cfg.TTL,
+		Metadata:        metadata,
+	}
+	var err error
+	field := func(name, tmpl string) string {
+		if err != nil {
+			return ""
+		}
+		var rendered string
+		rendered, err = s.render(name, tmpl, data)
+		return strings.TrimSpace(rendered)
+	}
+	push.Title = field("push title", p.cfg.Title)
+	push.Body = field("push body", p.cfg.Body)
+	push.ImageURL = field("push image url", p.cfg.ImageURL)
+	push.Sound = field("push sound", p.cfg.Sound)
+	push.AndroidChannelID = field("android channel", p.cfg.AndroidChannelID)
+	push.CollapseKey = field("collapse key", p.cfg.CollapseKey)
+	push.RecipientID = field("recipient id", p.cfg.RecipientID)
+	if err != nil {
+		return pushOut{}, err
+	}
+	if push.Data, err = p.data.render(s, "push data", data); err != nil {
+		return pushOut{}, err
+	}
+
+	// The target is rendered through the required path: a push whose target
+	// rendered empty is refused, not sent to nobody — or worse, to a topic of
+	// "<no value>".
+	switch {
+	case len(p.cfg.Tokens) > 0:
+		tokens, err := s.renderRecipients("device token", p.cfg.Tokens, data)
+		if err != nil {
+			return pushOut{}, err
+		}
+		tokens = withoutNoValue(tokens)
+		if len(tokens) == 0 {
+			return pushOut{}, errors.New("panmail sink: the device token templates rendered no token for this message, so there is nothing to push to")
+		}
+		for _, token := range tokens {
+			push.Devices = append(push.Devices, sdk.PushDevice{Token: token, Platform: p.platform})
+		}
+	case strings.TrimSpace(p.cfg.Topic) != "":
+		if push.Topic, err = s.renderRequired("push topic", p.cfg.Topic, data); err != nil {
+			return pushOut{}, err
+		}
+	default:
+		if push.Condition, err = s.renderRequired("push condition", p.cfg.Condition, data); err != nil {
+			return pushOut{}, err
+		}
+	}
+	return pushOut{push: push}, nil
+}
+
+// pushOut is one push.
+type pushOut struct{ push sdk.Push }
+
+func (p pushOut) send(ctx context.Context, client *sdk.Client, key string) (sent, error) {
+	push := p.push
+	push.IdempotencyKey = key
+	result, err := client.SendPush(ctx, push)
+	return sent{messageID: result.MessageID, duplicate: result.Duplicate}, err
+}
+
+func (p pushOut) identity(write func(string)) { writeJSON(write, p.push) }
+
+func (pushOut) keyPrefix() string { return "panmail-push:" }
+
+func (p pushOut) gatewayKey(key string) (string, bool) { return channelGatewayKey(p.keyPrefix(), key) }
+
+func (pushOut) keyRequired() bool { return true }
+
+func (pushOut) noun() string { return "push" }
+
+// nonBlank drops blank entries, so a list the form saved as "" is no list.
+func nonBlank(in []string) []string {
+	out := in[:0:0]
+	for _, v := range in {
+		if strings.TrimSpace(v) != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// withoutNoValue drops what text/template writes for a missing key.
+func withoutNoValue(in []string) []string {
+	out := in[:0:0]
+	for _, v := range in {
+		if v != noValue {
+			out = append(out, v)
+		}
+	}
+	return out
+}

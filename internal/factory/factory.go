@@ -1454,7 +1454,16 @@ func createSinkBase(cfg SinkConfig) (hermod.Sink, error) {
 		transportRetries, _ := strconv.Atoi(cfg.Config["transport_retries"])
 		timeout, _ := time.ParseDuration(cfg.Config["timeout"])
 
+		push, whatsApp, err := panmailChannelConfig(cfg.Config, split)
+		if err != nil {
+			return nil, err
+		}
+
 		s, err := sinkpanmail.New(sinkpanmail.Config{
+			Channel:          sinkpanmail.Channel(cfg.Config["channel"]),
+			Push:             push,
+			WhatsApp:         whatsApp,
+			MetadataJSON:     cfg.Config["metadata_json"],
 			BaseURL:          cfg.Config["base_url"],
 			APIKey:           cfg.Config["api_key"],
 			ProviderID:       cfg.Config["provider_id"],
