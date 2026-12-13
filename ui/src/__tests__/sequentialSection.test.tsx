@@ -62,4 +62,26 @@ describe('SequentialSection', () => {
     renderSection({ sequential: true })
     expect(screen.getByTestId('sink-sequential-last-answer').textContent).toContain('"id": 77')
   })
+
+  // FR-13: step 4 runs the preview itself, rather than sending the operator
+  // back to the canvas's Test button.
+  it('runs the preview from step 4', () => {
+    const run = vi.fn()
+    render(
+      <MantineProvider>
+        <SequentialSection nodeId="store" data={{ sequential: true }} sink={pg} updateNodeConfig={vi.fn()} onRunPreview={run} />
+      </MantineProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Run preview' }))
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a database preview is rolled back and a send is sampled', () => {
+    render(
+      <MantineProvider>
+        <SequentialSection nodeId="store" data={{ sequential: true }} sink={pg} updateNodeConfig={vi.fn()} onRunPreview={vi.fn()} />
+      </MantineProvider>,
+    )
+    expect(screen.getByTestId('sink-sequential-last-answer').textContent).toContain('rolled back')
+  })
 })

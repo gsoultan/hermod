@@ -14,7 +14,7 @@ import {
   TextInput,
   ThemeIcon,
 } from "@mantine/core";
-import { IconCircleCheck, IconCircleX } from "@tabler/icons-react";
+import { IconCircleCheck, IconCircleX, IconPlayerPlay } from "@tabler/icons-react";
 import { useState, type FC, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useWorkflowStore } from "@/pages/workflows/WorkflowEditor/store/useWorkflowStore";
@@ -33,6 +33,10 @@ export type SequentialSectionProps = {
   /** The saved connection the node writes to: its type and config. */
   sink?: { type?: string; config?: Record<string, any> } | null;
   updateNodeConfig: (nodeId: string, config: Record<string, any>) => void;
+  /** Runs the workflow's preview on its samples; the answer below updates. */
+  onRunPreview?: () => void;
+  /** Whether that preview is running. */
+  isPreviewing?: boolean;
 };
 
 /**
@@ -50,6 +54,8 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
   data,
   sink,
   updateNodeConfig,
+  onRunPreview,
+  isPreviewing = false,
 }) => {
   const { edges, setEdges, testResults } = useWorkflowStore(
     useShallow((st) => ({
@@ -212,20 +218,35 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
           </Stack>
 
           <Stack gap="xs" data-testid="sink-sequential-last-answer">
-            <SectionLabel>Answer in the last Test</SectionLabel>
-            {lastAnswer !== undefined ? (
+            <Group justify="space-between" align="center" wrap="nowrap">
+              <SectionLabel>Answer in the last preview</SectionLabel>
+              {onRunPreview && (
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<IconPlayerPlay size="0.9rem" />}
+                  loading={isPreviewing}
+                  onClick={onRunPreview}
+                >
+                  Run preview
+                </Button>
+              )}
+            </Group>
+            {lastAnswer !== undefined && (
               <Code block fz="xs">
                 {JSON.stringify(lastAnswer, null, 2)}
               </Code>
-            ) : (
-              <Text size="xs" c="dimmed">
-                Run Test to see what this write passes on.
-                {defaultAnswerField(sink) === "row"
-                  ? " The row is written and rolled back, so nothing is kept."
-                  : " Nothing is sent: the values are samples."}{" "}
-                Turn on Test as failed to see the Failed output.
-              </Text>
             )}
+            <Text size="xs" c="dimmed">
+              {lastAnswer === undefined &&
+                (onRunPreview
+                  ? "Run preview to see what this write passes on. "
+                  : "Run Test to see what this write passes on. ")}
+              {defaultAnswerField(sink) === "row"
+                ? "The row is written and rolled back, so nothing is kept."
+                : "Nothing is sent: the values are labelled samples."}{" "}
+              Turn on Test as failed to see the Failed output.
+            </Text>
           </Stack>
         </Stack>
       </Collapse>
