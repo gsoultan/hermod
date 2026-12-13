@@ -111,6 +111,7 @@ export function PanmailPushFields({ config, updateConfig }: Props) {
           placeholder="Order {{.id}} shipped"
           value={config.push_title || ''}
           onChange={(e) => updateConfig('push_title', e.currentTarget.value)}
+          description="The notification's headline. Blank sends a data-only push."
         />
         <TextInput
           label="Image URL"
@@ -182,6 +183,7 @@ export function PanmailPushFields({ config, updateConfig }: Props) {
             { value: 'normal', label: 'Normal' },
             { value: 'high', label: 'High — wakes the device' },
           ]}
+          description="High delivers at once, even to a sleeping phone; use it for what the user must see now."
         />
       </FormRow>
       <FormRow cols={2}>

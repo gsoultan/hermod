@@ -183,6 +183,7 @@ export function ConnectivityTab({ ctx }: { ctx: SettingsController }) {
                   <TextInput
                     label="Push provider ID"
                     placeholder="From Panmail's Push Providers page"
+                    description="The FCM provider holds the Firebase credentials; Hermod never does."
                     value={notifSettings.panmail_push_provider_id ?? ''}
                     onChange={(e) => setNotifSettings({ ...notifSettings, panmail_push_provider_id: e.target.value })}
                   />

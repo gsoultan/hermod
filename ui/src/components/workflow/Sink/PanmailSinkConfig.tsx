@@ -10,6 +10,7 @@ import {
   SegmentedControl,
   Center,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { PasswordInput, TextInput } from '@/components/shared/ReferenceInputs';
 import { IconMail, IconAlertTriangle, IconBrandWhatsapp, IconDeviceMobileMessage } from '@tabler/icons-react';
 import { panmailChannel } from '@/lib/connectorRequirements';
@@ -65,6 +66,8 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
   const channel = panmailChannel(config);
   const copy = CHANNEL_COPY[channel];
   const metadataProblem = jsonShapeProblem(config.metadata_json, 'object');
+  // Three labelled choices do not fit side by side on a phone.
+  const narrow = useMediaQuery('(max-width: 36em)');
 
   return (
     <Stack gap="md">
@@ -75,6 +78,7 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
         <SegmentedControl
           aria-labelledby="panmail-channel-label"
           fullWidth
+          orientation={narrow ? 'vertical' : 'horizontal'}
           value={channel}
           onChange={(v) => updateConfig('channel', v)}
           data={[
