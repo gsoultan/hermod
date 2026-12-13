@@ -1335,7 +1335,7 @@ func (r *Registry) runWorkflowNodeFromReplay(ctx context.Context, workflowID str
 	inline := writesInline(node)
 	if inline {
 		// The node is the write: it writes through this walk's sinks.
-		ctx = withWalkSinks(ctx, sinks, sinkNodeToIndex)
+		ctx = withWalkSinks(ctx, sinks, sinkNodeToIndex, walkRetryPolicy(wf))
 	}
 	// A recorded run keeps what each step waited for (hermod.StepWait).
 	stepCtx := ctx
