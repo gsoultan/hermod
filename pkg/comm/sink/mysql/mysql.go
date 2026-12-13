@@ -249,7 +249,8 @@ func execCached(ctx context.Context, tx sqlExecutor, stmts map[string]*sql.Stmt,
 		}
 		stmts[key] = st
 	}
-	_, err := st.ExecContext(ctx, args...)
+	res, err := st.ExecContext(ctx, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -508,7 +509,8 @@ func (s *MySQLSink) deleteMapped(ctx context.Context, tx sqlExecutor, table stri
 
 	if len(pks) == 0 {
 		query := fmt.Sprintf(commonQueries[QueryDelete], table)
-		_, err := tx.ExecContext(ctx, query, msg.ID())
+		res, err := tx.ExecContext(ctx, query, msg.ID())
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -516,12 +518,14 @@ func (s *MySQLSink) deleteMapped(ctx context.Context, tx sqlExecutor, table stri
 		query := fmt.Sprintf("UPDATE %s SET `%s` = ? WHERE %s",
 			table, s.softDeleteColumn, strings.Join(pks, " AND "))
 		updateArgs := append([]any{s.softDeleteValue}, args...)
-		_, err := tx.ExecContext(ctx, query, updateArgs...)
+		res, err := tx.ExecContext(ctx, query, updateArgs...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s", table, strings.Join(pks, " AND "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -767,7 +771,8 @@ func (s *MySQLSink) upsertMapped(ctx context.Context, tx sqlExecutor, table stri
 	if hasPK {
 		query += " ON DUPLICATE KEY UPDATE " + strings.Join(updates, ", ")
 	}
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -799,7 +804,8 @@ func (s *MySQLSink) insertMapped(ctx context.Context, tx sqlExecutor, table stri
 
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -837,6 +843,7 @@ func (s *MySQLSink) updateMapped(ctx context.Context, tx sqlExecutor, table stri
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE %s",
 		table, strings.Join(updates, ", "), strings.Join(pks, " AND "))
 	args = append(args, pkArgs...)
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }

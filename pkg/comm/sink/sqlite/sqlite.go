@@ -131,7 +131,9 @@ func (s *SQLiteSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 				}
 			} else {
 				query := fmt.Sprintf(commonQueries[QueryUpsert], table)
-				_, err = tx.ExecContext(ctx, query, msg.ID(), msg.Payload())
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, query, msg.ID(), msg.Payload())
+				sqlutil.RecordResult(ctx, res)
 			}
 		case hermod.OpDelete:
 			if s.deleteStrategy == "ignore" {
@@ -141,7 +143,9 @@ func (s *SQLiteSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 				err = s.deleteMapped(ctx, tx, table, msg)
 			} else {
 				query := fmt.Sprintf(commonQueries[QueryDelete], table)
-				_, err = tx.ExecContext(ctx, query, msg.ID())
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, query, msg.ID())
+				sqlutil.RecordResult(ctx, res)
 			}
 		default:
 			err = fmt.Errorf("unsupported operation: %s", op)
@@ -178,7 +182,8 @@ func (s *SQLiteSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string,
 
 	if len(pks) == 0 {
 		query := fmt.Sprintf(commonQueries[QueryDelete], table)
-		_, err := tx.ExecContext(ctx, query, msg.ID())
+		res, err := tx.ExecContext(ctx, query, msg.ID())
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -186,12 +191,14 @@ func (s *SQLiteSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string,
 		query := fmt.Sprintf("UPDATE %s SET `%s` = ? WHERE %s",
 			table, s.softDeleteColumn, strings.Join(pks, " AND "))
 		updateArgs := append([]any{s.softDeleteValue}, args...)
-		_, err := tx.ExecContext(ctx, query, updateArgs...)
+		res, err := tx.ExecContext(ctx, query, updateArgs...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s", table, strings.Join(pks, " AND "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -338,7 +345,8 @@ func (s *SQLiteSink) upsertMapped(ctx context.Context, tx *sql.Tx, table string,
 	query := fmt.Sprintf("INSERT OR REPLACE INTO %s (%s) VALUES (%s)",
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -366,7 +374,8 @@ func (s *SQLiteSink) insertMapped(ctx context.Context, tx *sql.Tx, table string,
 
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -400,7 +409,8 @@ func (s *SQLiteSink) updateMapped(ctx context.Context, tx *sql.Tx, table string,
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE %s",
 		table, strings.Join(updates, ", "), strings.Join(pks, " AND "))
 	args = append(args, pkArgs...)
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 

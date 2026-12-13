@@ -429,7 +429,8 @@ func (s *MSSQLSink) upsertBasicBatch(ctx context.Context, tx *sql.Tx, table stri
 		WHEN NOT MATCHED THEN INSERT (id, data) VALUES (source.id, source.data);
 	`, table, strings.Join(values, ", "))
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -445,7 +446,8 @@ func (s *MSSQLSink) deleteBasicBatch(ctx context.Context, tx *sql.Tx, table stri
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE id IN (%s)", table, strings.Join(placeholders, ", "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -498,7 +500,8 @@ func (s *MSSQLSink) insertMappedBatch(ctx context.Context, tx *sql.Tx, table str
 
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES %s",
 		table, strings.Join(cols, ", "), strings.Join(values, ", "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -586,7 +589,8 @@ func (s *MSSQLSink) upsertMappedBatch(ctx context.Context, tx *sql.Tx, table str
 		onPart, strings.Join(updateParts, ", "),
 		strings.Join(cols, ", "), strings.Join(sourceCols, ", "))
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -630,7 +634,8 @@ func (s *MSSQLSink) deleteMappedBatch(ctx context.Context, tx *sql.Tx, table str
 				args = append(args, val)
 			}
 			query := fmt.Sprintf("UPDATE %s SET %s = @p1 WHERE %s IN (%s)", table, qSoftCol, pk, strings.Join(placeholders, ", "))
-			_, err := tx.ExecContext(ctx, query, args...)
+			res, err := tx.ExecContext(ctx, query, args...)
+			sqlutil.RecordResult(ctx, res)
 			return err
 		}
 
@@ -664,7 +669,8 @@ func (s *MSSQLSink) deleteMappedBatch(ctx context.Context, tx *sql.Tx, table str
 			WHEN MATCHED THEN UPDATE SET target.%s = @p1;
 		`, table, strings.Join(values, ", "), strings.Join(pkCols, ", "), strings.Join(onParts, " AND "), qSoftCol)
 
-		_, err := tx.ExecContext(ctx, query, args...)
+		res, err := tx.ExecContext(ctx, query, args...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -685,7 +691,8 @@ func (s *MSSQLSink) deleteMappedBatch(ctx context.Context, tx *sql.Tx, table str
 			args = append(args, val)
 		}
 		query := fmt.Sprintf("DELETE FROM %s WHERE %s IN (%s)", table, pk, strings.Join(placeholders, ", "))
-		_, err := tx.ExecContext(ctx, query, args...)
+		res, err := tx.ExecContext(ctx, query, args...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -718,7 +725,8 @@ func (s *MSSQLSink) deleteMappedBatch(ctx context.Context, tx *sql.Tx, table str
 		WHEN MATCHED THEN DELETE;
 	`, table, strings.Join(values, ", "), strings.Join(pkCols, ", "), strings.Join(onParts, " AND "))
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
