@@ -33,7 +33,6 @@ func TestWriteAnswerReportsThePostID(t *testing.T) {
 	msg := message.AcquireMessage()
 	t.Cleanup(func() { message.ReleaseMessage(msg) })
 	msg.SetPayload([]byte("hello"))
-	
 
 	got, err := sink.WriteAnswer(t.Context(), msg)
 	if err != nil {

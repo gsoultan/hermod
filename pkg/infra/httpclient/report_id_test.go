@@ -28,7 +28,9 @@ func jsonReply(body string) *http.Response {
 // helper serves {"id":...} and {"data":{"id":...}} replies alike.
 func TestReportIDFindsANestedID(t *testing.T) {
 	got, err := hermod.WriteReporting(t.Context(), nil, func(ctx context.Context, _ hermod.Message) error {
-		ReportID(ctx, jsonReply(`{"data":{"id":"1790","text":"hi"}}`), "post_id", "data", "id")
+		resp := jsonReply(`{"data":{"id":"1790","text":"hi"}}`)
+		defer resp.Body.Close()
+		ReportID(ctx, resp, "post_id", "data", "id")
 		return nil
 	})
 	if err != nil || got["post_id"] != "1790" {
@@ -40,8 +42,11 @@ func TestReportIDFindsANestedID(t *testing.T) {
 // rather than a null the next step would mistake for an answer.
 func TestReportIDLeavesAMissingIDOut(t *testing.T) {
 	got, _ := hermod.WriteReporting(t.Context(), nil, func(ctx context.Context, _ hermod.Message) error {
-		ReportID(ctx, jsonReply(`{"ok":true}`), "post_id", "id")
-		ReportID(ctx, jsonReply(`not json`), "post_id", "id")
+		for _, body := range []string{`{"ok":true}`, `not json`} {
+			resp := jsonReply(body)
+			ReportID(ctx, resp, "post_id", "id")
+			_ = resp.Body.Close()
+		}
 		return nil
 	})
 	if len(got) != 0 {
