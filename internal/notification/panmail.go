@@ -128,8 +128,25 @@ func splitAddresses(s string) []string {
 	return out
 }
 
-// sendPanmailAlert is an ordinary alert as a panmail mail.
+// sendPanmailAlert is an ordinary alert on every panmail channel that is set
+// up: mail, push and WhatsApp. A channel that fails does not stop the others.
 func (ns NotificationSettings) sendPanmailAlert(ctx context.Context, resolve Resolver, title, message string, wf storage.Workflow) error {
+	body := alertBody(ns, message, wf)
+	var errs []error
+	if ns.panmailConfigured() {
+		errs = append(errs, ns.SendPanmail(ctx, resolve, PanmailMail{Subject: "[Hermod] " + title, Text: body}))
+	}
+	if ns.panmailPushConfigured() {
+		errs = append(errs, ns.SendPanmailPush(ctx, resolve, "[Hermod] "+title, body))
+	}
+	if ns.panmailWhatsAppConfigured() {
+		errs = append(errs, ns.SendPanmailWhatsApp(ctx, resolve, "[Hermod] "+title, body))
+	}
+	return errors.Join(errs...)
+}
+
+// alertBody is an alert's message with the workflow it is about.
+func alertBody(ns NotificationSettings, message string, wf storage.Workflow) string {
 	body := message
 	if aboutWorkflow(wf) {
 		body += fmt.Sprintf("\n\nWorkflow: %s (%s)", wf.Name, wf.ID)
@@ -137,7 +154,7 @@ func (ns NotificationSettings) sendPanmailAlert(ctx context.Context, resolve Res
 			body += fmt.Sprintf("\nDetails: %s/workflows/%s", strings.TrimRight(ns.BaseURL, "/"), wf.ID)
 		}
 	}
-	return ns.SendPanmail(ctx, resolve, PanmailMail{Subject: "[Hermod] " + title, Text: body})
+	return body
 }
 
 // PanmailNotificationProvider sends alerts through the panmail gateway.
