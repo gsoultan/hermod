@@ -65,7 +65,8 @@ export function SinkBasics({
         required
       />
 
-      {onChangeSequential && (
+      {/* In a workflow, the node's own "Continue after this write" decides. */}
+      {onChangeSequential && !embedded && (
         <Switch
           label="Sequential Execution"
           description="If enabled, this sink executes in-line with the workflow and can block downstream nodes if it fails."

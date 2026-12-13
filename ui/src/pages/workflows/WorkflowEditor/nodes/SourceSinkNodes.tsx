@@ -1,5 +1,5 @@
 import { Position } from '@xyflow/react';
-import { BaseNode, PlusHandle, TargetHandle } from './BaseNode';
+import { BaseNode, BranchOutputs, PlusHandle, TargetHandle } from './BaseNode';
 import { memo } from 'react';
 import { Badge } from '@mantine/core';
 import { transactionOf } from '@/utils/commitTogether';
@@ -69,6 +69,18 @@ const SinkNodeImpl = ({ id, data, selected }: any) => {
   return (
     <BaseNode id={id} type="Sink" color="green" icon={getIcon()} data={data} selected={selected} badge={badge}>
       <TargetHandle position={Position.Left} color="green" />
+      {/* A sequential sink writes the record itself, then passes it on: the
+          next step runs only once the write has landed, or takes the error
+          branch when it failed (SinkExecutor, nodes/core/sink.go). */}
+      {data.sequential === true && (
+        <BranchOutputs
+          nodeId={id}
+          branches={[
+            { id: 'success', label: 'Written', color: 'green' },
+            { id: 'error', label: 'Failed', color: 'red' },
+          ]}
+        />
+      )}
     </BaseNode>
   );
 };

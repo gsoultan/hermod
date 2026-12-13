@@ -6,6 +6,7 @@ import { TransformationForm } from '../../../../components/forms/TransformationF
 import { useNodeContext } from '../hooks/useNodeContext';
 import { IconX } from '@tabler/icons-react';
 import { CommitTogetherSection } from '../../../../components/workflow/Sink/CommitTogetherSection';
+import { SequentialSection } from '../../../../components/workflow/Sink/SequentialSection';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 
 type NodeConfigDrawerProps = {
@@ -158,6 +159,14 @@ export function NodeConfigDrawer({
             upstreamSource={upstreamSource}
             onRefreshFields={onRefreshFields}
             isRefreshing={isRefreshing}
+            afterWrite={
+              <SequentialSection
+                nodeId={selectedNode.id}
+                data={selectedNode.data || {}}
+                sink={sinkData}
+                updateNodeConfig={updateNodeConfig}
+              />
+            }
           />
         )}
         {(type === 'transformation' || type === 'validator') && (
