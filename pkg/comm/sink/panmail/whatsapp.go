@@ -75,6 +75,23 @@ func newWhatsAppPlan(cfg WhatsAppConfig) (*whatsAppPlan, error) {
 		}
 	}
 
+	if err := checkWhatsAppTemplates(cfg, buttons); err != nil {
+		return nil, err
+	}
+
+	headerKeys := make([]string, 0, len(cfg.HeaderParams))
+	for key := range cfg.HeaderParams {
+		if strings.TrimSpace(key) != "" {
+			headerKeys = append(headerKeys, key)
+		}
+	}
+	slices.Sort(headerKeys)
+	return &whatsAppPlan{cfg: cfg, mode: mode, headerKeys: headerKeys, buttons: buttons}, nil
+}
+
+// checkWhatsAppTemplates refuses a template field of a WhatsApp send that does
+// not parse.
+func checkWhatsAppTemplates(cfg WhatsAppConfig, buttons []buttonTemplate) error {
 	fields := map[string]string{
 		"WhatsApp template id": cfg.TemplateID, "WhatsApp language": cfg.Language,
 		"WhatsApp name": cfg.Name, "WhatsApp send name": cfg.SendName,
@@ -91,18 +108,7 @@ func newWhatsAppPlan(cfg WhatsAppConfig) (*whatsAppPlan, error) {
 	for i, b := range buttons {
 		fields[fmt.Sprintf("WhatsApp button %d", i+1)] = b.Value
 	}
-	if err := checkTemplates(fields); err != nil {
-		return nil, err
-	}
-
-	headerKeys := make([]string, 0, len(cfg.HeaderParams))
-	for key := range cfg.HeaderParams {
-		if strings.TrimSpace(key) != "" {
-			headerKeys = append(headerKeys, key)
-		}
-	}
-	slices.Sort(headerKeys)
-	return &whatsAppPlan{cfg: cfg, mode: mode, headerKeys: headerKeys, buttons: buttons}, nil
+	return checkTemplates(fields)
 }
 
 // composeWhatsApp renders the send for one message.
@@ -153,18 +159,27 @@ func (s *Sink) composeWhatsApp(msg hermod.Message, providerID string, metadata m
 		return whatsAppOut{}, err
 	}
 
-	numbers, err := s.renderRecipients("WhatsApp number", p.cfg.To, data)
-	if err != nil {
+	if send.Recipients, err = s.whatsAppRecipients(data, name, values); err != nil {
 		return whatsAppOut{}, err
+	}
+	return whatsAppOut{msg: send}, nil
+}
+
+// whatsAppRecipients renders the numbers, each sent the same name and values.
+func (s *Sink) whatsAppRecipients(data map[string]any, name string, values []string) ([]sdk.WhatsAppRecipient, error) {
+	numbers, err := s.renderRecipients("WhatsApp number", s.whatsApp.cfg.To, data)
+	if err != nil {
+		return nil, err
 	}
 	numbers = withoutNoValue(numbers)
 	if len(numbers) == 0 {
-		return whatsAppOut{}, errors.New("panmail sink: the WhatsApp number templates rendered no number for this message, so there is nobody to send to")
+		return nil, errors.New("panmail sink: the WhatsApp number templates rendered no number for this message, so there is nobody to send to")
 	}
+	out := make([]sdk.WhatsAppRecipient, 0, len(numbers))
 	for _, number := range numbers {
-		send.Recipients = append(send.Recipients, sdk.WhatsAppRecipient{Number: number, Name: name, Values: values})
+		out = append(out, sdk.WhatsAppRecipient{Number: number, Name: name, Values: values})
 	}
-	return whatsAppOut{msg: send}, nil
+	return out, nil
 }
 
 // whatsAppOut is one template send.

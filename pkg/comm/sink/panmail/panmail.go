@@ -65,6 +65,7 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1104,7 +1105,7 @@ func (s *Sink) idempotencyKey(msg hermod.Message, out outgoing) (string, error) 
 	}
 	write(msg.ID())
 	out.identity(write)
-	return out.keyPrefix() + fmt.Sprintf("%x", h.Sum(nil)), nil
+	return out.keyPrefix() + hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // maxGatewayKeyLength is the gateway's bound on an idempotency key.

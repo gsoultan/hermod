@@ -118,32 +118,38 @@ func (s *Sink) composePush(msg hermod.Message, providerID string, metadata map[s
 		return pushOut{}, err
 	}
 
-	// The target is rendered through the required path: a push whose target
-	// rendered empty is refused, not sent to nobody — or worse, to a topic of
-	// "<no value>".
+	if err := s.pushTarget(&push, data); err != nil {
+		return pushOut{}, err
+	}
+	return pushOut{push: push}, nil
+}
+
+// pushTarget renders the push's one target.
+//
+// It goes through the required path: a push whose target rendered empty is
+// refused, not sent to nobody — or worse, to a topic of "<no value>".
+func (s *Sink) pushTarget(push *sdk.Push, data map[string]any) error {
+	p := s.push
+	var err error
 	switch {
 	case len(p.cfg.Tokens) > 0:
 		tokens, err := s.renderRecipients("device token", p.cfg.Tokens, data)
 		if err != nil {
-			return pushOut{}, err
+			return err
 		}
 		tokens = withoutNoValue(tokens)
 		if len(tokens) == 0 {
-			return pushOut{}, errors.New("panmail sink: the device token templates rendered no token for this message, so there is nothing to push to")
+			return errors.New("panmail sink: the device token templates rendered no token for this message, so there is nothing to push to")
 		}
 		for _, token := range tokens {
 			push.Devices = append(push.Devices, sdk.PushDevice{Token: token, Platform: p.platform})
 		}
 	case strings.TrimSpace(p.cfg.Topic) != "":
-		if push.Topic, err = s.renderRequired("push topic", p.cfg.Topic, data); err != nil {
-			return pushOut{}, err
-		}
+		push.Topic, err = s.renderRequired("push topic", p.cfg.Topic, data)
 	default:
-		if push.Condition, err = s.renderRequired("push condition", p.cfg.Condition, data); err != nil {
-			return pushOut{}, err
-		}
+		push.Condition, err = s.renderRequired("push condition", p.cfg.Condition, data)
 	}
-	return pushOut{push: push}, nil
+	return err
 }
 
 // pushOut is one push.

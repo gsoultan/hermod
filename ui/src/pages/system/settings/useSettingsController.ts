@@ -111,6 +111,13 @@ export function useSettingsController() {
     panmail_to: '',
     panmail_dead_letters: false,
     panmail_hide_payload: false,
+    panmail_push_provider_id: '',
+    panmail_push_topic: '',
+    panmail_push_tokens: '',
+    panmail_whatsapp_provider_id: '',
+    panmail_whatsapp_template_id: '',
+    panmail_whatsapp_language: '',
+    panmail_whatsapp_to: '',
     email_dead_letters: false,
     telegram_dead_letters: false,
     dead_letter_hide_payload: false,
@@ -466,13 +473,13 @@ export function useSettingsController() {
     },
     onSuccess: (data) => {
       const results = Array.isArray(data?.results) ? data.results : []
-      const ok = results.filter(r => r.status === 'ok').map(r => r.channel)
+      const ok = results.filter(r => r.status === 'ok').map(r => channelName(r.channel))
       const errs = results.filter(r => r.status === 'error')
-      const skipped = results.filter(r => r.status === 'skipped').map(r => r.channel)
+      const skipped = results.filter(r => r.status === 'skipped').map(r => channelName(r.channel))
       const lines: string[] = []
       if (ok.length) lines.push(`✅ Sent: ${ok.join(', ')}`)
       if (skipped.length) lines.push(`⏭️ Skipped: ${skipped.join(', ')}`)
-      if (errs.length) lines.push(`❌ Failed: ${errs.map(e => `${e.channel}${e.error ? ` (${e.error})` : ''}`).join(', ')}`)
+      if (errs.length) lines.push(`❌ Failed: ${errs.map(e => `${channelName(e.channel)}${e.error ? ` (${e.error})` : ''}`).join(', ')}`)
       notifications.show({ title: 'Test Notification', message: lines.join('\n') || 'Done', color: errs.length ? 'red' : 'green' })
     },
     onError: (err) => {
@@ -705,3 +712,14 @@ export function useSettingsController() {
 }
 
 export type SettingsController = ReturnType<typeof useSettingsController>;
+
+/** The names the test results use for the panmail channels, in the words the form uses. */
+const CHANNEL_NAMES: Record<string, string> = {
+  panmail: 'panmail email',
+  panmail_push: 'panmail push',
+  panmail_whatsapp: 'panmail WhatsApp',
+}
+
+function channelName(channel: string): string {
+  return CHANNEL_NAMES[channel] ?? channel
+}

@@ -98,3 +98,27 @@ describe('Failure alerts', () => {
     expect(screen.queryByRole('switch', { name: /tell me when it recovers/i })).toBeNull()
   })
 })
+
+describe('Panmail push and WhatsApp alerts', () => {
+  it('pushes alerts to a topic through an FCM provider', () => {
+    const { setNotifSettings, notifSettings } = renderTab()
+    fireEvent.change(screen.getByLabelText('Push provider ID'), { target: { value: 'fcm-1' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_push_provider_id: 'fcm-1' })
+    fireEvent.change(screen.getByLabelText('Push topic'), { target: { value: 'hermod-alerts' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_push_topic: 'hermod-alerts' })
+    fireEvent.change(screen.getByLabelText('Device tokens'), { target: { value: 'tok-a' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_push_tokens: 'tok-a' })
+  })
+
+  it('sends alerts as a WhatsApp template', () => {
+    const { setNotifSettings, notifSettings } = renderTab()
+    fireEvent.change(screen.getByLabelText('WhatsApp number ID'), { target: { value: 'wa-1' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_whatsapp_provider_id: 'wa-1' })
+    fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'hermod_alert' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_whatsapp_template_id: 'hermod_alert' })
+    fireEvent.change(screen.getByLabelText('Template language'), { target: { value: 'en' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_whatsapp_language: 'en' })
+    fireEvent.change(screen.getByLabelText('WhatsApp numbers'), { target: { value: '6281111' } })
+    expect(setNotifSettings).toHaveBeenLastCalledWith({ ...notifSettings, panmail_whatsapp_to: '6281111' })
+  })
+})
