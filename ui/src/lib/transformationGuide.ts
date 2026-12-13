@@ -149,6 +149,11 @@ const GUIDES: Record<string, TransformationGuide> = {
     what: 'Adds the list of email providers configured in a panmail gateway, with each one\'s id, name, type and allowed domains.',
     firstStep: 'Enter the gateway URL and an API key with the providers:read scope.',
   },
+  send_record: {
+    title: 'Send and record',
+    what: 'Sends the record through a saved panmail (email, push, WhatsApp) or Telegram connection, then adds what the provider answered, such as the message id, to the record.',
+    firstStep: 'Pick the connection, then map the answer field into a sink further on.',
+  },
   execute_sql: {
     title: 'Run SQL',
     what: 'Runs a SQL statement for each record.',

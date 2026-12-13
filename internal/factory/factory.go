@@ -850,6 +850,14 @@ func CreateSinkForTransactionGroup(cfg SinkConfig) (hermod.Sink, error) {
 	return createSinkBase(cfg)
 }
 
+// CreateSinkForStep builds a sink for a workflow step that sends and records
+// the answer, without the tracing and retry decorators. The retry decorator
+// would resend after an unknown outcome — a second Telegram message — and the
+// decorated type hides the sink's own SendReceipt.
+func CreateSinkForStep(cfg SinkConfig) (hermod.Sink, error) {
+	return createSinkBase(cfg)
+}
+
 // CreateSinkForPreview builds a sink without the tracing and retry decorators,
 // for a caller that renders a sink's templates rather than writes through it.
 // The decorators wrap the sink in a type the caller cannot look inside, and a

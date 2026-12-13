@@ -54,6 +54,11 @@ type sent struct {
 	// duplicate is the gateway answering with an earlier send of the same
 	// key: nothing new went out.
 	duplicate bool
+	// suppressed is the local claim already being held: the gateway was not
+	// asked.
+	suppressed bool
+	status     string
+	deliveries []Delivery
 }
 
 // emailOut is one mail.
@@ -63,7 +68,7 @@ func (e emailOut) send(ctx context.Context, client *sdk.Client, key string) (sen
 	mail := e.mail
 	mail.IdempotencyKey = key
 	result, err := client.Send(ctx, mail)
-	return sent{messageID: result.MessageID}, err
+	return sent{messageID: result.MessageID, status: string(result.Status)}, err
 }
 
 // identity is exactly what the email key was hashed from before channels

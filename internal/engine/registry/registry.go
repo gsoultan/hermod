@@ -231,6 +231,10 @@ type Registry struct {
 	sinkCache     map[string]storage.Sink
 	sourceCacheMu sync.RWMutex
 
+	// receiptSenders are the connections the send-and-record step sends
+	// through; see ReceiptSender.
+	receiptSenders receiptSenderCache
+
 	// reconciling tracks suspended messages currently being resumed so overlapping
 	// reconciliation ticks on the same worker cannot process the same message twice.
 	reconciling   map[string]struct{}

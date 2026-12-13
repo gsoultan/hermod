@@ -99,5 +99,29 @@ credential leaks. Dead-letter digests stay email-only.
 Not done: the `panmail_providers` lookup lists email providers only — the SDK
 leaves push providers and WhatsApp numbers to the console API.
 
+## Send and Record step (`send_record`)
+
+`pkg/comm/transformer/lookup/send_record.go` sends the record through a saved
+connection and writes the provider's answer under `targetField` (default
+`sent`) so a later sink can store it. Config: `sinkId`, `targetField`,
+`onRefusal` (`fail` | `record`). It is **not** `onError`: the registry applies a
+generic node `onError` itself, and the two collided. A preview
+(`sqlutil.Sandboxed`) never sends; it writes `{ok:true, preview:true}`.
+
+The step reaches the connection through `Registry.ReceiptSender(ctx, vhost,
+id)` (`internal/engine/registry/receipt_senders.go`): refuses another vhost's
+sink, caches the built sink per id until its saved config changes, and builds
+it with `factory.CreateSinkForStep` (no tracing/retry decorators, since the
+step's own retry is the workflow's). Only sinks implementing
+`lookup.ReceiptSender` qualify: panmail (`Sink.SendReceipt`, built on
+`Sink.Send` returning `Receipt`) and Telegram (`SendReceipt`: message_id,
+chat_id, thread_id, date). The panmail gateway and SDK have no Telegram, so
+Telegram goes through Hermod's own bot sink.
+
+Receipt fields: `ok, channel, message_id, status, duplicate, suppressed,
+deliveries[]` (each `id, target, platform, outcome, status, error_code,
+error_message`), plus `error` when a refusal is recorded. Write uses `Send` too,
+so the sink and the step share one send path.
+
 Related: [sink_form_fallthrough_and_panmail](sink_form_fallthrough_and_panmail.md),
 [panmail_templated_routing_fields](panmail_templated_routing_fields.md).
