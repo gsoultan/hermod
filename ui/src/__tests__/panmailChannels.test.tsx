@@ -34,6 +34,52 @@ describe('the panmail channel picker', () => {
     expect(update).toHaveBeenCalledWith('channel', 'push');
     fireEvent.click(screen.getByRole('radio', { name: /whatsapp/i }));
     expect(update).toHaveBeenCalledWith('channel', 'whatsapp');
+    fireEvent.click(screen.getByRole('radio', { name: /telegram/i }));
+    expect(update).toHaveBeenCalledWith('channel', 'telegram');
+  });
+});
+
+describe('the Telegram channel', () => {
+  it('asks for the bot, the chats and the text instead of mail fields', () => {
+    ui({ ...gatewayOnly, channel: 'telegram' });
+    expect(screen.getByLabelText(/^bot id/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^chats/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^text/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^from/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^media url/i)).not.toBeInTheDocument();
+  });
+
+  it('asks for a file once the message is a file', () => {
+    ui({ ...gatewayOnly, channel: 'telegram', telegram_type: 'document' });
+    expect(screen.getByLabelText(/^media url/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^caption/i)).toBeInTheDocument();
+  });
+
+  it('offers the file fields when the type is a variable', () => {
+    ui({ ...gatewayOnly, channel: 'telegram', telegram_type: '{{.kind}}' });
+    expect(screen.getByLabelText(/^media url/i)).toBeInTheDocument();
+  });
+
+  it('writes the chats, the text and the switches under their keys', () => {
+    const update = ui({ ...gatewayOnly, channel: 'telegram' });
+    fireEvent.change(screen.getByLabelText(/^chats/i), { target: { value: '{{.chat_id}}' } });
+    expect(update).toHaveBeenCalledWith('telegram_chat_ids', '{{.chat_id}}');
+    fireEvent.change(screen.getByLabelText(/^text/i), { target: { value: 'Order {{.id}}' } });
+    expect(update).toHaveBeenCalledWith('telegram_text', 'Order {{.id}}');
+    fireEvent.click(screen.getByRole('switch', { name: /silent/i }));
+    expect(update).toHaveBeenCalledWith('telegram_silent', 'true');
+  });
+
+  it('says when the buttons are not a JSON array', () => {
+    ui({ ...gatewayOnly, channel: 'telegram', telegram_buttons_json: '{"text": "x"}' });
+    expect(screen.getByText(/must be a JSON array of rows/i)).toBeInTheDocument();
+  });
+
+  it('offers a secret on the chat and text fields', () => {
+    ui({ ...gatewayOnly, channel: 'telegram' });
+    expect(screen.getAllByRole('button', { name: /insert a secret or environment variable/i }).length).toBeGreaterThan(
+      4,
+    );
   });
 });
 
@@ -172,5 +218,12 @@ describe('what the wizard requires per channel', () => {
       'Template ID',
       'Numbers',
     ]);
+  });
+
+  it('requires chats for Telegram', () => {
+    expect(missingConnectionFields('sink', 'panmail', { ...gatewayOnly, channel: 'telegram' })).toEqual(['Chats']);
+    expect(
+      missingConnectionFields('sink', 'panmail', { ...gatewayOnly, channel: 'telegram', telegram_chat_ids: '1001' }),
+    ).toEqual([]);
   });
 });

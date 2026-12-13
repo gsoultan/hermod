@@ -25,6 +25,10 @@ const (
 	// ChannelWhatsApp sends each message as one approved WhatsApp template,
 	// to one number or several, through the gateway's WhatsAppService.
 	ChannelWhatsApp Channel = "whatsapp"
+
+	// ChannelTelegram sends each message through one of the gateway's
+	// Telegram bots, to one chat or several, through its TelegramService.
+	ChannelTelegram Channel = "telegram"
 )
 
 // PushConfig is a push sink's message. Every string is a Go template over
@@ -98,4 +102,46 @@ type WhatsAppConfig struct {
 	// ButtonsJSON is a JSON array of {"index","type","value"} objects, for a
 	// template's buttons, rendered per message.
 	ButtonsJSON string
+}
+
+// TelegramConfig is a Telegram sink's message, sent through the bot that the
+// sink's provider id names. Every string is a Go template.
+type TelegramConfig struct {
+	// ChatIDs is the chats: a numeric id, negative for a group, or @username
+	// for a public channel or group. A rendered entry containing commas is
+	// split. A person has to have started the bot before it can write to them.
+	ChatIDs []string
+
+	// ChatName labels each chat in the gateway's report; Telegram never sees it.
+	ChatName string
+
+	// Type is text (the default), photo, document, video, audio, voice or
+	// animation. It may be a template, checked per message, like ParseMode.
+	Type string
+
+	// Text is the message, or a file's caption.
+	Text string
+
+	// ParseMode is plain (the default), html or markdownv2.
+	ParseMode string
+
+	// MediaURL is a public https URL Telegram fetches, and MediaID a file
+	// uploaded in the gateway's console. A file type needs exactly one.
+	MediaURL string
+	MediaID  string
+
+	// ButtonsJSON is a JSON array of rows, each an array of
+	// {"text","url","callback_data"} objects, rendered per message. A button
+	// whose text or target renders empty is left out, and so is a row left
+	// with no buttons.
+	ButtonsJSON string
+
+	// Silent arrives without a sound; ProtectContent cannot be forwarded or
+	// saved; DisableLinkPreview shows no preview of a text's first link.
+	Silent             bool
+	ProtectContent     bool
+	DisableLinkPreview bool
+
+	// SendName labels the send in the gateway, for finding it later.
+	SendName string
 }

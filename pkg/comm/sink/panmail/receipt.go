@@ -41,15 +41,19 @@ type Receipt struct {
 	Deliveries []Delivery
 }
 
-// Delivery is one target of a push or a WhatsApp send.
+// Delivery is one target of a push, a WhatsApp send or a Telegram send.
 type Delivery struct {
 	ID           string
-	Target       string // a shortened token, or a number
+	Target       string // a shortened token, a number, or a chat id
 	Platform     string
 	Outcome      string
 	Status       string
 	ErrorCode    string
 	ErrorMessage string
+
+	// ProviderMessageID is the message's id at the provider once sent, such
+	// as Telegram's message id in its chat. Blank when there is none yet.
+	ProviderMessageID string
 }
 
 // Fields is the receipt as plain values, for a message's data: strings,
@@ -60,6 +64,7 @@ func (r Receipt) Fields() map[string]any {
 		deliveries = append(deliveries, map[string]any{
 			"id": d.ID, "target": d.Target, "platform": d.Platform, "outcome": d.Outcome,
 			"status": d.Status, "error_code": d.ErrorCode, "error_message": d.ErrorMessage,
+			"provider_message_id": d.ProviderMessageID,
 		})
 	}
 	channel := r.Channel

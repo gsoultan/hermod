@@ -30,7 +30,7 @@ interface SendRecordConfigProps {
   nodeId: string;
 }
 
-type Kind = 'email' | 'push' | 'whatsapp' | 'telegram';
+type Kind = 'email' | 'push' | 'whatsapp' | 'panmail_telegram' | 'telegram';
 
 const KINDS: Record<Kind, { label: string; icon: React.ReactNode; fields: string[] }> = {
   email: { label: 'Email', icon: <IconMail size="0.9rem" />, fields: ['message_id', 'status'] },
@@ -40,8 +40,13 @@ const KINDS: Record<Kind, { label: string; icon: React.ReactNode; fields: string
     icon: <IconBrandWhatsapp size="0.9rem" />,
     fields: ['message_id', 'status', 'deliveries'],
   },
-  telegram: {
+  panmail_telegram: {
     label: 'Telegram',
+    icon: <IconBrandTelegram size="0.9rem" />,
+    fields: ['message_id', 'deliveries'],
+  },
+  telegram: {
+    label: 'Telegram bot',
     icon: <IconBrandTelegram size="0.9rem" />,
     fields: ['message_id', 'chat_id', 'thread_id', 'date'],
   },
@@ -52,6 +57,7 @@ export function connectionKind(sink: { type?: string; config?: Record<string, st
   if (sink.type === 'telegram') return 'telegram';
   if (sink.type !== 'panmail') return null;
   const channel = sink.config?.channel;
+  if (channel === 'telegram') return 'panmail_telegram';
   return channel === 'push' || channel === 'whatsapp' ? channel : 'email';
 }
 

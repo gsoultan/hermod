@@ -1,4 +1,4 @@
-# panmail: one sink, three channels (email, push, WhatsApp)
+# panmail: one sink, four channels (email, push, WhatsApp, Telegram)
 
 The panmail sink's `channel` key picks what a message becomes: `email` (also
 blank — every sink saved before channels existed), `push` (FCM through the
@@ -125,3 +125,23 @@ so the sink and the step share one send path.
 
 Related: [sink_form_fallthrough_and_panmail](sink_form_fallthrough_and_panmail.md),
 [panmail_templated_routing_fields](panmail_templated_routing_fields.md).
+
+## Telegram (fourth channel)
+
+`channel: telegram` sends through the gateway's TelegramService (panmail-sdk
+`SendTelegram`, scope `telegram:send`). The provider id is the **bot id**.
+Keys are `telegram_*` (`panmailTelegramConfig` in
+`internal/factory/panmail_channels.go`): chat ids (comma-split), chat name,
+type (text/photo/document/video/audio/voice/animation, may be a variable),
+text (caption for a file), parse mode (plain/html/markdownv2, may be a
+variable), media url or media id (exactly one for a file), buttons JSON (an
+array of rows of `{text,url,callback_data}`; a button rendering empty and a row
+left empty are dropped), silent / protect content / disable link preview
+(`"true"`), send name.
+- The gateway refuses a key starting with `auto:` (its own), so
+  `telegramOut.gatewayKey` digests one instead of forwarding it.
+- Receipt deliveries: target = chat id, error code = the TELEGRAM_FAILURE_*,
+  and `provider_message_id` = Telegram's message id in its chat (a field added
+  to `Delivery` for this).
+- Send and Record lists a panmail Telegram sink as kind `panmail_telegram`
+  (fields message_id, deliveries), distinct from the native `telegram` bot sink.

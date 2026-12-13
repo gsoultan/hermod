@@ -87,10 +87,11 @@ import (
 // are Go templates over the message — see renderData for what is in scope.
 type Config struct {
 	// Channel is what each message is delivered as: ChannelEmail (the
-	// default when blank), ChannelPush or ChannelWhatsApp. The gateway, key,
-	// provider, allowlist, retries and duplicate suppression are shared; the
-	// message fields are the channel's own — the email fields below, Push or
-	// WhatsApp.
+	// default when blank), ChannelPush, ChannelWhatsApp or ChannelTelegram.
+	// The gateway, key, provider, allowlist, retries and duplicate suppression
+	// are shared; the message fields are the channel's own — the email fields
+	// below, Push, WhatsApp or Telegram. For Telegram the provider id is the
+	// bot's id.
 	Channel Channel
 
 	// Push is the push notification each message becomes, for ChannelPush.
@@ -99,6 +100,9 @@ type Config struct {
 	// WhatsApp is the template send each message becomes, for
 	// ChannelWhatsApp.
 	WhatsApp WhatsAppConfig
+
+	// Telegram is the bot message each message becomes, for ChannelTelegram.
+	Telegram TelegramConfig
 
 	// MetadataJSON is a JSON object rendered per message and echoed back in
 	// every webhook for a push or a WhatsApp send, which is how a delivery
@@ -203,6 +207,7 @@ type Sink struct {
 	// channel only. metadata is echoed in their webhooks.
 	push     *pushPlan
 	whatsApp *whatsAppPlan
+	telegram *telegramPlan
 	metadata fieldTemplates
 
 	// opts rebuilds a client for a gateway the first message names. Kept because
@@ -304,6 +309,7 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 	var (
 		push     *pushPlan
 		whatsApp *whatsAppPlan
+		telegram *telegramPlan
 		metadata fieldTemplates
 	)
 	switch channel {
@@ -317,6 +323,10 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 		}
 	case ChannelWhatsApp:
 		if whatsApp, err = newWhatsAppPlan(cfg.WhatsApp); err != nil {
+			return nil, err
+		}
+	case ChannelTelegram:
+		if telegram, err = newTelegramPlan(cfg.Telegram); err != nil {
 			return nil, err
 		}
 	}
@@ -342,6 +352,7 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 		formatter: formatter,
 		push:      push,
 		whatsApp:  whatsApp,
+		telegram:  telegram,
 		metadata:  metadata,
 		opts:      opts,
 		routed:    templated(cfg.BaseURL) || templated(cfg.APIKey),
@@ -386,8 +397,10 @@ func parseChannel(c Channel) (Channel, error) {
 		return ChannelPush, nil
 	case ChannelWhatsApp:
 		return ChannelWhatsApp, nil
+	case ChannelTelegram:
+		return ChannelTelegram, nil
 	}
-	return "", fmt.Errorf("panmail sink: channel %q is not email, push or whatsapp", c)
+	return "", fmt.Errorf("panmail sink: channel %q is not email, push, whatsapp or telegram", c)
 }
 
 // checkEmail refuses an email configuration that could never send.
@@ -657,7 +670,7 @@ func (s *Sink) receipt(result sent) Receipt {
 
 // outgoing renders the message for the configured channel.
 func (s *Sink) outgoing(msg hermod.Message) (outgoing, error) {
-	if s.cfg.Channel != ChannelPush && s.cfg.Channel != ChannelWhatsApp {
+	if s.cfg.Channel == ChannelEmail || s.cfg.Channel == "" {
 		mail, err := s.compose(msg)
 		if err != nil {
 			return nil, err
@@ -674,8 +687,11 @@ func (s *Sink) outgoing(msg hermod.Message) (outgoing, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cfg.Channel == ChannelPush {
+	switch s.cfg.Channel {
+	case ChannelPush:
 		return s.composePush(msg, providerID, metadata)
+	case ChannelTelegram:
+		return s.composeTelegram(msg, providerID, metadata)
 	}
 	return s.composeWhatsApp(msg, providerID, metadata)
 }

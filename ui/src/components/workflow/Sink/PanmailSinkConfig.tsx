@@ -4,6 +4,7 @@ import { PasswordInput, TextInput } from '@/components/shared/ReferenceInputs';
 import {
   IconMail,
   IconAlertTriangle,
+  IconBrandTelegram,
   IconBrandWhatsapp,
   IconDeviceMobileMessage,
   IconFileText,
@@ -14,6 +15,7 @@ import {
 import { panmailChannel } from '@/lib/connectorRequirements';
 import { PanmailPushFields } from './PanmailPushFields';
 import { PanmailSection } from './PanmailSection';
+import { PanmailTelegramFields } from './PanmailTelegramFields';
 import { PanmailWhatsAppFields } from './PanmailWhatsAppFields';
 import { jsonShapeProblem } from './panmailJson';
 import { FormRow } from '@/components/common/FormRow';
@@ -26,7 +28,8 @@ interface PanmailSinkConfigProps {
 
 /**
  * The panmail sink sends each message through a panmail gateway's API as an
- * email, an FCM push notification or a WhatsApp template — the `channel` key.
+ * email, an FCM push notification, a WhatsApp template or a Telegram bot
+ * message — the `channel` key.
  * Blank is email, so a sink saved before channels existed opens as it was.
  *
  * Keys match `createSinkBase` case "panmail", `panmailChannelConfig` and
@@ -48,6 +51,10 @@ const CHANNEL_COPY = {
     provider:
       'The number to send from, from the WhatsApp Numbers page. Its approved templates are the ones you can send.',
   },
+  telegram: {
+    scope: 'telegram:send',
+    provider: 'The bot to send through, from the Telegram Bots page. It holds the bot token, so Hermod never does.',
+  },
 } as const;
 
 const channelLabel = (icon: React.ReactNode, text: string) => (
@@ -67,7 +74,7 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
   const channel = panmailChannel(config);
   const copy = CHANNEL_COPY[channel];
   const metadataProblem = jsonShapeProblem(config.metadata_json, 'object');
-  // Three labelled choices do not fit side by side on a phone.
+  // Four labelled choices do not fit side by side on a phone.
   const narrow = useMediaQuery('(max-width: 36em)');
 
   return (
@@ -95,10 +102,14 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
               value: 'whatsapp',
               label: channelLabel(<IconBrandWhatsapp size="1rem" />, 'WhatsApp'),
             },
+            {
+              value: 'telegram',
+              label: channelLabel(<IconBrandTelegram size="1rem" />, 'Telegram'),
+            },
           ]}
         />
         <Text size="xs" c="dimmed">
-          One gateway and key for all three. The message fields below follow the channel.
+          One gateway and key for every channel. The message fields below follow the channel.
         </Text>
       </Stack>
 
@@ -155,7 +166,7 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
 
         <FormRow cols={channel === 'email' ? 2 : 1}>
           <TextInput
-            label="Provider ID"
+            label={channel === 'telegram' ? 'Bot ID' : 'Provider ID'}
             placeholder="0f8b…"
             value={config.provider_id || ''}
             onChange={(e) => updateConfig('provider_id', e.currentTarget.value)}
@@ -259,6 +270,7 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
       )}
       {channel === 'push' && <PanmailPushFields config={config} updateConfig={updateConfig} />}
       {channel === 'whatsapp' && <PanmailWhatsAppFields config={config} updateConfig={updateConfig} />}
+      {channel === 'telegram' && <PanmailTelegramFields config={config} updateConfig={updateConfig} />}
 
       <PanmailSection
         icon={<IconShieldCheck size="1rem" />}

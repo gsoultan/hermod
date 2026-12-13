@@ -22,6 +22,7 @@ const sinks = [
   { id: 's-mail', name: 'Receipts', type: 'panmail', config: {} },
   { id: 's-wa', name: 'Orders WA', type: 'panmail', config: { channel: 'whatsapp' } },
   { id: 's-tg', name: 'Ops bot', type: 'telegram', config: {} },
+  { id: 's-ptg', name: 'Shop bot', type: 'panmail', config: { channel: 'telegram' } },
   { id: 's-pg', name: 'Warehouse', type: 'postgres', config: {} },
 ]
 
@@ -50,7 +51,8 @@ describe('the send and record step', () => {
     expect(connectionKind(sinks[0])).toBe('email')
     expect(connectionKind(sinks[1])).toBe('whatsapp')
     expect(connectionKind(sinks[2])).toBe('telegram')
-    expect(connectionKind(sinks[3])).toBeNull()
+    expect(connectionKind(sinks[3])).toBe('panmail_telegram')
+    expect(connectionKind(sinks[4])).toBeNull()
   })
 
   it('offers only connections that can report an answer, and saves the pick', async () => {
@@ -67,5 +69,11 @@ describe('the send and record step', () => {
     renderConfig({ sinkId: 's-tg', targetField: 'tg' })
     expect(await screen.findByText('tg.chat_id')).toBeInTheDocument()
     expect(screen.getByText('tg.message_id')).toBeInTheDocument()
+  }, 20000)
+
+  it('shows the gateway fields for Telegram through panmail', async () => {
+    renderConfig({ sinkId: 's-ptg', targetField: 'tg' })
+    expect(await screen.findByText('tg.deliveries')).toBeInTheDocument()
+    expect(screen.queryByText('tg.chat_id')).not.toBeInTheDocument()
   }, 20000)
 })
