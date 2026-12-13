@@ -124,12 +124,13 @@ func (s *S3Sink) Write(ctx context.Context, msg hermod.Message) error {
 		input.ContentType = aws.String(ct)
 	}
 
-	_, err = s.client.PutObject(ctx, input)
+	out, err := s.client.PutObject(ctx, input)
 
 	if err != nil {
 		return fmt.Errorf("failed to put object to s3: %w", err)
 	}
 
+	reportObject(ctx, s.bucket, key, int64(len(data)), out)
 	return nil
 }
 
