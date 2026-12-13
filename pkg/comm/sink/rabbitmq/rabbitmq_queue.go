@@ -213,6 +213,10 @@ func (s *RabbitMQQueueSink) Write(ctx context.Context, msg hermod.Message) error
 		return s.unroutable(r)
 	default:
 	}
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("confirmed", true)
+		answer.Set("routing_key", key)
+	}
 	return nil
 }
 

@@ -111,12 +111,15 @@ func (s *PulsarSink) Write(ctx context.Context, msg hermod.Message) error {
 		return fmt.Errorf("failed to format message: %w", err)
 	}
 
-	_, err = s.producer.Send(ctx, &pulsar.ProducerMessage{
+	id, err := s.producer.Send(ctx, &pulsar.ProducerMessage{
 		Payload: data,
 		Key:     msg.ID(),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to send message to pulsar: %w", err)
+	}
+	if answer := hermod.AnswerTo(ctx); answer != nil && id != nil {
+		answer.Set("message_id", id.String())
 	}
 
 	return nil

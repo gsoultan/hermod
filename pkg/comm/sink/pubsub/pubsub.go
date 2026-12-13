@@ -110,10 +110,11 @@ func (s *PubSubSink) Write(ctx context.Context, msg hermod.Message) error {
 
 	result := s.publisher.Publish(ctx, pubMsg)
 
-	_, err = result.Get(ctx)
+	id, err := result.Get(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to publish message to pubsub: %w", err)
 	}
+	hermod.AnswerTo(ctx).Set("message_id", id)
 
 	return nil
 }

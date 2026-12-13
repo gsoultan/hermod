@@ -101,13 +101,17 @@ func (s *KinesisSink) Write(ctx context.Context, msg hermod.Message) error {
 		partitionKey = "default"
 	}
 
-	_, err = s.client.PutRecord(ctx, &kinesis.PutRecordInput{
+	out, err := s.client.PutRecord(ctx, &kinesis.PutRecordInput{
 		Data:         data,
 		PartitionKey: aws.String(partitionKey),
 		StreamName:   aws.String(s.streamName),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to put record to kinesis: %w", err)
+	}
+	if answer := hermod.AnswerTo(ctx); answer != nil && out != nil {
+		answer.Set("shard_id", aws.ToString(out.ShardId))
+		answer.Set("sequence_number", aws.ToString(out.SequenceNumber))
 	}
 
 	return nil

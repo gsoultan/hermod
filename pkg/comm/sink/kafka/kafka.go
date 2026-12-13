@@ -155,6 +155,7 @@ func (s *KafkaSink) WriteBatch(ctx context.Context, msgs []hermod.Message) error
 		if err := cl.ProduceSync(ctx, recs...).FirstErr(); err != nil {
 			return fmt.Errorf("failed to write batch to kafka: %w", err)
 		}
+		reportLanding(ctx, recs)
 		return nil
 	}
 
@@ -208,6 +209,7 @@ func (s *KafkaSink) transact(ctx context.Context, cl *kgo.Client, recs []*kgo.Re
 		if err := cl.EndTransaction(ctx, kgo.TryCommit); err != nil {
 			return fmt.Errorf("kafka sink: commit transaction: %w", err)
 		}
+		reportLanding(ctx, recs)
 		return nil
 	}
 
