@@ -184,7 +184,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
           >
             <FormRow cols={1}>
               <TextInput
-                references={false}
                 label="To"
                 placeholder="{{.email}}"
                 value={config.to || ''}
@@ -196,7 +195,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
 
             <FormRow cols={2}>
               <TextInput
-                references={false}
                 label="Cc"
                 placeholder="ops@example.com"
                 value={config.cc || ''}
@@ -204,7 +202,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
                 description="Copied, in plain sight."
               />
               <TextInput
-                references={false}
                 label="Bcc"
                 placeholder="archive@example.com"
                 value={config.bcc || ''}
@@ -215,7 +212,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
 
             <FormRow cols={1}>
               <TextInput
-                references={false}
                 label="Subject"
                 placeholder="Order {{.id}} confirmed"
                 value={config.subject || ''}
@@ -230,7 +226,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
           >
             <FormRow cols={1}>
               <TextInput
-                references={false}
                 label="Template ID"
                 placeholder="Leave blank to use the bodies below"
                 value={config.template_id || ''}
@@ -319,7 +314,6 @@ export function PanmailSinkConfig({ config, updateConfig }: PanmailSinkConfigPro
           <>
             <FormRow cols={2}>
               <TextInput
-                references={false}
                 label="Key template"
                 placeholder="{{.id}}"
                 value={config.idempotency_key_template || ''}

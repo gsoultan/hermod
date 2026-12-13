@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Autocomplete, type ComboboxParsedItem, type OptionsFilter } from '@mantine/core';
+import { useReferenceContainer } from '@/components/shared/ReferenceInputs';
 
 interface Props {
   label: string;
@@ -17,6 +18,9 @@ interface Props {
  * fixed choice when it is saved and a variable one per message.
  */
 export function PanmailChoice({ label, options, value, onChange, placeholder, description }: Props) {
+  // The same secret menu as the text fields beside it, so a pair of fields
+  // lines up and a choice can come from a secret too.
+  const { setRef, inputContainer } = useReferenceContainer(null, {});
   // A picked option is a value, not a search: show every option so the field
   // still reads as a picker after a choice is made.
   const filter: OptionsFilter = (input) => {
@@ -34,6 +38,8 @@ export function PanmailChoice({ label, options, value, onChange, placeholder, de
       onChange={onChange}
       filter={filter}
       comboboxProps={{ withinPortal: true }}
+      ref={setRef}
+      inputContainer={inputContainer}
     />
   );
 }
