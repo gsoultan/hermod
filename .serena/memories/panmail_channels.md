@@ -34,7 +34,7 @@ a config that could never send is refused at save.
   not dropped (`channelGatewayKey`).
 - A gateway `duplicate: true` answer sets `LastWriteIdempotent` dedup.
 - `stated()` decides claim release. A send the SDK refuses locally
-  (`*sdk.InvalidMessageError`, panmail-sdk after v0.1.6) is stated too: the claim
+  (`*sdk.InvalidMessageError`, panmail-sdk v0.1.7+) is stated too: the claim
   is released and the error carries `hermod.ErrPermanent` (`error_code`
   `refused`). Before that type existed it was a bare error, read as an unknown
   outcome, which kept the claim on a send that never left.
