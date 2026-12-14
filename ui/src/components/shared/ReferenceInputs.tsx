@@ -143,8 +143,12 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T) {
   else if (ref) (ref as { current: T }).current = value
 }
 
-/** The wrapper both inputs share: the input, then the menu, on one row. */
-function useReferenceContainer(
+/**
+ * The wrapper both inputs share: the input, then the menu, on one row. Exported
+ * for another Mantine input built on a text box, such as an Autocomplete, so it
+ * offers the same menu and lines up with these beside it.
+ */
+export function useReferenceContainer(
   forwarded: Ref<HTMLInputElement>,
   props: { disabled?: boolean; readOnly?: boolean; references?: boolean; inputContainer?: (children: ReactNode) => ReactNode },
 ) {

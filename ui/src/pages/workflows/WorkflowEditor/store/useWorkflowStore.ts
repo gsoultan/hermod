@@ -51,6 +51,8 @@ export interface WorkflowState {
   settingsOpened: boolean;
   testModalOpened: boolean;
   testInput: string;
+  /** "Test as failed": every continuing sink's write fails in the preview. */
+  testFailWrites: boolean;
   testResults: any[] | null;
   /** The graph testResults describe; edges and nodes added since are not in it. */
   testRunGraph: SimulationGraph | null;
@@ -166,6 +168,7 @@ export interface WorkflowState {
   setSettingsOpened: (opened: boolean) => void;
   setTestModalOpened: (opened: boolean) => void;
   setTestInput: (input: string) => void;
+  setTestFailWrites: (on: boolean) => void;
   /**
    * graph is the canvas the run was asked for on (the current one if left
    * out); replay plays the path hop by hop.
@@ -259,6 +262,7 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   settingsOpened: false,
   testModalOpened: false,
   testInput: '{\n  "payload": "test"\n}',
+  testFailWrites: false,
   testResults: null,
   testRunGraph: null,
   simReplay: null,
@@ -367,6 +371,7 @@ export const useWorkflowStore = create<WorkflowState>((set) => ({
   setSettingsOpened: (settingsOpened) => set({ settingsOpened }),
   setTestModalOpened: (testModalOpened) => set({ testModalOpened }),
   setTestInput: (testInput) => set({ testInput }),
+  setTestFailWrites: (testFailWrites) => set({ testFailWrites }),
   // A workflow run is newer than every node preview made before it, so those
   // previews go: useNodeContext reads a node's preview ahead of the run, and
   // keeping them would put an older answer in front of the newer one.

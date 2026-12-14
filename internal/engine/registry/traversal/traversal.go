@@ -338,6 +338,17 @@ func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	defer currMsg.Release()
 
 	msgs, branch, err := t.runNode(ctx, idx, currNode, currMsg)
+	if err != nil && ctx.Err() == nil && RoutesFailure(currNode) {
+		// The workflow said what to do when this write fails, so the failure
+		// is not held for an answer: the Failed output is the answer.
+		defer func() {
+			for _, m := range msgs {
+				m.Release()
+			}
+		}()
+		t.takeFailedOutput(ctx, currNode, currMsg, msgs, err)
+		return
+	}
 	msgs, branch, err = t.holdUntilAnswered(ctx, idx, currNode, currMsg, msgs, branch, err)
 
 	// Deferred, not trailing. This function recovers from panics in everything
@@ -459,6 +470,40 @@ func (t *WorkflowTraversal) processNode(ctx context.Context, currID string) {
 	// returns or panics. They have either been routed or handed to
 	// resolveEdge, which retains what it keeps.
 	t.handleResults(ctx, currNode, msgs, branch, err)
+}
+
+// RoutesFailure reports whether node is a sink that writes inline and has
+// something on its Failed output (prepareWorkflowNodes marks it).
+func RoutesFailure(node *storage.WorkflowNode) bool {
+	if node.Type != "sink" || !nodeWritesInline(node) {
+		return false
+	}
+	routed, _ := node.Config["_failed_routed"].(bool)
+	return routed
+}
+
+// takeFailedOutput sends the record down a continuing sink's Failed output.
+//
+// The failure still counts, against the breakers and in the error rate and
+// alerts: a handled failure is a failure. What changes is what happens to the
+// record. It is neither paused on nor dead-lettered, and it is acknowledged,
+// because the steps on the Failed output are where the workflow deals with it.
+// One warning is logged in place of the errors an unhandled failure gets.
+func (t *WorkflowTraversal) takeFailedOutput(ctx context.Context, node *storage.WorkflowNode, msg hermod.Message, msgs []hermod.Message, err error) {
+	t.countAgainstBreakers(node.ID)
+	t.Eng.ReportFailure(pkgengine.Failure{NodeID: node.ID, Message: msg, Err: err})
+	t.InlineDelivered.Store(true)
+	t.Registry.BroadcastLog(t.WorkflowID, "WARN", fmt.Sprintf(
+		"Sink %s could not write the record, so it took the Failed output: %v", nodeLabel(node), err), msg.ID())
+	t.handleResults(ctx, node, msgs, "error", nil)
+}
+
+// nodeLabel is the name a person gave node, or its ID.
+func nodeLabel(node *storage.WorkflowNode) string {
+	if label, ok := node.Config["label"].(string); ok && label != "" {
+		return label
+	}
+	return node.ID
 }
 
 func (t *WorkflowTraversal) runNode(ctx context.Context, idx int, node *storage.WorkflowNode, msg hermod.Message) ([]hermod.Message, string, error) {

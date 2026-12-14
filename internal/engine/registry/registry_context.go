@@ -12,11 +12,15 @@ package registry
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/nodes/reliability"
 
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
+	"github.com/gsoultan/hermod/internal/factory"
+	"github.com/gsoultan/hermod/internal/storage"
 	pkgengine "github.com/gsoultan/hermod/pkg/engine"
 )
 
@@ -97,6 +101,107 @@ func (r *Registry) GetSink(workflowID, nodeID string) (hermod.Sink, bool) {
 		return nil, false
 	}
 	return ae.sinks[idx], true
+}
+
+var _ interfaces.InlineSinkWriter = (*Registry)(nil)
+
+// WriteSinkInline writes msg through the running engine's sink for nodeID,
+// with that sink's retry settings. It implements interfaces.InlineSinkWriter.
+func (r *Registry) WriteSinkInline(ctx context.Context, workflowID, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
+	if ws, ok := ctx.Value(walkSinksKey{}).(*walkSinks); ok {
+		return ws.write(ctx, nodeID, msg, wantAnswer)
+	}
+	r.mu.Lock()
+	ae, ok := r.engines[workflowID]
+	var idx int
+	if ok {
+		idx, ok = ae.sinkNodeToIndex[nodeID]
+		ok = ok && ae.engine != nil && idx >= 0 && idx < len(ae.sinks)
+	}
+	r.mu.Unlock()
+	if !ok {
+		return interfaces.InlineWrite{}, false, nil
+	}
+	res, err := ae.engine.WriteInline(ctx, idx, msg, wantAnswer)
+	out := interfaces.InlineWrite{Answer: res.Answer, Attempts: res.Attempts, Duration: res.Duration}
+	// Only an answer, or a failure some output takes, goes under a field.
+	if wantAnswer || err != nil {
+		out.AnswerField = hermod.AnswerFieldOf(ae.sinks[idx])
+	}
+	return out, true, err
+}
+
+var _ interfaces.SinkPreviewer = (*Registry)(nil)
+
+// previewWriteTimeout bounds a preview's rolled-back write, connection
+// included: a preview must not hang on a database that does not answer.
+const previewWriteTimeout = 15 * time.Second
+
+// PreviewSinkAnswer builds node's sink, writes msg in a transaction it rolls
+// back, and returns the row the database would have stored. It implements
+// interfaces.SinkPreviewer. ok is false for a sink that cannot do this.
+func (r *Registry) PreviewSinkAnswer(ctx context.Context, _ string, node *storage.WorkflowNode, msg hermod.Message) (map[string]any, bool, error) {
+	if node == nil || node.RefID == "" || r.store() == nil {
+		return nil, false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, previewWriteTimeout)
+	defer cancel()
+	dbSnk, err := r.GetSinkConfig(ctx, node.RefID)
+	if err != nil || !previewedByWrite[dbSnk.Type] {
+		return nil, false, nil
+	}
+	// A preview runs in the workflow's vhost (the seed message carries it);
+	// it writes through no other vhost's connection.
+	if scoped, ok := msg.(hermod.VHostScoped); ok && scoped.VHost() != "" && dbSnk.VHost != "" && scoped.VHost() != dbSnk.VHost {
+		return nil, true, fmt.Errorf("sink %s belongs to another vhost", dbSnk.ID)
+	}
+	resolved, err := r.resolveSecrets(ctx, dbSnk.VHost, dbSnk.Config)
+	if err != nil {
+		return nil, true, err
+	}
+	snk, err := factory.CreateSinkForPreview(factory.SinkConfig{ID: dbSnk.ID, Type: dbSnk.Type, VHost: dbSnk.VHost, Config: resolved})
+	if err != nil {
+		return nil, true, err
+	}
+	defer func() { _ = snk.Close() }()
+	p, ok := snk.(hermod.PreviewingSink)
+	if !ok {
+		return nil, false, nil
+	}
+	answer, err := p.PreviewAnswer(ctx, msg)
+	return hermod.CapAnswer(answer), true, err
+}
+
+type walkSinksKey struct{}
+
+// walkSinks are the sinks a walk outside the engine opened (a resumed
+// approval or wait, a dead-letter replay, Run now). A continuing sink node on
+// such a walk writes through them, not through the running engine, whose
+// sinks the walk does not use for anything else.
+type walkSinks struct {
+	sinks  []hermod.Sink
+	byNode map[string]int
+}
+
+func withWalkSinks(ctx context.Context, sinks []hermod.Sink, byNode map[string]int) context.Context {
+	return context.WithValue(ctx, walkSinksKey{}, &walkSinks{sinks: sinks, byNode: byNode})
+}
+
+// write is one attempt, as every write on such a walk is.
+func (w *walkSinks) write(ctx context.Context, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
+	idx, ok := w.byNode[nodeID]
+	if !ok || idx < 0 || idx >= len(w.sinks) {
+		return interfaces.InlineWrite{}, false, nil
+	}
+	msg.SetMetadata(hermod.MetaSinkNode, nodeID)
+	start := time.Now()
+	answer, err := hermod.WriteWithAnswer(ctx, w.sinks[idx], msg, wantAnswer)
+	return interfaces.InlineWrite{
+		Answer:      answer,
+		AnswerField: hermod.AnswerFieldOf(w.sinks[idx]),
+		Attempts:    1,
+		Duration:    time.Since(start),
+	}, true, err
 }
 
 // RecordCircuitBreakerFailure counts a downstream failure against a circuit

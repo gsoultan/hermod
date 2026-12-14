@@ -64,6 +64,25 @@ func panmailChannelConfig(c hermod.StringMap, split func(string) []string) (sink
 	return push, whatsApp
 }
 
+// panmailTelegramConfig reads the Telegram keys of a panmail sink, as the
+// sink form writes them. The bot is the sink's provider id.
+func panmailTelegramConfig(c hermod.StringMap, split func(string) []string) sinkpanmail.TelegramConfig {
+	return sinkpanmail.TelegramConfig{
+		ChatIDs:            split("telegram_chat_ids"),
+		ChatName:           c["telegram_chat_name"],
+		Type:               c["telegram_type"],
+		Text:               c["telegram_text"],
+		ParseMode:          c["telegram_parse_mode"],
+		MediaURL:           c["telegram_media_url"],
+		MediaID:            c["telegram_media_id"],
+		ButtonsJSON:        c["telegram_buttons_json"],
+		Silent:             c["telegram_silent"] == "true",
+		ProtectContent:     c["telegram_protect_content"] == "true",
+		DisableLinkPreview: c["telegram_disable_link_preview"] == "true",
+		SendName:           c["telegram_send_name"],
+	}
+}
+
 // templateValues reads one value per line, dropping blank lines at the end. A value
 // can hold a comma, which is why template values are not comma-separated.
 func templateValues(raw string) []string {

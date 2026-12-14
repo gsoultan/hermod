@@ -13,6 +13,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/gsoultan/hermod"
 )
@@ -49,6 +50,46 @@ func (s *TelegramSink) SetMessageThreadID(topicID string) error {
 
 // Write sends a message to Telegram.
 func (s *TelegramSink) Write(ctx context.Context, msg hermod.Message) error {
+	return s.send(ctx, msg, nil)
+}
+
+// sentMessage is the part of Telegram's answer to sendMessage worth keeping.
+type sentMessage struct {
+	MessageID int64 `json:"message_id"`
+	ThreadID  int64 `json:"message_thread_id"`
+	Date      int64 `json:"date"`
+	Chat      struct {
+		ID int64 `json:"id"`
+	} `json:"chat"`
+}
+
+// WriteAnswer is Write that also returns what Telegram answered, as plain
+// values for a message's data. The message id is what editMessageText and
+// deleteMessage need later, so a sink that continues after its write passes
+// it on. Ids are strings, as a chat id overflows a JavaScript number. It
+// implements hermod.AnsweringSink.
+func (s *TelegramSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
+	var answer sentMessage
+	if err := s.send(ctx, msg, &answer); err != nil {
+		return nil, err
+	}
+	thread := ""
+	if answer.ThreadID != 0 {
+		thread = strconv.FormatInt(answer.ThreadID, 10)
+	}
+	return map[string]any{
+		"channel":    "telegram",
+		"message_id": strconv.FormatInt(answer.MessageID, 10),
+		"chat_id":    strconv.FormatInt(answer.Chat.ID, 10),
+		"thread_id":  thread,
+		"date":       answer.Date,
+	}, nil
+}
+
+// AnswerField is where the answer goes when the workflow names no field.
+func (s *TelegramSink) AnswerField() string { return "sent" }
+
+func (s *TelegramSink) send(ctx context.Context, msg hermod.Message, out any) error {
 	if msg == nil {
 		return nil
 	}
@@ -75,7 +116,7 @@ func (s *TelegramSink) Write(ctx context.Context, msg hermod.Message) error {
 	}
 	// The refusal carries the fix ("the person must press Start"), so a
 	// failed run says what to do, not only Telegram's two words.
-	return callAPI(ctx, s.baseURL, s.token, "sendMessage", body, nil)
+	return callAPI(ctx, s.baseURL, s.token, "sendMessage", body, out)
 }
 
 func (s *TelegramSink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {

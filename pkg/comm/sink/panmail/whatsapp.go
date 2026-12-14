@@ -230,7 +230,13 @@ func (w whatsAppOut) send(ctx context.Context, client *sdk.Client, key string) (
 	send := w.msg
 	send.IdempotencyKey = key
 	result, err := client.SendWhatsApp(ctx, send)
-	return sent{messageID: result.Message.ID, duplicate: result.Duplicate}, err
+	out := sent{messageID: result.Message.ID, duplicate: result.Duplicate, status: result.Message.BulkState}
+	for _, d := range result.Message.Deliveries {
+		out.deliveries = append(out.deliveries, Delivery{
+			ID: d.ID, Target: d.ToNumber, Outcome: string(d.Outcome), Status: string(d.Status),
+		})
+	}
+	return out, err
 }
 
 func (w whatsAppOut) identity(write func(string)) { writeJSON(write, w.msg) }

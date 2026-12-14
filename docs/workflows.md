@@ -16,6 +16,65 @@ Hermod provides a suite of advanced nodes for complex data orchestration:
 - **Error Branching**: All nodes support an `error` output branch. If a node fails, the engine automatically routes the message along the `error` edge if configured.
 - **Splitting and merging lines**: a node may feed several nodes (one line split into many) and several nodes may feed one (many lines merged into one). A node that several lines lead into runs once, after every line into it has either delivered or been ruled out by a branch that was not taken. When more than one line delivers, what each brought is merged into one message before the node runs (nested objects key by key; the node's `strategy` setting can ask for `overwrite` or `if_missing` instead), so a line split in two and drawn back together loses neither half. Simulate merges the same way, with the same rule (`traversal.MergeData`).
 
+## Continue after a sink's write
+
+A sink is normally the end of its branch: the record is handed to the engine's sink
+writers, which deliver it in the background. Turn on **Continue after this write** on a
+sink node and the node writes the record itself, then passes it on. Any steps can
+follow, in sequence or in parallel: transforms, another sink, anything. They run only
+once the write has finished.
+
+The switch is offered on the sinks that pass an answer on: panmail (email, FCM push,
+WhatsApp and Telegram through the panmail gateway), the Telegram bot sink, PostgreSQL
+and YugabyteDB. A node that already continues keeps the switch, so it can be turned
+off. Turning it off when steps follow the sink asks first, then removes those
+connections.
+
+**Two outputs.**
+
+- **Written** (`success`): the write landed. The record carries on with the sink's
+  answer under the node's answer field.
+- **Failed** (`error`): every retry failed or the destination refused the record. The
+  record carries on with the failure under the same field: `error` (the error text,
+  with any URL cut to scheme and host so a token in it is not shown), `error_code`
+  (`refused`, `busy`, `timeout` or `failed`) and `attempts`. The message is
+  acknowledged, it is not dead-lettered, and the failure still counts toward the
+  workflow's error rate, alerts and the sink's circuit breaker. Left unconnected, a
+  failure goes to the dead-letter queue as before.
+
+**The answer.** The field is named on the node (**Pass on the answer as**). Blank uses
+the sink's default: `sent` for a sink that sends a message, `row` for a database.
+
+| Sink | Fields under the answer field |
+| --- | --- |
+| panmail email | `message_id`, `status` |
+| panmail push (FCM) | `message_id`, `deliveries` |
+| panmail WhatsApp | `message_id`, `status`, `deliveries` |
+| panmail Telegram | `message_id`, `deliveries` |
+| Telegram bot | `message_id`, `chat_id`, `thread_id`, `date` |
+| PostgreSQL, YugabyteDB | the stored row, as `INSERT ... RETURNING *` gives it: generated ids and defaults included |
+
+Every answer also has `written_at` (RFC 3339, UTC), `attempts` and `duration_ms`. Long
+lists keep their first 100 items plus a `<key>_count`, and text is cut at 4 KB, so an
+answer cannot grow a record without bound. The editor offers these fields to every step
+after the sink.
+
+**Retries.** The write uses the sink's own retry settings (or the workflow's), waits out
+a busy sink, does not retry a refusal, and goes through the sink's circuit breaker, as a
+background write does. Retrying a send whose outcome is unknown can send it twice on a
+destination with no idempotency key (the Telegram bot sink, Slack, Discord).
+
+**Test and preview.** A preview writes nothing. A PostgreSQL or YugabyteDB sink writes
+the row in a transaction that is rolled back and passes on the row the database would
+have stored; a sending sink passes on sample values marked `preview: true`. Turn on
+**Test as failed** in the Test input to see the Failed output instead; it applies to that
+one run. Replaying a dead-lettered record through a continuing sink writes once and
+follows the output the write takes.
+
+**Saving.** A connection out of a sink that does not continue is reported as a warning
+when the workflow is saved. At run time such a connection is still followed as it was
+before this feature, so existing workflows keep working.
+
 ## Execution‑Level Fan‑out (Foreach Node)
 
 Hermod supports an execution‑level Foreach node that splits a single message into multiple independent messages based on an array path in the message data.
@@ -425,7 +484,8 @@ wrote, because they share the transaction, and nothing reaches the real table.
 - Steps whose write is not to a database are skipped in a preview, with the record passed
   on as though the write had landed: a sequential sink writes nothing (it found the
   running engine's sink, so simulating a live flow delivered the sample to the real
-  destination) and follows its `success` branch; an Approval step records no approval
+  destination) and follows its `success` branch, or its `error` branch under **Test as
+  failed** (see [Continue after a sink's write](#continue-after-a-sinks-write)); an Approval step records no approval
   (one could have been approved, sending the sample on to the sinks) and stops the
   message as it would; Redis Set writes no key. Their settings are still checked.
 - Lock waits are capped at 5 seconds for the preview's connection (`SET LOCAL

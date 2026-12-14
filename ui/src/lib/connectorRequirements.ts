@@ -47,7 +47,6 @@ export interface RequiredField {
  */
 const URL_KEYS = ['connection_string', 'uri', 'url'];
 
-
 const hostPort = (port: string): RequiredField[] => [
   { key: 'host', aliases: URL_KEYS, label: 'Host', example: 'db.example.com' },
   { key: 'port', aliases: URL_KEYS, label: 'Port', example: port },
@@ -138,35 +137,49 @@ const SOURCE_REQUIREMENTS: Record<string, RequiredField[]> = {
  * exchange_type as soon as the user picks an exchange, so an exchange still
  * waiting for its name asks for that, not for a queue.
  */
-const usesExchange = (c: Record<string, unknown>) => Boolean(String(c.exchange ?? '').trim() || String(c.exchange_type ?? '').trim());
-const exchangeType = (c: Record<string, unknown>) => String(c.exchange_type ?? '').trim().toLowerCase() || 'direct';
+const usesExchange = (c: Record<string, unknown>) =>
+  Boolean(String(c.exchange ?? '').trim() || String(c.exchange_type ?? '').trim());
+const exchangeType = (c: Record<string, unknown>) =>
+  String(c.exchange_type ?? '')
+    .trim()
+    .toLowerCase() || 'direct';
 const routesByKey = (c: Record<string, unknown>) => usesExchange(c) && ['direct', 'topic'].includes(exchangeType(c));
 const rabbitmqSinkRequirements: RequiredField[] = [
   { key: 'host', aliases: URL_KEYS, label: 'Host', example: 'rabbit.example.com' },
   { key: 'queue_name', label: 'Queue name', example: 'hermod-queue', when: (c) => !usesExchange(c) },
   { key: 'exchange', label: 'Exchange name', example: 'hermod-events', when: usesExchange },
   { key: 'routing_key', label: 'Routing key', example: 'orders.created', when: routesByKey },
-  { key: 'headers', label: 'Headers', example: 'region=eu', when: (c) => usesExchange(c) && exchangeType(c) === 'headers' },
+  {
+    key: 'headers',
+    label: 'Headers',
+    example: 'region=eu',
+    when: (c) => usesExchange(c) && exchangeType(c) === 'headers',
+  },
   // A routing key that changes per record cannot also say which records the
   // bound queue receives; the sink refuses to start without a binding key.
   {
     key: 'binding_key',
     label: 'Binding key',
     example: 'orders.#',
-    when: (c) => routesByKey(c) && String(c.queue_name ?? '').trim() !== '' && String(c.routing_key ?? '').includes('{{'),
+    when: (c) =>
+      routesByKey(c) && String(c.queue_name ?? '').trim() !== '' && String(c.routing_key ?? '').includes('{{'),
   },
 ];
 
 /** The panmail sink's channel; blank is email (`panmail.parseChannel`). */
-export function panmailChannel(config: Record<string, unknown>): 'email' | 'push' | 'whatsapp' {
-  const raw = String(config.channel ?? '').trim().toLowerCase();
-  return raw === 'push' || raw === 'whatsapp' ? raw : 'email';
+export function panmailChannel(config: Record<string, unknown>): 'email' | 'push' | 'whatsapp' | 'telegram' {
+  const raw = String(config.channel ?? '')
+    .trim()
+    .toLowerCase();
+  return raw === 'push' || raw === 'whatsapp' || raw === 'telegram' ? raw : 'email';
 }
 
 const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
   // db_path is the key the form wrote before it was fixed; sinks saved then
   // still open their file (BuildConnectionString reads both).
-  sqlite: [{ key: 'path', aliases: ['db_path', 'connection_string'], label: 'Database file path', example: 'hermod.db' }],
+  sqlite: [
+    { key: 'path', aliases: ['db_path', 'connection_string'], label: 'Database file path', example: 'hermod.db' },
+  ],
   // The statements are checked by the server on save, in Guided or SQL mode.
   txsql: [{ key: 'driver', label: 'Database', example: 'postgres' }],
   postgres: hostPort('5432'),
@@ -203,9 +216,7 @@ const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
   // Gated on `addresses`, which is what ElasticsearchSinkConfig writes and what
   // the factory splits on. It used to demand `url`, a key neither side has, so
   // Next could never enable for an elasticsearch sink.
-  elasticsearch: [
-    { key: 'addresses', label: 'Addresses', example: 'https://es.example.com:9200' },
-  ],
+  elasticsearch: [{ key: 'addresses', label: 'Addresses', example: 'https://es.example.com:9200' }],
   // agentsink.New refuses a sink without its agent, device or command.
   agent: [
     { key: 'agent_id', label: 'Agent', example: 'Line 1 Pi' },
@@ -278,6 +289,12 @@ const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
       example: '{{.phone}}',
       when: (c) => panmailChannel(c) === 'whatsapp',
     },
+    {
+      key: 'telegram_chat_ids',
+      label: 'Chats',
+      example: '{{.telegram_chat_id}}',
+      when: (c) => panmailChannel(c) === 'telegram',
+    },
     // panmail.New refuses to start without this once either of the two is
     // templated, because between them they decide where a tenant-wide api key
     // is sent and a row would be deciding it. Asking here means the wizard says
@@ -314,7 +331,9 @@ const SINK_REQUIREMENTS: Record<string, RequiredField[]> = {
     },
   ],
   ml_dataset: [{ key: 'dataset', label: 'Dataset', example: 'customers' }],
-  snowflake: [{ key: 'connection_string', label: 'Connection String', example: 'user:pass@account/db/schema?warehouse=wh' }],
+  snowflake: [
+    { key: 'connection_string', label: 'Connection String', example: 'user:pass@account/db/schema?warehouse=wh' },
+  ],
   // fcm.New refuses a sink with no credentials rather than falling through to
   // the machine's ambient Google credentials, which is how a developer laptop
   // would have pushed to whatever project gcloud happened to default to. The

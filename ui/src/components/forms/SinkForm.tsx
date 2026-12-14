@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { lazy } from 'react';
 import { connectionVHostChoices } from '@/lib/vhostChoices';
 import { Stack, Alert, Text, Group, ActionIcon, Tooltip, List } from '@mantine/core';
@@ -194,6 +195,8 @@ interface SinkFormProps {
   upstreamSource?: any;
   onRefreshFields?: () => void;
   isRefreshing?: boolean;
+  /** In the workflow editor: the node's own step, what happens after the write. */
+  afterWrite?: ReactNode;
 }
 
 export function SinkForm({
@@ -208,7 +211,8 @@ export function SinkForm({
     incomingPayload,
     upstreamSource,
     onRefreshFields,
-    isRefreshing
+    isRefreshing,
+    afterWrite
 }: SinkFormProps) {
   const navigate = useNavigate();
   const role = getSessionRole();
@@ -350,6 +354,7 @@ export function SinkForm({
           upstreamSource={upstreamSource}
           onRefreshFields={onRefreshFields}
           isRefreshing={isRefreshing}
+          afterWrite={afterWrite}
           discovery={{ tables, loadingTables, tablesError, discoverTables, discoveredDatabases, isFetchingDBs, fetchDatabases }}
         />
       </SecretNamesContext.Provider>

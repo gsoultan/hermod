@@ -142,7 +142,7 @@ func (r *Registry) RunWorkflowOnce(ctx context.Context, wf storage.Workflow, msg
 	if err != nil {
 		return RunResult{}, err
 	}
-	r.prepareWorkflowNodes(ctx, wf.Nodes)
+	r.prepareWorkflowNodes(ctx, wf.Nodes, wf.Edges)
 	nodeMap, adj := workflowGraph(wf)
 	sinks, sinkNodeToIndex, err := r.buildWalkSinks(ctx, wf)
 	if err != nil {

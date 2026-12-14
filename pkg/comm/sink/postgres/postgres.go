@@ -255,7 +255,9 @@ func (s *PostgresSink) writeBatchIn(ctx context.Context, executor pgExecutor, lo
 	// fast path. Everything else — and anything the classifier is unsure about —
 	// stays on the ordered path below, which preserves change-data-capture
 	// semantics (e.g. a delete followed by an insert for the same key).
-	if localTx != nil && s.classifyBatch(msgs) == bulkModeCopy {
+	// COPY returns no rows, so a write asked for its row takes the ordered
+	// path.
+	if localTx != nil && returningFrom(ctx) == nil && s.classifyBatch(msgs) == bulkModeCopy {
 		table := s.resolveTable(msgs[0])
 		if table == "" {
 			return errors.New("postgres sink: refusing to write to an unsafe or empty table name")
@@ -388,8 +390,7 @@ func (s *PostgresSink) applyUpsert(ctx context.Context, executor pgExecutor, tab
 	if err != nil {
 		return fmt.Errorf("invalid table name: %w", err)
 	}
-	_, err = executor.Exec(ctx, fmt.Sprintf(commonQueries[QueryUpsert], quoted), msg.ID(), msg.Payload())
-	return err
+	return s.exec(ctx, executor, fmt.Sprintf(commonQueries[QueryUpsert], quoted), msg.ID(), msg.Payload())
 }
 
 func (s *PostgresSink) applyDelete(ctx context.Context, executor pgExecutor, table string, msg hermod.Message) error {
@@ -1400,8 +1401,7 @@ func (s *PostgresSink) upsertMapped(ctx context.Context, executor pgExecutor, ta
 	}
 
 	query := buildUpsertQuery(quoted, cols, placeholders, pks, updates)
-	_, err = executor.Exec(ctx, query, args...)
-	return err
+	return s.exec(ctx, executor, query, args...)
 }
 
 // buildUpsertQuery composes the INSERT ... ON CONFLICT statement, degrading to a
@@ -1452,8 +1452,7 @@ func (s *PostgresSink) insertMapped(ctx context.Context, executor pgExecutor, ta
 
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		quoted, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-	_, err = executor.Exec(ctx, query, args...)
-	return err
+	return s.exec(ctx, executor, query, args...)
 }
 
 func (s *PostgresSink) updateMapped(ctx context.Context, executor pgExecutor, table string, msg hermod.Message) error {
@@ -1496,8 +1495,7 @@ func (s *PostgresSink) updateMapped(ctx context.Context, executor pgExecutor, ta
 	args = append(args, pkArgs...)
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE %s",
 		quoted, strings.Join(updates, ", "), strings.Join(pks, " AND "))
-	_, err = executor.Exec(ctx, query, args...)
-	return err
+	return s.exec(ctx, executor, query, args...)
 }
 
 // reportUnmappedFields says so, once, when a message carries fields the column

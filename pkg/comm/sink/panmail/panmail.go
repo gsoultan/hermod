@@ -87,10 +87,11 @@ import (
 // are Go templates over the message — see renderData for what is in scope.
 type Config struct {
 	// Channel is what each message is delivered as: ChannelEmail (the
-	// default when blank), ChannelPush or ChannelWhatsApp. The gateway, key,
-	// provider, allowlist, retries and duplicate suppression are shared; the
-	// message fields are the channel's own — the email fields below, Push or
-	// WhatsApp.
+	// default when blank), ChannelPush, ChannelWhatsApp or ChannelTelegram.
+	// The gateway, key, provider, allowlist, retries and duplicate suppression
+	// are shared; the message fields are the channel's own — the email fields
+	// below, Push, WhatsApp or Telegram. For Telegram the provider id is the
+	// bot's id.
 	Channel Channel
 
 	// Push is the push notification each message becomes, for ChannelPush.
@@ -99,6 +100,9 @@ type Config struct {
 	// WhatsApp is the template send each message becomes, for
 	// ChannelWhatsApp.
 	WhatsApp WhatsAppConfig
+
+	// Telegram is the bot message each message becomes, for ChannelTelegram.
+	Telegram TelegramConfig
 
 	// MetadataJSON is a JSON object rendered per message and echoed back in
 	// every webhook for a push or a WhatsApp send, which is how a delivery
@@ -203,6 +207,7 @@ type Sink struct {
 	// channel only. metadata is echoed in their webhooks.
 	push     *pushPlan
 	whatsApp *whatsAppPlan
+	telegram *telegramPlan
 	metadata fieldTemplates
 
 	// opts rebuilds a client for a gateway the first message names. Kept because
@@ -304,6 +309,7 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 	var (
 		push     *pushPlan
 		whatsApp *whatsAppPlan
+		telegram *telegramPlan
 		metadata fieldTemplates
 	)
 	switch channel {
@@ -317,6 +323,10 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 		}
 	case ChannelWhatsApp:
 		if whatsApp, err = newWhatsAppPlan(cfg.WhatsApp); err != nil {
+			return nil, err
+		}
+	case ChannelTelegram:
+		if telegram, err = newTelegramPlan(cfg.Telegram); err != nil {
 			return nil, err
 		}
 	}
@@ -342,6 +352,7 @@ func New(cfg Config, formatter hermod.Formatter) (*Sink, error) {
 		formatter: formatter,
 		push:      push,
 		whatsApp:  whatsApp,
+		telegram:  telegram,
 		metadata:  metadata,
 		opts:      opts,
 		routed:    templated(cfg.BaseURL) || templated(cfg.APIKey),
@@ -386,8 +397,10 @@ func parseChannel(c Channel) (Channel, error) {
 		return ChannelPush, nil
 	case ChannelWhatsApp:
 		return ChannelWhatsApp, nil
+	case ChannelTelegram:
+		return ChannelTelegram, nil
 	}
-	return "", fmt.Errorf("panmail sink: channel %q is not email, push or whatsapp", c)
+	return "", fmt.Errorf("panmail sink: channel %q is not email, push, whatsapp or telegram", c)
 }
 
 // checkEmail refuses an email configuration that could never send.
@@ -592,8 +605,16 @@ func (s *Sink) LastWriteIdempotent() (bool, bool) {
 // and the same pending status as an accepted one. Subscribe to MAIL_HELD and
 // MAIL_EXPIRED on the gateway if that distinction matters.
 func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
+	_, err := s.Send(ctx, msg)
+	return err
+}
+
+// Send is Write that also returns what the gateway answered: the message id
+// every later webhook is keyed by, and each device's or number's first
+// outcome. A nil message sends nothing and returns an empty receipt.
+func (s *Sink) Send(ctx context.Context, msg hermod.Message) (Receipt, error) {
 	if msg == nil {
-		return nil
+		return Receipt{}, nil
 	}
 
 	s.mu.Lock()
@@ -603,7 +624,7 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 
 	out, err := s.outgoing(msg)
 	if err != nil {
-		return err
+		return Receipt{}, err
 	}
 
 	// Resolved before the claim is taken: a message that names a gateway it is
@@ -611,23 +632,45 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 	// that suppresses the retry of a send that never happened.
 	client, err := s.clientFor(msg)
 	if err != nil {
-		return err
+		return Receipt{}, err
 	}
 
+	var result sent
 	if !s.enableIdempotency || s.idemStore == nil {
-		return s.writeUnguarded(ctx, client, msg, out)
+		result, err = s.writeUnguarded(ctx, client, msg, out)
+	} else {
+		var key string
+		if key, err = s.idempotencyKey(msg, out); err != nil {
+			return Receipt{}, err
+		}
+		result, err = s.writeGuarded(ctx, client, key, out)
 	}
-
-	key, err := s.idempotencyKey(msg, out)
 	if err != nil {
-		return err
+		return Receipt{}, err
 	}
-	return s.writeGuarded(ctx, client, key, out)
+	return s.receipt(result), nil
+}
+
+// receipt is the sink's answer for one send. A send the claim suppressed has
+// no id: the gateway was not asked.
+func (s *Sink) receipt(result sent) Receipt {
+	channel := s.cfg.Channel
+	if channel == "" {
+		channel = ChannelEmail
+	}
+	return Receipt{
+		Channel:    channel,
+		MessageID:  result.messageID,
+		Status:     result.status,
+		Duplicate:  result.duplicate,
+		Suppressed: result.suppressed,
+		Deliveries: result.deliveries,
+	}
 }
 
 // outgoing renders the message for the configured channel.
 func (s *Sink) outgoing(msg hermod.Message) (outgoing, error) {
-	if s.cfg.Channel != ChannelPush && s.cfg.Channel != ChannelWhatsApp {
+	if s.cfg.Channel == ChannelEmail || s.cfg.Channel == "" {
 		mail, err := s.compose(msg)
 		if err != nil {
 			return nil, err
@@ -644,8 +687,11 @@ func (s *Sink) outgoing(msg hermod.Message) (outgoing, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cfg.Channel == ChannelPush {
+	switch s.cfg.Channel {
+	case ChannelPush:
 		return s.composePush(msg, providerID, metadata)
+	case ChannelTelegram:
+		return s.composeTelegram(msg, providerID, metadata)
 	}
 	return s.composeWhatsApp(msg, providerID, metadata)
 }
@@ -654,30 +700,30 @@ func (s *Sink) outgoing(msg hermod.Message) (outgoing, error) {
 // always has. A push or a WhatsApp send must carry one, so it carries the
 // derived key — which is stable, so the gateway answers a retry with the first
 // send.
-func (s *Sink) writeUnguarded(ctx context.Context, client *sdk.Client, msg hermod.Message, out outgoing) error {
+func (s *Sink) writeUnguarded(ctx context.Context, client *sdk.Client, msg hermod.Message, out outgoing) (sent, error) {
 	key := ""
 	if out.keyRequired() {
 		derived, err := s.idempotencyKey(msg, out)
 		if err != nil {
-			return err
+			return sent{}, err
 		}
 		key, _ = out.gatewayKey(derived)
 	}
 	result, err := out.send(ctx, client, key)
 	if err != nil {
-		return s.unguardedError(err, out)
+		return sent{}, s.unguardedError(err, out)
 	}
 	s.recordAccepted(result)
-	return nil
+	return result, nil
 }
 
 // writeGuarded sends under an idempotency claim, and decides what the claim
 // means afterwards. That decision is the whole reason this sink exists rather
 // than a bare SDK call — see the package documentation.
-func (s *Sink) writeGuarded(ctx context.Context, client *sdk.Client, key string, out outgoing) error {
+func (s *Sink) writeGuarded(ctx context.Context, client *sdk.Client, key string, out outgoing) (sent, error) {
 	claimed, err := s.idemStore.Claim(ctx, key)
 	if err != nil {
-		return fmt.Errorf("panmail sink: claim idempotency key: %w", err)
+		return sent{}, fmt.Errorf("panmail sink: claim idempotency key: %w", err)
 	}
 	if !claimed {
 		// Already handled — either sent, or held by the claim of a send whose
@@ -685,7 +731,7 @@ func (s *Sink) writeGuarded(ctx context.Context, client *sdk.Client, key string,
 		s.mu.Lock()
 		s.lastWriteDedup = true
 		s.mu.Unlock()
-		return nil
+		return sent{suppressed: true}, nil
 	}
 
 	// The same key goes to the gateway, which remembers it for a day and
@@ -702,25 +748,25 @@ func (s *Sink) writeGuarded(ctx context.Context, client *sdk.Client, key string,
 			// The outcome is unknown. Keeping the claim is what stops the retry
 			// that follows from sending a second time; the cost is a message
 			// that may never have been sent staying unsent.
-			return fmt.Errorf("panmail sink: the %s did not complete and its outcome is "+
+			return sent{}, fmt.Errorf("panmail sink: the %s did not complete and its outcome is "+
 				"not known, so the idempotency claim on %q is being kept to stop a retry "+
 				"sending it twice; release it to re-drive: %w", out.noun(), key, sendErr)
 		}
 		// The gateway said plainly it did not take the message, so a retry
 		// cannot duplicate anything.
 		if rerr := s.idemStore.Release(ctx, key); rerr != nil {
-			return fmt.Errorf("panmail sink: the gateway refused the %s (%w) and the "+
+			return sent{}, fmt.Errorf("panmail sink: the gateway refused the %s (%w) and the "+
 				"idempotency claim could not be released (%v), so a retry of this message "+
 				"will be suppressed", out.noun(), sendErr, rerr)
 		}
-		return fmt.Errorf("panmail sink: %w", sendErr)
+		return sent{}, fmt.Errorf("panmail sink: %w", sendErr)
 	}
 
 	if err := s.idemStore.MarkSent(ctx, key); err != nil {
-		return fmt.Errorf("panmail sink: mark sent: %w", err)
+		return sent{}, fmt.Errorf("panmail sink: mark sent: %w", err)
 	}
 	s.recordAccepted(result)
-	return nil
+	return result, nil
 }
 
 // WriteBatch sends each message in turn.

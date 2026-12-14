@@ -216,6 +216,76 @@ func TestCreateSink_PanmailWhatsAppFromTheFormKeys(t *testing.T) {
 	}
 }
 
+func TestCreateSink_PanmailTelegramFromTheFormKeys(t *testing.T) {
+	received := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/panmail.v1.TelegramService/SendTelegram" {
+			t.Errorf("posted to %s, want SendTelegram", r.URL.Path)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		received <- body
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"id":"tg-1"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := SinkConfig{ID: "tg-1", Type: "panmail", Config: hermod.StringMap{
+		"channel":                       "telegram",
+		"base_url":                      srv.URL,
+		"api_key":                       "key-123",
+		"provider_id":                   "bot-1",
+		"telegram_chat_ids":             "{{.chat}}, @shop",
+		"telegram_chat_name":            "{{.name}}",
+		"telegram_type":                 "photo",
+		"telegram_text":                 "Order {{.id}}",
+		"telegram_parse_mode":           "html",
+		"telegram_media_url":            "https://files.example.com/{{.id}}.png",
+		"telegram_buttons_json":         `[[{"text":"Track","url":"https://shop.example.com/{{.id}}"}]]`,
+		"telegram_silent":               "true",
+		"telegram_protect_content":      "true",
+		"telegram_disable_link_preview": "true",
+		"telegram_send_name":            "receipts",
+	}}
+	sink, err := createSinkBase(cfg)
+	if err != nil {
+		t.Fatalf("createSinkBase: %v", err)
+	}
+	msg := message.AcquireMessage()
+	msg.SetID("ord-1")
+	msg.SetData("chat", "1001")
+	msg.SetData("name", "Ada")
+	if err := sink.Write(context.Background(), msg); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	got := <-received
+	if got["botId"] != "bot-1" || got["name"] != "receipts" {
+		t.Errorf("botId, name = %v, %v", got["botId"], got["name"])
+	}
+	if r := got["recipients"].([]any); len(r) != 2 || r[0].(map[string]any)["chatId"] != "1001" ||
+		r[0].(map[string]any)["name"] != "Ada" {
+		t.Errorf("recipients = %v, want 1001 named Ada and @shop", r)
+	}
+	content := got["content"].(map[string]any)
+	for key, want := range map[string]any{
+		"type": "TELEGRAM_MEDIA_TYPE_PHOTO", "text": "Order ord-1", "parseMode": "TELEGRAM_PARSE_MODE_HTML",
+		"mediaUrl": "https://files.example.com/ord-1.png",
+		"silent":   true, "protectContent": true,
+	} {
+		if content[key] != want {
+			t.Errorf("content.%s = %v, want %v", key, content[key], want)
+		}
+	}
+	// A photo has no link preview. panmail-sdk v0.1.6 refuses the setting on a
+	// file send, and passing it on made every photo send fail before it left.
+	if _, ok := content["disableLinkPreview"]; ok {
+		t.Errorf("a photo send carries disableLinkPreview %v; the SDK refuses it", content["disableLinkPreview"])
+	}
+	if b, _ := content["buttons"].([]any); len(b) != 1 {
+		t.Errorf("buttons = %v, want one row", content["buttons"])
+	}
+}
+
 // A ttl the parser cannot read is refused, not read as zero — zero would mean
 // "the provider's default", which is not what was typed.
 func TestCreateSink_PanmailPushRefusesAnUnreadableTTL(t *testing.T) {

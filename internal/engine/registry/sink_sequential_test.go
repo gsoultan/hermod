@@ -101,3 +101,60 @@ func TestResolveSinkNodeSequential(t *testing.T) {
 		})
 	}
 }
+
+// The sink node decides at run time whether to build an answer and whether a
+// failure is its own to handle, from where its edges go. Computed once per
+// start, so a message pays a map lookup, not a walk of the edges.
+func TestMarkSinkChains(t *testing.T) {
+	nodes := []storage.WorkflowNode{
+		{ID: "end", Type: "sink", Config: map[string]any{"sequential": true}},
+		{ID: "ok", Type: "sink", Config: map[string]any{"sequential": true}},
+		{ID: "both", Type: "sink", Config: map[string]any{"sequential": true, "_failed_routed": true}},
+		{ID: "labelled", Type: "sink", Config: map[string]any{"sequential": true}},
+		{ID: "async", Type: "sink", Config: map[string]any{}},
+		{ID: "t", Type: "transformation", Config: map[string]any{}},
+	}
+	edges := []storage.WorkflowEdge{
+		{SourceID: "ok", TargetID: "t", SourceHandle: "success"},
+		{SourceID: "both", TargetID: "t", SourceHandle: "success"},
+		{SourceID: "both", TargetID: "t", SourceHandle: "error"},
+		{SourceID: "labelled", TargetID: "t", Config: map[string]any{"label": "error"}},
+		{SourceID: "async", TargetID: "t"},
+	}
+	markSinkChains(nodes, edges)
+
+	for _, tc := range []struct {
+		i              int
+		chained, faild bool
+	}{
+		{0, false, false}, {1, true, false}, {2, true, true}, {3, true, true}, {4, false, false},
+	} {
+		c := nodes[tc.i].Config
+		chained, _ := c["_chained"].(bool)
+		failed, _ := c["_failed_routed"].(bool)
+		if chained != tc.chained || failed != tc.faild {
+			t.Errorf("%s: chained %v, failed routed %v; want %v, %v", nodes[tc.i].ID, chained, failed, tc.chained, tc.faild)
+		}
+	}
+}
+
+func TestResolveAnswerShape(t *testing.T) {
+	for _, tc := range []struct {
+		typ, named, channel, want string
+		keys                      int
+	}{
+		{"panmail", "", "whatsapp", "sent", 3},
+		{"panmail", "", "", "sent", 2},
+		{"panmail", " receipt ", "push", "sent", 2},
+		{"postgres", "", "", "row", 0},
+		{"http", "", "", "answer", 0},
+		{"telegram", "", "", "sent", 3},
+	} {
+		node := &storage.WorkflowNode{Type: "sink", Config: map[string]any{"answerField": tc.named}}
+		resolveAnswerShape(node, tc.typ, hermod.StringMap{"channel": tc.channel})
+		keys, _ := node.Config["_answer_keys"].([]string)
+		if node.Config["_answer_field"] != tc.want || len(keys) != tc.keys {
+			t.Errorf("%s/%q: field %v, keys %v; want %s and %d keys", tc.typ, tc.named, node.Config["_answer_field"], keys, tc.want, tc.keys)
+		}
+	}
+}

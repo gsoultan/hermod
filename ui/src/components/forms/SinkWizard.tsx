@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Stepper, Button, Group, Stack, TextInput, Card, Text, Divider, Alert, Fieldset, Tooltip, ActionIcon } from '@mantine/core';
-import { IconCheck, IconDatabase, IconActivity, IconInfoCircle, IconDeviceFloppy, IconRefresh } from '@tabler/icons-react';
+import { IconCheck, IconDatabase, IconActivity, IconInfoCircle, IconDeviceFloppy, IconRefresh, IconArrowsSplit2 } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { SinkBasics } from '../workflow/Sink/SinkBasics';
 import { RetryPolicyFields } from '../workflow/Sink/RetryPolicyFields';
 import { Suspense } from 'react';
@@ -30,6 +31,8 @@ interface SinkWizardProps {
   /** Present inside the workflow editor, where the fields come from upstream. */
   onRefreshFields?: () => void;
   isRefreshing?: boolean;
+  /** In the workflow editor: the node's step for what happens after the write. */
+  afterWrite?: ReactNode;
   /**
    * Table and database discovery from useSinkForm. The database forms ask for
    * these and used to be rendered without them, so their table picker stayed
@@ -67,9 +70,11 @@ export function SinkWizard({
   upstreamSource,
   onRefreshFields,
   isRefreshing,
-  discovery
+  discovery,
+  afterWrite
 }: SinkWizardProps) {
   const [active, setActive] = useState(0);
+  const lastStep = afterWrite ? 4 : 3;
 
   // See SourceWizard: the wizard used to advance with every required field
   // blank and only fail at submit.
@@ -94,7 +99,7 @@ export function SinkWizard({
 
   const nextStep = () => {
     if (missingForStep(active).length > 0) return;
-    setActive((current) => (current < 3 ? current + 1 : current));
+    setActive((current) => (current < lastStep ? current + 1 : current));
   };
   const prevStep = () => setActive((current) => (current > 0 ? current - 1 : current));
 
@@ -256,6 +261,26 @@ export function SinkWizard({
           </Card>
         </Stepper.Step>
 
+        {afterWrite && (
+          <Stepper.Step
+            label="After the write"
+            description="Continue & outputs"
+            icon={<IconArrowsSplit2 size="1.1rem" />}
+            completedIcon={<IconCheck size="1.1rem" />}
+          >
+            <Card withBorder padding="lg" radius="md" mt="md">
+              <Stack gap="md">
+                <Text fw={600} size="lg">Step 4: After the write</Text>
+                <Text size="sm" c="dimmed">
+                  What this node does once the record is written. This belongs to this workflow, not to the connection.
+                </Text>
+                <Divider />
+                {afterWrite}
+              </Stack>
+            </Card>
+          </Stepper.Step>
+        )}
+
         <Stepper.Completed>
           <Card withBorder padding="xl" radius="md" mt="md" bg="var(--mantine-color-blue-light)">
             <Stack align="center" gap="md">
@@ -301,7 +326,7 @@ export function SinkWizard({
               </span>
             </Tooltip>
           )}
-          {active < 3 && (
+          {active < lastStep && (
             <Button 
               onClick={nextStep} 
               disabled={missing.length > 0}

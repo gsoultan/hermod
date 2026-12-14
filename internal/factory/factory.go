@@ -1460,6 +1460,7 @@ func createSinkBase(cfg SinkConfig) (hermod.Sink, error) {
 			Channel:          sinkpanmail.Channel(cfg.Config["channel"]),
 			Push:             push,
 			WhatsApp:         whatsApp,
+			Telegram:         panmailTelegramConfig(cfg.Config, split),
 			MetadataJSON:     cfg.Config["metadata_json"],
 			BaseURL:          cfg.Config["base_url"],
 			APIKey:           cfg.Config["api_key"],

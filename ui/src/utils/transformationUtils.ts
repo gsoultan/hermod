@@ -13,6 +13,8 @@ export const getAllKeys = (obj: any, prefix = ''): string[] => {
 export interface FieldInfo {
   path: string;
   type: string;
+  /** The step that adds this field, when it is not in the record itself: a continuing sink's answer. */
+  from?: string;
 }
 
 export const getAllFieldsWithTypes = (obj: any, prefix = ''): FieldInfo[] => {

@@ -5,6 +5,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { getAllFieldsWithTypes, deepMergeSim, preparePayload, getValByPath, type FieldInfo } from '@/utils/transformationUtils';
 import { ownPayloadOf } from '../sampleCapture';
 import { staleSimulationNodes } from '../simulation/simulationPath';
+import {
+  ANSWER_FIELD_TYPES,
+  FAILURE_ANSWER_FIELDS,
+  answerFieldName,
+  writtenFields,
+} from '@/components/workflow/Sink/sinkAnswer';
+
+/** True for an edge that leaves a sink's Failed output. */
+const isFailedBranch = (e: Edge): boolean =>
+  e.sourceHandle === 'error' || (e.data as any)?.label === 'error';
 
 export function useNodeContext(selectedNode: Node | null, testResults: any[] | null, sources: any[], sinks: any[]) {
   const { nodes, edges, nodeSamples, nodePreviews, testRunGraph } = useWorkflowStore(useShallow(state => ({
@@ -280,11 +290,40 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
         }
 
         const inc = edges.filter((e: Edge) => e.target === nodeId);
-        inc.forEach(e => collectInferredFields(e.source));
+        inc.forEach(e => collectFrom(e));
+      };
+
+      // A sink that continues hands the record on with its answer under the
+      // node's answer field (the sink's default when blank): what was written
+      // on the Written output, why it failed on the Failed one. Every step
+      // after it, however many transforms or sinks later, can read them.
+      const addSinkAnswer = (edge: Edge) => {
+        const node = nodes.find(n => n.id === edge.source);
+        if (!node || node.type !== 'sink') return;
+        const data = configOf(node);
+        const sink = sinks?.find((s: any) => s.id === data.ref_id);
+        const continues = typeof data.sequential === 'boolean'
+          ? data.sequential
+          : String(sink?.config?.sequential ?? '') === 'true';
+        if (!continues || !sink) return;
+        const target = answerFieldName(data, sink);
+        const from = data.label || sink.name || 'sink';
+        const fields = isFailedBranch(edge) ? FAILURE_ANSWER_FIELDS : writtenFields(sink);
+        fields.forEach(f => {
+          const path = `${target}.${f}`;
+          if (!availableFields.find(x => x.path === path)) {
+            availableFields.push({ path, type: ANSWER_FIELD_TYPES[f] ?? 'any', from });
+          }
+        });
+      };
+
+      const collectFrom = (edge: Edge) => {
+        addSinkAnswer(edge);
+        collectInferredFields(edge.source);
       };
 
       const immediateIncoming = edges.filter((e: Edge) => e.target === selectedNode.id);
-      immediateIncoming.forEach(e => collectInferredFields(e.source));
+      immediateIncoming.forEach(e => collectFrom(e));
     }
 
     return JSON.stringify({ incomingPayload, availableFields, sinkSchema, upstreamSource, inputSkipped });

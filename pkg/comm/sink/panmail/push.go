@@ -166,7 +166,14 @@ func (p pushOut) send(ctx context.Context, client *sdk.Client, key string) (sent
 	push := p.push
 	push.IdempotencyKey = key
 	result, err := client.SendPush(ctx, push)
-	return sent{messageID: result.MessageID, duplicate: result.Duplicate}, err
+	out := sent{messageID: result.MessageID, duplicate: result.Duplicate}
+	for _, d := range result.Deliveries {
+		out.deliveries = append(out.deliveries, Delivery{
+			ID: d.ID, Target: d.TargetDisplay, Platform: string(d.Platform), Outcome: string(d.Outcome),
+			ErrorCode: d.ErrorCode, ErrorMessage: d.ErrorMessage,
+		})
+	}
+	return out, err
 }
 
 func (p pushOut) identity(write func(string)) { writeJSON(write, p.push) }
