@@ -96,6 +96,10 @@ Discord webhook sinks do not retry: the record goes down the Failed output with
 a retry is recognised. Slack's bot API tags each post with the message's key; after an
 unanswered post, the retry first looks for the tagged post in the channel and answers
 with it if it arrived, and gives `unknown` only if it cannot tell.
+The panmail sink keeps its duplicate guard after an unanswered send for the same reason,
+but a send the panmail client refuses before sending it (a body or recipient that renders
+empty, for example) left nothing behind: the guard is released and the record goes down
+the Failed output with `error_code` `refused`.
 
 **Test and preview.** A preview writes nothing. A PostgreSQL or YugabyteDB sink writes
 the row in a transaction that is rolled back and passes on the row the database would

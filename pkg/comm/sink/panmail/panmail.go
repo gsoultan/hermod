@@ -759,7 +759,7 @@ func (s *Sink) writeGuarded(ctx context.Context, client *sdk.Client, key string,
 				"idempotency claim could not be released (%v), so a retry of this message "+
 				"will be suppressed", out.noun(), sendErr, rerr)
 		}
-		return sent{}, fmt.Errorf("panmail sink: %w", sendErr)
+		return sent{}, refusal(sendErr)
 	}
 
 	if err := s.idemStore.MarkSent(ctx, key); err != nil {
@@ -1179,9 +1179,10 @@ func printableASCII(s string) bool {
 // lower is strings.ToLower, named for the identity hashes.
 func lower(s string) string { return strings.ToLower(s) }
 
-// stated reports whether the gateway told us it did not take the message.
+// stated reports whether we know the message was not taken: the gateway said
+// so, or the SDK refused it before sending.
 //
-// These four are the SDK's whole refusal vocabulary, and every one of them is a
+// These five are the SDK's whole refusal vocabulary, and every one of them is a
 // refusal: the message was not accepted, so repeating it cannot deliver
 // anything twice. Anything else — a timeout, a reset connection, a proxy that
 // hung up — leaves the outcome unknown.
@@ -1192,10 +1193,29 @@ func stated(err error) bool {
 		auth    *sdk.AuthError
 		api     *sdk.APIError
 	)
-	return errors.As(err, &limited) ||
+	return refusedLocally(err) ||
+		errors.As(err, &limited) ||
 		errors.As(err, &backlog) ||
 		errors.As(err, &auth) ||
 		errors.As(err, &api)
+}
+
+// refusedLocally reports a send the SDK refused before sending it: a field
+// missing or contradicting another. Nothing left, and the same message is
+// refused the same way every time.
+func refusedLocally(err error) bool {
+	var invalid *sdk.InvalidMessageError
+	return errors.As(err, &invalid)
+}
+
+// refusal wraps a stated refusal for the caller. One the SDK made locally is
+// permanent: retrying the same message cannot change the answer, so the retry
+// layer stops and a workflow's Failed output reads error_code "refused".
+func refusal(err error) error {
+	if refusedLocally(err) {
+		return fmt.Errorf("panmail sink: %w", errors.Join(hermod.ErrPermanent, err))
+	}
+	return fmt.Errorf("panmail sink: %w", err)
 }
 
 // unguardedError is what a failed send reports when there is no claim to hold.
@@ -1204,7 +1224,7 @@ func stated(err error) bool {
 // it.
 func (s *Sink) unguardedError(err error, out outgoing) error {
 	if stated(err) {
-		return fmt.Errorf("panmail sink: %w", err)
+		return refusal(err)
 	}
 	if out.keyRequired() {
 		return fmt.Errorf("panmail sink: the %s did not complete and its outcome is not "+
