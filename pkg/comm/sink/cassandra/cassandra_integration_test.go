@@ -161,3 +161,26 @@ func TestAnUnsafeTableNameFromAMessageIsRefused(t *testing.T) {
 		t.Errorf("a table matching the injected name exists")
 	}
 }
+
+// A sink that continues after its write passes on that Cassandra applied the
+// batch, and how many statements it held.
+func TestTheAnswerSaysTheBatchApplied(t *testing.T) {
+	hosts, table, session := requireCassandra(t)
+	if err := session.Query(fmt.Sprintf(
+		"CREATE TABLE %s.%s (id text PRIMARY KEY, data blob)", testKeyspace, table)).Exec(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	sink := NewCassandraSink(hosts, testKeyspace, table, nil, true, "", "", "", "", false, false)
+	t.Cleanup(func() { _ = sink.Close() })
+
+	answer, err := hermod.WriteWithAnswer(t.Context(), sink, cMsg(t, "a", "ada", hermod.OpCreate), true)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if answer["applied"] != true || answer["statements"] != int64(1) {
+		t.Errorf("answer = %v, want applied true and statements 1", answer)
+	}
+	if got := hermod.AnswerFieldOf(sink); got != "row" {
+		t.Errorf("AnswerField = %q, want row", got)
+	}
+}

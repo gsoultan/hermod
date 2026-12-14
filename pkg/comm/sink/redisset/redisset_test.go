@@ -124,3 +124,20 @@ func TestRedisSetSinkWriteAfterCloseIsAnError(t *testing.T) {
 		t.Fatal("Write after Close returned no error")
 	}
 }
+
+// A sink that continues after its write passes on how many keys it wrote,
+// and the key itself when there was one.
+func TestTheAnswerNamesTheKeyWritten(t *testing.T) {
+	s, _ := newSink(t, map[string]string{"key": "user:{{.after.id}}", "value": "{{.after.name}}"}, nil)
+
+	answer, err := hermod.WriteWithAnswer(t.Context(), s, row(t, map[string]any{"after": map[string]any{"id": 1, "name": "Ada"}}), true)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if answer["key"] != "user:1" || answer["written"] != int64(1) {
+		t.Errorf("answer = %v, want key user:1 and written 1", answer)
+	}
+	if got := hermod.AnswerFieldOf(s); got != "published" {
+		t.Errorf("AnswerField = %q, want published", got)
+	}
+}

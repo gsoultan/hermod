@@ -181,6 +181,7 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 			return fmt.Errorf("mqtt: publish failed: %w", err)
 		}
 	}
+	s.report(ctx, token)
 	return nil
 }
 

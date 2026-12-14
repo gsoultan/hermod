@@ -130,6 +130,7 @@ func (s *RedisSink) Write(ctx context.Context, msg hermod.Message) error {
 			s.mu.Lock()
 			s.lastDedup = true
 			s.mu.Unlock()
+			s.report(ctx, nil, true)
 			return nil
 		}
 	}
@@ -147,11 +148,12 @@ func (s *RedisSink) Write(ctx context.Context, msg hermod.Message) error {
 		return fmt.Errorf("failed to format message: %w", err)
 	}
 
-	_, err = cl.Do(ctx, "XADD", s.stream, "*", "data", data)
+	entry, err := cl.Do(ctx, "XADD", s.stream, "*", "data", data)
 
 	if err != nil {
 		return fmt.Errorf("failed to publish to redis stream: %w", rediskv.ExplainConnError(s.conn, err))
 	}
+	s.report(ctx, entry, false)
 
 	return nil
 }

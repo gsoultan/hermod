@@ -383,3 +383,23 @@ func TestMappedValuesAreConvertedAsClickHouseGoDid(t *testing.T) {
 		t.Errorf("landed as qty=%d note=%q, want 3 and empty", qty, note)
 	}
 }
+
+// A sink that continues after its write passes on how many rows ClickHouse
+// reported writing, so a later step can tell an insert that landed from one
+// that wrote nothing.
+func TestTheAnswerCountsTheRowsWritten(t *testing.T) {
+	addr, table, _ := requireClickHouse(t)
+	sink := NewClickHouseSink(addr, "default", table, nil, false, "", "", "", "", false, false)
+	t.Cleanup(func() { _ = sink.Close() })
+
+	answer, err := hermod.WriteWithAnswer(t.Context(), sink, newMsg(t, "a", hermod.OpCreate, `{"v":1}`), true)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if got := answer["rows_affected"]; got != int64(1) {
+		t.Errorf("rows_affected = %v (%T), want 1; answer = %v", got, got, answer)
+	}
+	if got := hermod.AnswerFieldOf(sink); got != "row" {
+		t.Errorf("AnswerField = %q, want row", got)
+	}
+}
