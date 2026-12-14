@@ -35,11 +35,19 @@ pass-through and the engine's background writers deliver it.
   post before retrying an unanswered one.
 - PostgreSQL: `WriteAnswer` adds `RETURNING *` only when an answer is asked (ctx slot
   `withReturning`), skips COPY then. `PreviewAnswer` writes in a transaction it rolls
-  back; only types in `previewedByWrite` use it.
+  back; only types in `previewedByWrite` use it (postgres, yugabyte, mysql, mariadb,
+  mssql, oracle, sqlite). The four `database/sql` sinks end their transaction with
+  `sqlutil.Finish(ctx, tx)`, which rolls back under `sqlutil.WithPreview`. MySQL and
+  Oracle commit DDL implicitly, so their `ensureTable` returns early when
+  `sqlutil.Previewing(ctx)`; SQLite and SQL Server run it (rolled back) but do not
+  cache the table as verified.
 - Preview: `hermod.WithFailingWrites` (SimulationInput.FailWrites, HTTP `fail_writes`)
   makes a continuing sink take Failed with `ErrPreviewFailure`.
 - UI: `components/workflow/Sink/sinkAnswer.ts` mirrors the engine tables;
-  `SequentialSection` is offered by `canContinue` (or when the node already continues).
+  `SequentialSection` is offered on every sink (`canContinue` is any typed sink); a kind
+  with no own answer passes on the common fields. `previewsByWrite` mirrors
+  `previewedByWrite`. The column picker (ColumnMappingEditor) groups fields as Record and
+  "Answer from <sink>" using each available field's `from`.
 
 ## Rules
 - Unchained paths must add no allocation and no clock read: an inline write with
@@ -49,5 +57,8 @@ pass-through and the engine's background writers deliver it.
   still follows them. Do not make it refuse; that breaks existing workflows.
 - A new answering sink: implement `WriteAnswer`/`AnswerField`, add its type to
   `answerFieldByType` and `answerKeysByType`, and to `FIELD_BY_CATEGORY`/`KEYS_BY_TYPE`
-  in sinkAnswer.ts (CONTINUABLE follows KEYS_BY_TYPE). `TestAnswerTableMatchesTheSinks`
-  builds each kind bare and fails if its AnswerField and the table disagree.
+  in sinkAnswer.ts. `TestAnswerTableMatchesTheSinks` builds each kind bare (the table's
+  kinds plus a list of others) and fails if its AnswerField, its keys or its
+  PreviewingSink-ness disagree with the tables. A kind missing from the factory's
+  CreateSink switch fails with "unsupported sink type" at start: Pinecone and Milvus
+  were offered by the editor but unbuildable until `factory/vector_sinks.go`.

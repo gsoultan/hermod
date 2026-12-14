@@ -24,8 +24,9 @@ sink node and the node writes the record itself, then passes it on. Any steps ca
 follow, in sequence or in parallel: transforms, another sink, anything. They run only
 once the write has finished.
 
-The switch is offered on every sink that passes an answer on (the table below). A node
-that already continues keeps the switch, so it can be turned off. Turning it off when steps follow the sink asks first, then removes those
+The switch is offered on every sink. The ones in the table below pass on what the
+destination answered; the rest (SSE, WebSocket, stdout and the like) pass on the common
+fields only. A node that already continues keeps the switch, so it can be turned off. Turning it off when steps follow the sink asks first, then removes those
 connections.
 
 **Two outputs.**
@@ -61,14 +62,20 @@ application and `stored` for a file or object store.
 | TikTok | `publish_id` |
 | PostgreSQL, YugabyteDB | the stored row, as `INSERT ... RETURNING *` gives it: generated ids and defaults included |
 | MySQL, MariaDB, SQLite | `rows_affected`, `last_insert_id` |
-| SQL Server, Oracle, Snowflake, pgvector | `rows_affected` |
+| SQL Server, Oracle, Snowflake, pgvector, ClickHouse | `rows_affected` |
+| Cassandra | `applied`, `statements` (how many the batch held) |
 | MongoDB | `id`, `matched`, `modified`, `upserted`, `deleted` |
 | Elasticsearch | `id`, `index`, `version`, `result` |
+| Pinecone | `id`, `upserted` |
+| Milvus | `inserted`, `id` |
 | Kafka | `topic`, `partition`, `offset` |
 | NATS JetStream | `stream`, `sequence`, `duplicate` |
 | Pulsar, Google Pub/Sub | `message_id` |
 | Kinesis | `shard_id`, `sequence_number` |
 | RabbitMQ queue | `confirmed`, `routing_key` |
+| MQTT | `topic`, `qos`, `message_id` (QoS 1 or 2 only: QoS 0 has no acknowledgement) |
+| Redis stream | `stream`, `id`, `duplicate` (true when the record's id was seen before, so nothing was added) |
+| Redis key | `key` (when one key was written), `written` |
 | HTTP | `status_code`, `body` (decoded when JSON, read up to 64 KB) |
 | Salesforce | `id`, `created`, `status_code` |
 | ServiceNow | `sys_id`, `number` |
@@ -101,9 +108,12 @@ but a send the panmail client refuses before sending it (a body or recipient tha
 empty, for example) left nothing behind: the guard is released and the record goes down
 the Failed output with `error_code` `refused`.
 
-**Test and preview.** A preview writes nothing. A PostgreSQL or YugabyteDB sink writes
-the row in a transaction that is rolled back and passes on the row the database would
-have stored; every other sink passes on sample values for its fields, marked
+**Test and preview.** A preview keeps nothing. A PostgreSQL, YugabyteDB, MySQL, MariaDB,
+SQL Server, Oracle or SQLite sink runs the real write in a transaction that is rolled back,
+and passes on what the database reported (PostgreSQL and YugabyteDB: the row it would
+have stored). MySQL and Oracle commit DDL at once, so their preview writes into the table
+as it stands and creates or alters none; on the others a table the write creates is
+rolled back with it. Every other sink passes on sample values for its fields, marked
 `preview: true`, and makes no outside call. **Run preview** in the sink's settings runs
 it from there. Turn on **Test as failed** in the Test input to see the Failed output
 instead; it applies to that one run. A walk outside the engine (a resumed approval or

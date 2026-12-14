@@ -22,6 +22,7 @@ import {
   FAILURE_ANSWER_FIELDS,
   answerFieldName,
   defaultAnswerField,
+  previewsByWrite,
   writtenFields,
 } from "./sinkAnswer";
 
@@ -207,7 +208,7 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
                     </Badge>
                   ))}
                 </Group>
-                {defaultAnswerField(sink) === "row" && (
+                {(sink?.type === "postgres" || sink?.type === "yugabyte") && (
                   <Text size="xs" c="dimmed">
                     Plus any column the database fills in, such as a generated
                     id or a default.
@@ -242,8 +243,8 @@ export const SequentialSection: FC<SequentialSectionProps> = ({
                 (onRunPreview
                   ? "Run preview to see what this write passes on. "
                   : "Run Test to see what this write passes on. ")}
-              {defaultAnswerField(sink) === "row"
-                ? "The row is written and rolled back, so nothing is kept."
+              {previewsByWrite(sink)
+                ? "The write runs and is rolled back, so nothing is kept."
                 : "Nothing is sent: the values are labelled samples."}{" "}
               Turn on Test as failed to see the Failed output.
             </Text>
