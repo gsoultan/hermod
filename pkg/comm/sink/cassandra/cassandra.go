@@ -176,6 +176,9 @@ func (s *CassandraSink) WriteBatch(ctx context.Context, msgs []hermod.Message) e
 		if err := s.session.ExecuteBatch(batch); err != nil {
 			return fmt.Errorf("failed to execute batch for table %s: %w", table, err)
 		}
+		answer := hermod.AnswerTo(ctx)
+		answer.Set("applied", true)
+		answer.Add("statements", int64(batch.Size()))
 	}
 
 	return nil

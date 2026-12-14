@@ -221,7 +221,7 @@ func (s *OracleSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 		}
 	}
 
-	return tx.Commit()
+	return sqlutil.Finish(ctx, tx)
 }
 
 func (s *OracleSink) upsertMapped(ctx context.Context, tx *sql.Tx, table string, msg hermod.Message) error {
@@ -422,6 +422,9 @@ func (s *OracleSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string,
 }
 
 func (s *OracleSink) ensureTable(ctx context.Context, tx *sql.Tx, table string) error {
+	if sqlutil.Previewing(ctx) {
+		return nil
+	}
 	if _, ok := s.verifiedTables.Load(table); ok {
 		return nil
 	}

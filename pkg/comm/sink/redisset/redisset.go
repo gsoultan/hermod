@@ -99,7 +99,11 @@ func (s *RedisSetSink) WriteBatch(ctx context.Context, msgs []hermod.Message) er
 	if err != nil {
 		return err
 	}
-	return rediskv.ExplainConnError(s.settings.Conn, rediskv.ApplyAll(ctx, c, ops))
+	if err := rediskv.ApplyAll(ctx, c, ops); err != nil {
+		return rediskv.ExplainConnError(s.settings.Conn, err)
+	}
+	report(ctx, ops)
+	return nil
 }
 
 func (s *RedisSetSink) Ping(ctx context.Context) error {

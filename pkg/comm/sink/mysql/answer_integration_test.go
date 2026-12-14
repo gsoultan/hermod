@@ -54,3 +54,37 @@ func TestMySQLWriteAnswerReportsTheGeneratedID(t *testing.T) {
 		t.Errorf("answer = %v, want rows_affected", got)
 	}
 }
+
+// A preview runs the real insert in a transaction it rolls back: the answer
+// carries the id MySQL generated, and no row is kept.
+func TestMySQLPreviewAnswerRollsBack(t *testing.T) {
+	dsn, db, table := requireMappedMySQL(t)
+	if _, err := db.ExecContext(t.Context(), fmt.Sprintf(
+		"CREATE TABLE %s (id BIGINT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(64))", table)); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	mappings := []sqlutil.ColumnMapping{{SourceField: "$.name", TargetColumn: "name", DataType: "VARCHAR(64)"}}
+	sink := NewMySQLSink(dsn, table, mappings, true, "", "", "", "", false, false)
+	t.Cleanup(func() { _ = sink.Close() })
+
+	m := message.AcquireMessage()
+	t.Cleanup(m.Release)
+	m.SetID("m-1")
+	m.SetOperation(hermod.OpCreate)
+	m.SetData("name", "ada")
+
+	got, err := sink.PreviewAnswer(t.Context(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := got["last_insert_id"].(int64); id < 1 {
+		t.Errorf("answer = %v, want the generated id", got)
+	}
+	var n int
+	if err := db.QueryRowContext(t.Context(), fmt.Sprintf("SELECT count(*) FROM %s", table)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d rows after a preview, want 0", n)
+	}
+}

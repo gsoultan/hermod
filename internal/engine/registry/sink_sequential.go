@@ -107,7 +107,7 @@ var answerFieldByType = map[string]string{
 	"postgres": "row", "yugabyte": "row", "pgvector": "row", "mysql": "row",
 	"mariadb": "row", "mssql": "row", "oracle": "row", "sqlite": "row",
 	"txsql": "row", "clickhouse": "row", "cassandra": "row", "mongodb": "row",
-	"snowflake": "row", "elasticsearch": "row",
+	"snowflake": "row", "elasticsearch": "row", "pinecone": "row", "milvus": "row",
 	"kafka": "published", "nats": "published", "pulsar": "published",
 	"kinesis": "published", "pubsub": "published", "rabbitmq": "published",
 	"rabbitmq_queue": "published", "mqtt": "published", "redis": "published",
@@ -141,6 +141,13 @@ var answerKeysByType = map[string][]string{
 	"pgvector":       {"rows_affected"},
 	"mongodb":        {"id", "matched", "modified", "upserted", "deleted"},
 	"elasticsearch":  {"id", "index", "version", "result"},
+	"pinecone":       {"id", "upserted"},
+	"clickhouse":     {"rows_affected"},
+	"cassandra":      {"applied", "statements"},
+	"mqtt":           {"topic", "qos", "message_id"},
+	"redis":          {"stream", "id", "duplicate"},
+	"redis_set":      {"key", "written"},
+	"milvus":         {"inserted", "id"},
 	"kafka":          {"topic", "partition", "offset"},
 	"nats":           {"stream", "sequence", "duplicate"},
 	"pulsar":         {"message_id"},
@@ -196,4 +203,7 @@ func resolveAnswerShape(node *storage.WorkflowNode, sinkType string, cfg hermod.
 // previewedByWrite are the kinds of sink whose answer a preview shows by
 // writing and rolling back (hermod.PreviewingSink). A preview builds the sink
 // only for these, so it opens no connection for a sink that cannot.
-var previewedByWrite = map[string]bool{"postgres": true, "yugabyte": true}
+var previewedByWrite = map[string]bool{
+	"postgres": true, "yugabyte": true, "mysql": true, "mariadb": true,
+	"mssql": true, "oracle": true, "sqlite": true,
+}

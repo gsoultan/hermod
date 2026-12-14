@@ -27,7 +27,7 @@ import (
 // production. Each kind is built with no settings: a kind that cannot be
 // built that way is skipped here, and covered by its own package's tests.
 func TestAnswerTableMatchesTheSinks(t *testing.T) {
-	others := []string{"websocket", "sse", "stdout", "eventstore", "redis_set", "redis", "mqtt", "rabbitmq"}
+	others := []string{"websocket", "sse", "stdout", "eventstore", "redis_set", "redis", "mqtt", "rabbitmq", "pinecone", "milvus"}
 	kinds := append(slices.Sorted(maps.Keys(answerFieldByType)), others...)
 	built := 0
 	for _, kind := range slices.Compact(kinds) {
@@ -36,6 +36,11 @@ func TestAnswerTableMatchesTheSinks(t *testing.T) {
 			continue
 		}
 		built++
+		if previews := previewsOf(snk); previews != previewedByWrite[kind] {
+			t.Errorf("%s: PreviewingSink %v, but previewedByWrite says %v; a preview would "+
+				"show samples for a sink that can roll back a real write, or build one that cannot",
+				kind, previews, previewedByWrite[kind])
+		}
 		a, ok := hermod.AnswererOf(snk)
 		if !ok {
 			continue
@@ -74,4 +79,19 @@ func buildBare(t *testing.T, kind string) hermod.Sink {
 		t.Logf("%s: no bare build within 3s, skipped", kind)
 		return nil
 	}
+}
+
+// previewsOf reports whether snk, under any decorators, is a PreviewingSink.
+func previewsOf(snk hermod.Sink) bool {
+	for range 8 {
+		if _, ok := snk.(hermod.PreviewingSink); ok {
+			return true
+		}
+		u, ok := snk.(interface{ Unwrap() hermod.Sink })
+		if !ok {
+			return false
+		}
+		snk = u.Unwrap()
+	}
+	return false
 }

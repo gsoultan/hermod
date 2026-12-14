@@ -128,7 +128,7 @@ func (s *MySQLSink) WriteBatch(ctx context.Context, msgs []hermod.Message) error
 	if err := s.applyBatch(ctx, tx, tx, msgs); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return sqlutil.Finish(ctx, tx)
 }
 
 // applyBatch writes msgs through tx, running any table DDL through ddl. It
@@ -530,6 +530,9 @@ func (s *MySQLSink) deleteMapped(ctx context.Context, tx sqlExecutor, table stri
 }
 
 func (s *MySQLSink) ensureTable(ctx context.Context, tx sqlExecutor, table string) error {
+	if sqlutil.Previewing(ctx) {
+		return nil
+	}
 	if _, ok := s.verifiedTables.Load(table); ok {
 		return nil
 	}

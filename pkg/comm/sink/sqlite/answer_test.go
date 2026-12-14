@@ -63,3 +63,63 @@ func TestWriteStillWorksWithoutAnAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A preview writes in a transaction it rolls back: the answer is what the
+// database reported for the real statement, and neither the row nor any
+// table the write created is kept.
+func TestPreviewAnswerRollsTheWriteBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.db")
+	snk := NewSQLiteSink(path, "", nil, true, "hard_delete", "", "", "", false, false)
+	t.Cleanup(func() { _ = snk.Close() })
+	write := func(id string, table ...string) hermod.Message {
+		msg := message.AcquireMessage()
+		t.Cleanup(func() { message.ReleaseMessage(msg) })
+		msg.SetID(id)
+		msg.SetOperation(hermod.OpCreate)
+		msg.SetTable(append(table, "orders")[0])
+		msg.SetPayload([]byte(`{"total":5}`))
+		return msg
+	}
+	if err := snk.Write(t.Context(), write("kept")); err != nil {
+		t.Fatal(err)
+	}
+
+	var p hermod.Sink = snk
+	previewer, ok := p.(hermod.PreviewingSink)
+	if !ok {
+		t.Fatal("the SQLite sink cannot preview its write")
+	}
+	got, err := previewer.PreviewAnswer(t.Context(), write("previewed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["rows_affected"] != int64(1) {
+		t.Errorf("preview answer = %v, want rows_affected 1", got)
+	}
+
+	var n int
+	if err := snk.db.QueryRowContext(t.Context(), `SELECT count(*) FROM orders`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("%d rows after the preview, want 1: the preview's row was kept", n)
+	}
+
+	// SQLite's DDL is transactional: a table the write needs is created and
+	// rolled back with it.
+	if _, err := previewer.PreviewAnswer(t.Context(), write("x", "not_yet")); err != nil {
+		t.Fatalf("preview into a table the write would create: %v", err)
+	}
+	var tables int
+	if err := snk.db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM sqlite_master WHERE name = 'not_yet'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 0 {
+		t.Error("the preview kept the table it created")
+	}
+	// Nor does the sink remember it: a real write creates it.
+	if err := snk.Write(t.Context(), write("y", "not_yet")); err != nil {
+		t.Fatalf("a write after the preview, into the table the preview rolled back: %v", err)
+	}
+}

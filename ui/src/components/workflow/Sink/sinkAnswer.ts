@@ -19,7 +19,7 @@ const FIELD_BY_CATEGORY: Record<string, string[]> = {
   row: [
     'postgres', 'yugabyte', 'pgvector', 'mysql', 'mariadb', 'mssql', 'oracle',
     'sqlite', 'txsql', 'clickhouse', 'cassandra', 'mongodb', 'snowflake',
-    'elasticsearch',
+    'elasticsearch', 'pinecone', 'milvus',
   ],
   published: [
     'kafka', 'nats', 'pulsar', 'kinesis', 'pubsub', 'rabbitmq',
@@ -55,6 +55,13 @@ const KEYS_BY_TYPE: Record<string, string[]> = {
   pgvector: ['rows_affected'],
   mongodb: ['id', 'matched', 'modified', 'upserted', 'deleted'],
   elasticsearch: ['id', 'index', 'version', 'result'],
+  pinecone: ['id', 'upserted'],
+  milvus: ['inserted', 'id'],
+  clickhouse: ['rows_affected'],
+  cassandra: ['applied', 'statements'],
+  mqtt: ['topic', 'qos', 'message_id'],
+  redis: ['stream', 'id', 'duplicate'],
+  redis_set: ['key', 'written'],
   kafka: ['topic', 'partition', 'offset'],
   nats: ['stream', 'sequence', 'duplicate'],
   pulsar: ['message_id'],
@@ -72,8 +79,6 @@ const KEYS_BY_TYPE: Record<string, string[]> = {
   's3-parquet': ['bucket', 'key', 'etag'],
 };
 
-/** The sinks whose write can continue: every sink that answers. */
-const CONTINUABLE = new Set(['panmail', 'postgres', 'yugabyte', ...Object.keys(KEYS_BY_TYPE)]);
 
 const PANMAIL_KEYS: Record<string, string[]> = {
   email: ['message_id', 'status'],
@@ -103,11 +108,30 @@ export const ANSWER_FIELD_TYPES: Record<string, string> = {
   created: 'boolean', sys_id: 'string', number: 'string', updated_range: 'string',
   updated_rows: 'number', path: 'string', size: 'number', bucket: 'string',
   key: 'string', etag: 'string', version_id: 'string',
+  inserted: 'number', applied: 'boolean', statements: 'number', qos: 'number',
+  written: 'number',
 };
 
-/** Whether this sink offers "Continue after this write". */
+/**
+ * Whether the sink's write can continue to further steps. Every sink can: the
+ * engine passes on written_at, attempts and duration_ms for any of them, and
+ * the sinks in KEYS_BY_TYPE (and panmail, PostgreSQL, YugabyteDB) add what
+ * the destination answered.
+ */
 export function canContinue(sink: SinkLike): boolean {
-  return CONTINUABLE.has(String(sink?.type ?? ''));
+  return String(sink?.type ?? '').trim() !== '';
+}
+
+/**
+ * The sinks whose preview runs the real write in a transaction it rolls back,
+ * so the answer is what the database reported. Every other sink's preview
+ * shows labelled samples. Mirrors previewedByWrite in the engine.
+ */
+const PREVIEWED_BY_WRITE = new Set(['postgres', 'yugabyte', 'mysql', 'mariadb', 'mssql', 'oracle', 'sqlite']);
+
+/** Whether this sink's preview writes and rolls back rather than showing samples. */
+export function previewsByWrite(sink: SinkLike): boolean {
+  return PREVIEWED_BY_WRITE.has(String(sink?.type ?? ''));
 }
 
 /** Where the answer goes when the node names no field. */

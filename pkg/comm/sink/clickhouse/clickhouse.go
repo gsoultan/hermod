@@ -248,8 +248,12 @@ func (s *ClickHouseSink) WriteBatch(ctx context.Context, msgs []hermod.Message) 
 		}
 	}
 
-	_, err = batch.Send()
-	return err
+	res, err := batch.Send()
+	if err != nil {
+		return err
+	}
+	hermod.AnswerTo(ctx).Add("rows_affected", res.RowsAffected())
+	return nil
 }
 
 func (s *ClickHouseSink) deleteMapped(ctx context.Context, table string, msg hermod.Message) error {

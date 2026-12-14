@@ -4,6 +4,7 @@ import {
   answerFieldName,
   answerFields,
   canContinue,
+  previewsByWrite,
   defaultAnswerField,
   writtenFields,
 } from '@/components/workflow/Sink/sinkAnswer';
@@ -18,8 +19,21 @@ describe('sink answers', () => {
     expect(canContinue({ type: 'kafka' })).toBe(true);
     expect(canContinue({ type: 'slack' })).toBe(true);
     expect(canContinue({ type: 's3-parquet' })).toBe(true);
-    expect(canContinue({ type: 'stdout' })).toBe(false);
+    // Every sink continues: stdout, SSE and WebSocket pass on the common fields only.
+    expect(canContinue({ type: 'stdout' })).toBe(true);
+    expect(canContinue({ type: 'sse' })).toBe(true);
+    expect(canContinue({ type: 'pinecone' })).toBe(true);
+    expect(canContinue({ type: '' })).toBe(false);
     expect(canContinue(undefined)).toBe(false);
+  });
+
+  it('says which previews write and roll back, as the engine does (previewedByWrite)', () => {
+    for (const type of ['postgres', 'yugabyte', 'mysql', 'mariadb', 'mssql', 'oracle', 'sqlite']) {
+      expect(previewsByWrite({ type }), type).toBe(true);
+    }
+    for (const type of ['mongodb', 'clickhouse', 'snowflake', 'kafka', 'panmail']) {
+      expect(previewsByWrite({ type }), type).toBe(false);
+    }
   });
 
   it('defaults the field the way the engine does', () => {
@@ -45,10 +59,17 @@ describe('sink answers', () => {
     expect(answerFields({ type: 'kafka' })).toEqual(['topic', 'partition', 'offset']);
     expect(answerFields({ type: 'mysql' })).toEqual(['rows_affected', 'last_insert_id']);
     expect(answerFields({ type: 'slack' })).toEqual(['ts', 'channel']);
+    expect(answerFields({ type: 'clickhouse' })).toEqual(['rows_affected']);
+    expect(answerFields({ type: 'mqtt' })).toEqual(['topic', 'qos', 'message_id']);
+    expect(answerFields({ type: 'milvus' })).toEqual(['inserted', 'id']);
+    expect(writtenFields({ type: 'stdout' })).toEqual(['written_at', 'attempts', 'duration_ms']);
   });
 
   it('types every field a sink can answer with', () => {
-    for (const type of ['slack', 'discord', 'kafka', 'mysql', 'http', 's3', 'salesforce', 'mongodb', 'fcm', 'smtp']) {
+    for (const type of [
+      'slack', 'discord', 'kafka', 'mysql', 'http', 's3', 'salesforce', 'mongodb', 'fcm', 'smtp',
+      'pinecone', 'milvus', 'clickhouse', 'cassandra', 'mqtt', 'redis', 'redis_set',
+    ]) {
       for (const f of answerFields({ type })) {
         expect(ANSWER_FIELD_TYPES[f], `${type}.${f}`).toBeDefined();
       }

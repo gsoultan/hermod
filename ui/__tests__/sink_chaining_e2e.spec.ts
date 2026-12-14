@@ -93,7 +93,9 @@ test.describe('sink chaining', () => {
     await section.screenshot({ path: 'test-results/sink-chaining-after-the-write.png' });
   });
 
-  test('a sink that cannot continue does not offer the switch', async ({ page }) => {
+  // Every sink can continue: one with no answer of its own passes on when and how
+  // it was written.
+  test('a sink with no answer of its own still offers the switch, with the common fields', async ({ page }) => {
     test.setTimeout(90000);
     const stamp = Date.now();
     const source = await post(page, 'sources', {
@@ -114,7 +116,16 @@ test.describe('sink chaining', () => {
     await page.waitForLoadState('networkidle');
     await page.locator('[data-id="n-out"]').dblclick();
     await expect(page.getByRole('dialog').or(page.locator('.mantine-Drawer-content')).first()).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('After the write', { exact: true })).toHaveCount(0);
-    await expect(page.getByTestId('sink-sequential')).toHaveCount(0);
+    for (let i = 0; i < 3; i++) {
+      await page.getByRole('button', { name: 'Next Step' }).click();
+    }
+    const section = page.getByTestId('sink-sequential');
+    await expect(section).toBeVisible({ timeout: 20000 });
+    const toggle = section.getByRole('switch', { name: /continue after this write/i });
+    await toggle.check({ force: true });
+    await expect(toggle).toBeChecked();
+    await expect(section.getByPlaceholder('answer')).toBeVisible();
+    await expect(section.getByText('answer.written_at', { exact: true })).toBeVisible();
+    await expect(section.getByText('answer.attempts', { exact: true })).toBeVisible();
   });
 });
