@@ -189,6 +189,7 @@ func (s *SalesforceSink) writeRecord(ctx context.Context, msg hermod.Message) er
 		return fmt.Errorf("salesforce api error (%d): %s", resp.StatusCode, string(respBody))
 	}
 
+	reportSaved(ctx, resp)
 	return nil
 }
 

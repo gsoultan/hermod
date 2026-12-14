@@ -169,6 +169,8 @@ export function NodeConfigDrawer({
                 data={selectedNode.data || {}}
                 sink={sinkData}
                 updateNodeConfig={updateNodeConfig}
+                onRunPreview={onRefreshFields}
+                isPreviewing={isRefreshing}
               />
               )
             }

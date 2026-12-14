@@ -131,6 +131,7 @@ func (s *InstagramSink) Write(ctx context.Context, msg hermod.Message) error {
 		_ = json.NewDecoder(resp.Body).Decode(&resErr)
 		return fmt.Errorf("instagram publish media error: %v", resErr["error"])
 	}
+	httpclient.ReportID(ctx, resp, "media_id", "id")
 
 	return nil
 }

@@ -30,6 +30,11 @@ type SlackSink struct {
 	channelID  string
 	formatter  hermod.Formatter
 	baseURL    string // Added for testing
+
+	// inDoubt holds the keys of continuing sends that went out and got no
+	// answer. Before such a record is sent again, the channel is searched
+	// for it (see WriteAnswer).
+	inDoubt doubts
 }
 
 // NewSlackSink creates a new SlackSink.
@@ -48,22 +53,9 @@ func (s *SlackSink) Write(ctx context.Context, msg hermod.Message) error {
 	if msg == nil {
 		return nil
 	}
-
-	var data []byte
-	var err error
-	if s.formatter != nil {
-		data, err = s.formatter.Format(msg)
-	} else {
-		data = msg.Payload()
-	}
-
-	if err != nil {
-		return fmt.Errorf("failed to format message: %w", err)
-	}
-
-	text := string(data)
-	if text == "" {
-		return nil
+	text, err := s.text(msg)
+	if err != nil || text == "" {
+		return err
 	}
 
 	if s.webhookURL != "" {
@@ -75,6 +67,23 @@ func (s *SlackSink) Write(ctx context.Context, msg hermod.Message) error {
 	}
 
 	return errors.New("slack sink not configured: missing webhook_url or token/channel_id")
+}
+
+// text is msg as the message to post.
+func (s *SlackSink) text(msg hermod.Message) (string, error) {
+
+	var data []byte
+	var err error
+	if s.formatter != nil {
+		data, err = s.formatter.Format(msg)
+	} else {
+		data = msg.Payload()
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("failed to format message: %w", err)
+	}
+	return string(data), nil
 }
 
 func (s *SlackSink) sendWebhook(ctx context.Context, text string) error {
@@ -103,7 +112,7 @@ func (s *SlackSink) sendWebhook(ctx context.Context, text string) error {
 }
 
 func (s *SlackSink) sendBotMessage(ctx context.Context, text string) error {
-	return s.postMessage(ctx, s.channelID, "", text)
+	return s.postMessage(ctx, s.channelID, "", text, "", nil)
 }
 
 // PostReply posts text to a channel other than the sink's, in the thread
@@ -113,7 +122,7 @@ func (s *SlackSink) PostReply(ctx context.Context, channel, threadTS, text strin
 	if s.token == "" {
 		return errors.New("slack reply needs a bot token")
 	}
-	return s.postMessage(ctx, channel, threadTS, text)
+	return s.postMessage(ctx, channel, threadTS, text, "", nil)
 }
 
 // SetBaseURL overrides the Web API root this sink talks to. An empty string
@@ -124,14 +133,19 @@ func (s *SlackSink) SetBaseURL(u string) {
 	}
 }
 
-func (s *SlackSink) postMessage(ctx context.Context, channel, threadTS, text string) error {
+// postMessage posts text. A key marks the message with Slack metadata, so a
+// send can be found again (findSent); out receives what Slack created.
+func (s *SlackSink) postMessage(ctx context.Context, channel, threadTS, text, key string, out *postedMessage) error {
 	apiURL := s.baseURL + "/chat.postMessage"
-	fields := map[string]string{
+	fields := map[string]any{
 		"channel": channel,
 		"text":    text,
 	}
 	if threadTS != "" {
 		fields["thread_ts"] = threadTS
+	}
+	if key != "" {
+		fields["metadata"] = sendMetadata(key)
 	}
 	body, _ := json.Marshal(fields)
 
@@ -149,8 +163,10 @@ func (s *SlackSink) postMessage(ctx context.Context, channel, threadTS, text str
 	defer resp.Body.Close()
 
 	var result struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
+		OK      bool   `json:"ok"`
+		Error   string `json:"error"`
+		Channel string `json:"channel"`
+		TS      string `json:"ts"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return err
@@ -159,7 +175,9 @@ func (s *SlackSink) postMessage(ctx context.Context, channel, threadTS, text str
 	if !result.OK {
 		return fmt.Errorf("slack api error: %s", result.Error)
 	}
-
+	if out != nil {
+		out.Channel, out.TS = result.Channel, result.TS
+	}
 	return nil
 }
 

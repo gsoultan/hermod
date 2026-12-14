@@ -145,8 +145,12 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 
 	columns = append(columns, entity.NewColumnFloatVector(s.config.VectorColumn, len(vectors[0]), vectors))
 
-	_, err := cl.Insert(ctx, s.config.CollectionName, s.config.PartitionName, columns...)
-	return err
+	keys, err := cl.Insert(ctx, s.config.CollectionName, s.config.PartitionName, columns...)
+	if err != nil {
+		return err
+	}
+	reportKeys(ctx, keys)
+	return nil
 }
 
 func (s *Sink) Ping(ctx context.Context) error {

@@ -196,7 +196,9 @@ func (s *OracleSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 					WHEN MATCHED THEN UPDATE SET target.data = source.data
 					WHEN NOT MATCHED THEN INSERT (id, data) VALUES (source.id, source.data)
 				`, table)
-				_, err = tx.ExecContext(ctx, query, msg.ID(), msg.Payload())
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, query, msg.ID(), msg.Payload())
+				sqlutil.RecordResult(ctx, res)
 			}
 		case hermod.OpDelete:
 			if s.deleteStrategy == "ignore" {
@@ -206,7 +208,9 @@ func (s *OracleSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 				err = s.deleteMapped(ctx, tx, table, msg)
 			} else {
 				query := fmt.Sprintf("DELETE FROM %s WHERE id = :1", table)
-				_, err = tx.ExecContext(ctx, query, msg.ID())
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, query, msg.ID())
+				sqlutil.RecordResult(ctx, res)
 			}
 		default:
 			err = fmt.Errorf("unsupported operation: %s", op)
@@ -285,7 +289,8 @@ func (s *OracleSink) upsertMapped(ctx context.Context, tx *sql.Tx, table string,
 	`, table, strings.Join(selectCols, ", "), pkCol, pkSource, strings.Join(updateParts, ", "),
 		targetCols, strings.Join(sourceCols, ", "))
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -317,7 +322,8 @@ func (s *OracleSink) insertMapped(ctx context.Context, tx *sql.Tx, table string,
 
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -358,7 +364,8 @@ func (s *OracleSink) updateMapped(ctx context.Context, tx *sql.Tx, table string,
 
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE %s",
 		table, strings.Join(updates, ", "), strings.Join(pks, " AND "))
-	_, err := tx.ExecContext(ctx, query, allArgs...)
+	res, err := tx.ExecContext(ctx, query, allArgs...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -389,7 +396,8 @@ func (s *OracleSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string,
 
 	if len(pks) == 0 {
 		query := fmt.Sprintf("DELETE FROM %s WHERE id = :1", table)
-		_, err := tx.ExecContext(ctx, query, msg.ID())
+		res, err := tx.ExecContext(ctx, query, msg.ID())
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -401,12 +409,15 @@ func (s *OracleSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string,
 		query := fmt.Sprintf("UPDATE %s SET %s = :%d WHERE %s",
 			table, qCol, len(args)+1, strings.Join(pks, " AND "))
 		args = append(args, s.softDeleteValue)
-		_, err = tx.ExecContext(ctx, query, args...)
+		var res sql.Result
+		res, err = tx.ExecContext(ctx, query, args...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s", table, strings.Join(pks, " AND "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 

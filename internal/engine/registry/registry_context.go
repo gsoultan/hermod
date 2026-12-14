@@ -12,6 +12,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -181,27 +182,75 @@ type walkSinksKey struct{}
 type walkSinks struct {
 	sinks  []hermod.Sink
 	byNode map[string]int
+	retry  walkRetry
 }
 
-func withWalkSinks(ctx context.Context, sinks []hermod.Sink, byNode map[string]int) context.Context {
-	return context.WithValue(ctx, walkSinksKey{}, &walkSinks{sinks: sinks, byNode: byNode})
+// walkRetry is how a walk retries a continuing sink's write: the workflow's
+// retry settings, else the engine's defaults.
+type walkRetry struct {
+	attempts int
+	interval time.Duration
 }
 
-// write is one attempt, as every write on such a walk is.
+// walkRetryCeiling bounds the wait between a walk's attempts. Someone may be
+// waiting on the walk (Run now), so it backs off, but not for long.
+const walkRetryCeiling = 5 * time.Second
+
+func walkRetryPolicy(wf storage.Workflow) walkRetry {
+	p := walkRetry{attempts: 3, interval: 100 * time.Millisecond}
+	if wf.MaxRetries > 0 {
+		p.attempts = wf.MaxRetries
+	}
+	if d, err := parseDuration(wf.RetryInterval); err == nil && d > 0 {
+		p.interval = d
+	}
+	return p
+}
+
+func withWalkSinks(ctx context.Context, sinks []hermod.Sink, byNode map[string]int, retry walkRetry) context.Context {
+	return context.WithValue(ctx, walkSinksKey{}, &walkSinks{sinks: sinks, byNode: byNode, retry: retry})
+}
+
+// write writes msg through node's sink, retrying a failure that is not a
+// refusal, as the engine's inline write does, with the interval doubling up
+// to walkRetryCeiling.
 func (w *walkSinks) write(ctx context.Context, nodeID string, msg hermod.Message, wantAnswer bool) (interfaces.InlineWrite, bool, error) {
 	idx, ok := w.byNode[nodeID]
 	if !ok || idx < 0 || idx >= len(w.sinks) {
 		return interfaces.InlineWrite{}, false, nil
 	}
 	msg.SetMetadata(hermod.MetaSinkNode, nodeID)
+	snk := w.sinks[idx]
+	out := interfaces.InlineWrite{AnswerField: hermod.AnswerFieldOf(snk)}
 	start := time.Now()
-	answer, err := hermod.WriteWithAnswer(ctx, w.sinks[idx], msg, wantAnswer)
-	return interfaces.InlineWrite{
-		Answer:      answer,
-		AnswerField: hermod.AnswerFieldOf(w.sinks[idx]),
-		Attempts:    1,
-		Duration:    time.Since(start),
-	}, true, err
+	var err error
+	wait := w.retry.interval
+	for attempt := range max(w.retry.attempts, 1) {
+		out.Attempts++
+		out.Answer, err = hermod.WriteWithAnswer(ctx, snk, msg, wantAnswer)
+		if err == nil || errors.Is(err, hermod.ErrPermanent) || ctx.Err() != nil || attempt == w.retry.attempts-1 {
+			break
+		}
+		if !sleepFor(ctx, wait) {
+			err = errors.Join(err, ctx.Err())
+			break
+		}
+		wait = min(wait*2, walkRetryCeiling)
+	}
+	out.Duration = time.Since(start)
+	return out, true, err
+}
+
+// sleepFor waits d, and reports false if ctx ended first.
+func sleepFor(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // RecordCircuitBreakerFailure counts a downstream failure against a circuit

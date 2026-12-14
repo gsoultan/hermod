@@ -91,10 +91,13 @@ func FailureAnswer(err error, attempts int) map[string]any {
 	}
 }
 
-// FailureCode classifies err for a workflow to branch on: refused (another
-// attempt gets the same answer), busy, timeout, or failed.
+// FailureCode classifies err for a workflow to branch on: unknown (it may
+// have been delivered, see ErrOutcomeUnknown), refused (another attempt gets
+// the same answer), busy, timeout, or failed.
 func FailureCode(err error) string {
 	switch {
+	case errors.Is(err, ErrOutcomeUnknown):
+		return "unknown"
 	case errors.Is(err, ErrPermanent):
 		return "refused"
 	case errors.Is(err, ErrBusy):

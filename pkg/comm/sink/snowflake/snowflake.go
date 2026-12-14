@@ -184,7 +184,9 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 				}
 			} else {
 				query := fmt.Sprintf("DELETE FROM %s WHERE id = ?", table)
-				_, err = tx.ExecContext(ctx, query, msg.ID())
+				var res sql.Result
+				res, err = tx.ExecContext(ctx, query, msg.ID())
+				sqlutil.RecordResult(ctx, res)
 				if err != nil {
 					return fmt.Errorf("failed to execute delete for message %s: %w", msg.ID(), err)
 				}
@@ -225,7 +227,9 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 			stmts[key] = st
 		}
 
-		_, err = st.ExecContext(ctx, msg.ID(), payload)
+		var res sql.Result
+		res, err = st.ExecContext(ctx, msg.ID(), payload)
+		sqlutil.RecordResult(ctx, res)
 		if err != nil {
 			return fmt.Errorf("failed to execute merge for message %s: %w", msg.ID(), err)
 		}
@@ -261,7 +265,8 @@ func (s *Sink) deleteMapped(ctx context.Context, tx *sql.Tx, table string, msg h
 
 	if len(pks) == 0 {
 		query := fmt.Sprintf("DELETE FROM %s WHERE id = ?", table)
-		_, err := tx.ExecContext(ctx, query, msg.ID())
+		res, err := tx.ExecContext(ctx, query, msg.ID())
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -269,12 +274,14 @@ func (s *Sink) deleteMapped(ctx context.Context, tx *sql.Tx, table string, msg h
 		query := fmt.Sprintf("UPDATE %s SET %s = ? WHERE %s",
 			table, s.softDeleteColumn, strings.Join(pks, " AND "))
 		updateArgs := append([]any{s.softDeleteValue}, args...)
-		_, err := tx.ExecContext(ctx, query, updateArgs...)
+		res, err := tx.ExecContext(ctx, query, updateArgs...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s", table, strings.Join(pks, " AND "))
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }
 
@@ -420,7 +427,8 @@ func (s *Sink) upsertMapped(ctx context.Context, tx *sql.Tx, table string, msg h
 		}
 		query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 			table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
-		_, err := tx.ExecContext(ctx, query, args...)
+		res, err := tx.ExecContext(ctx, query, args...)
+		sqlutil.RecordResult(ctx, res)
 		return err
 	}
 
@@ -435,6 +443,7 @@ func (s *Sink) upsertMapped(ctx context.Context, tx *sql.Tx, table string, msg h
     `, table, strings.Join(selectCols, ", "), strings.Join(pks, " AND "),
 		strings.Join(updates, ", "), targetCols, sourceCols)
 
-	_, err := tx.ExecContext(ctx, query, args...)
+	res, err := tx.ExecContext(ctx, query, args...)
+	sqlutil.RecordResult(ctx, res)
 	return err
 }

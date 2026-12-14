@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/infra/httpclient"
 )
 
 // TelegramSink implements the hermod.Sink interface for Telegram.
@@ -71,6 +72,12 @@ type sentMessage struct {
 func (s *TelegramSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
 	var answer sentMessage
 	if err := s.send(ctx, msg, &answer); err != nil {
+		// The Bot API has no idempotency key: a message that went out and
+		// got no answer may be in the chat, and a retry would post it twice.
+		// The step's Failed output takes it instead, as "unknown".
+		if httpclient.SentButUnanswered(err) {
+			return nil, hermod.OutcomeUnknown(err)
+		}
 		return nil, err
 	}
 	thread := ""

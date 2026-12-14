@@ -242,7 +242,9 @@ func (s *MySQLSink) writeBatchMultiValues(ctx context.Context, tx sqlExecutor, t
 	for start := 0; start < len(rows); start += chunk {
 		part := rows[start:min(start+chunk, len(rows))]
 		stmt, args := multiValuesStatement(table, built, part)
-		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+		res, err := tx.ExecContext(ctx, stmt, args...)
+		sqlutil.RecordResult(ctx, res)
+		if err != nil {
 			return false, fmt.Errorf("mysql bulk insert of %d rows into %s: %w", len(part), table, err)
 		}
 	}

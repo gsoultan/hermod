@@ -85,6 +85,7 @@ func (s *FacebookSink) Write(ctx context.Context, msg hermod.Message) error {
 		_ = json.NewDecoder(resp.Body).Decode(&result)
 		return fmt.Errorf("facebook api returned status: %d, error: %v", resp.StatusCode, result["error"])
 	}
+	httpclient.ReportID(ctx, resp, "post_id", "id")
 
 	return nil
 }

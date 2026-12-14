@@ -81,6 +81,10 @@ func (s *FileSink) Write(ctx context.Context, msg hermod.Message) error {
 		return fmt.Errorf("failed to write newline to file: %w", err)
 	}
 
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("path", s.file.Name())
+		answer.Set("size", int64(len(data)+1))
+	}
 	return nil
 }
 

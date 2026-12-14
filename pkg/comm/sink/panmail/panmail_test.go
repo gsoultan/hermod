@@ -1112,3 +1112,45 @@ func TestPing_FallsBackToAConnectWhenReadyzAnswersAPage(t *testing.T) {
 		t.Errorf("Ping against an older gateway that serves its UI at /readyz: %v", err)
 	}
 }
+
+// TestWrite_ASendRefusedBeforeSendingReleasesTheClaim covers a send the SDK
+// refuses locally, before anything leaves: here a body that renders empty.
+//
+// It used to be read as an unknown outcome, because the SDK returned it as a
+// bare error. The claim was kept on a message that never left, and every
+// retry of it was suppressed. The SDK now types it as *InvalidMessageError.
+func TestWrite_ASendRefusedBeforeSendingReleasesTheClaim(t *testing.T) {
+	calls := 0
+	srv, _ := gateway(t, func(w http.ResponseWriter, _ []byte) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"messageId":"msg-1","status":"EMAIL_EVENT_TYPE_PENDING"}`))
+	})
+
+	cfg := baseConfig(srv.URL)
+	cfg.HTML = "{{if false}}never{{end}}"
+	store := newMemStore()
+	sink, err := New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	sink.EnableIdempotency(true)
+	sink.SetIdempotencyStore(store)
+
+	err = sink.Write(context.Background(), testMessage())
+	if err == nil {
+		t.Fatal("Write reported success for a send with no body")
+	}
+	if calls != 0 {
+		t.Fatalf("the gateway was called %d times; this refusal is the SDK's own", calls)
+	}
+	if len(store.released) != 1 || store.heldKeys() != 0 {
+		t.Fatalf("claim kept on a send that never left (released=%v, held=%d)", store.released, store.heldKeys())
+	}
+	if strings.Contains(err.Error(), "not known") {
+		t.Errorf("error %q calls the outcome unknown; nothing was sent", err)
+	}
+	if got := hermod.FailureCode(err); got != "refused" {
+		t.Errorf("FailureCode = %q, want refused: the same message is refused every time", got)
+	}
+}

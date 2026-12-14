@@ -204,6 +204,7 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 		return fmt.Errorf("pinecone upsert failed with status: %d", resp.StatusCode)
 	}
 
+	reportUpsert(ctx, resp, vectors[len(vectors)-1].ID)
 	return nil
 }
 

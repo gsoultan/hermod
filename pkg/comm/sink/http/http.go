@@ -112,7 +112,11 @@ func (s *HttpSink) Write(ctx context.Context, msg hermod.Message) error {
 	}
 	defer resp.Body.Close()
 
-	return statusError(resp, "unexpected status code")
+	if err := statusError(resp, "unexpected status code"); err != nil {
+		return err
+	}
+	reportResponse(ctx, resp)
+	return nil
 }
 
 func (s *HttpSink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {

@@ -75,6 +75,7 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 		return fmt.Errorf("servicenow api error (%d): %s", resp.StatusCode, string(body))
 	}
 
+	reportRecord(ctx, resp)
 	return nil
 }
 

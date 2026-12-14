@@ -45,6 +45,14 @@ func NewDiscordSink(webhookURL, token, channelID string, formatter hermod.Format
 
 // Write sends a message to Discord.
 func (s *DiscordSink) Write(ctx context.Context, msg hermod.Message) error {
+	return s.write(ctx, msg, nil)
+}
+
+// write sends msg. With out set it asks Discord for the message it created:
+// the bot API with a nonce Discord enforces, so a repeat of the same record
+// returns the first message instead of posting a second; a webhook with
+// wait=true.
+func (s *DiscordSink) write(ctx context.Context, msg hermod.Message, out *sentMessage) error {
 	if msg == nil {
 		return nil
 	}
@@ -72,23 +80,27 @@ func (s *DiscordSink) Write(ctx context.Context, msg hermod.Message) error {
 	}
 
 	if s.webhookURL != "" {
-		return s.sendWebhook(ctx, content)
+		return s.sendWebhook(ctx, content, out)
 	}
 
 	if s.token != "" && s.channelID != "" {
-		return s.sendBotMessage(ctx, content)
+		return s.sendBotMessage(ctx, content, nonceFor(msg, out), out)
 	}
 
 	return errors.New("discord sink not configured: missing webhook_url or token/channel_id")
 }
 
-func (s *DiscordSink) sendWebhook(ctx context.Context, content string) error {
+func (s *DiscordSink) sendWebhook(ctx context.Context, content string, out *sentMessage) error {
 	body, _ := json.Marshal(map[string]string{
 		"content": content,
 	})
 
+	target := s.webhookURL
+	if out != nil {
+		target = withWait(target)
+	}
 	// The webhook URL is the credential, so neither error may quote it.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.webhookURL, bytes.NewBuffer(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewBuffer(body))
 	if err != nil {
 		return httpclient.RedactURLError(err)
 	}
@@ -104,14 +116,17 @@ func (s *DiscordSink) sendWebhook(ctx context.Context, content string) error {
 		return fmt.Errorf("discord webhook returned status: %d", resp.StatusCode)
 	}
 
-	return nil
+	return readSent(resp, out)
 }
 
-func (s *DiscordSink) sendBotMessage(ctx context.Context, content string) error {
+func (s *DiscordSink) sendBotMessage(ctx context.Context, content, nonce string, out *sentMessage) error {
 	apiURL := fmt.Sprintf("%s/channels/%s/messages", s.baseURL, s.channelID)
-	body, _ := json.Marshal(map[string]string{
-		"content": content,
-	})
+	fields := map[string]any{"content": content}
+	if nonce != "" {
+		fields["nonce"] = nonce
+		fields["enforce_nonce"] = true
+	}
+	body, _ := json.Marshal(fields)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewBuffer(body))
 	if err != nil {
@@ -130,7 +145,7 @@ func (s *DiscordSink) sendBotMessage(ctx context.Context, content string) error 
 		return fmt.Errorf("discord bot api returned status: %d", resp.StatusCode)
 	}
 
-	return nil
+	return readSent(resp, out)
 }
 
 // WriteBatch sends multiple messages to Discord.

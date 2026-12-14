@@ -303,7 +303,7 @@ func (s *S3ParquetSink) WriteBatch(ctx context.Context, msgs []hermod.Message) e
 	}
 	defer file.Close()
 
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
+	out, err := client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 		Body:   file,
@@ -313,6 +313,11 @@ func (s *S3ParquetSink) WriteBatch(ctx context.Context, msgs []hermod.Message) e
 		return fmt.Errorf("failed to put object to s3: %w", err)
 	}
 
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("bucket", s.bucket)
+		answer.Set("key", key)
+		answer.Set("etag", strings.Trim(aws.ToString(out.ETag), `"`))
+	}
 	return nil
 }
 

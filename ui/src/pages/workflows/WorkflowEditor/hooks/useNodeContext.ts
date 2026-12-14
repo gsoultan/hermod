@@ -234,6 +234,18 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
         }
       };
 
+      // Set Fields writes each `column.<path>` setting to <path>
+      // (transformationUtils: transType 'set'), so those paths exist after it
+      // whether or not a Test run has produced a sample yet.
+      const addSetColumns = (config: any) => {
+        if (config?.transType !== 'set' && config?.transType !== 'advanced') return;
+        Object.keys(config).forEach((k) => {
+          if (!k.startsWith('column.')) return;
+          const field = k.slice('column.'.length);
+          if (field) addInferred(isCDC ? `after.${field}` : field);
+        });
+      };
+
       const collectInferredFields = (nodeId: string) => {
         if (visitedTransformations.has(nodeId)) return;
         visitedTransformations.add(nodeId);
@@ -263,6 +275,7 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
           if (config.transType === 'foreach' || config.transType === 'fanout') {
             addInferred(config.resultField || config.result_field || '_fanout', 'array (inferred)');
           }
+          addSetColumns(config);
           const targetField = config.targetField || config.target_field;
           if (targetField) {
             const path = isCDC ? `after.${targetField}` : targetField;
@@ -278,6 +291,7 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
             } catch {}
             if (Array.isArray(steps)) {
               steps.forEach((s: any) => {
+                addSetColumns(s);
                 if (s.targetField) {
                   const path = isCDC ? `after.${s.targetField}` : s.targetField;
                   if (!availableFields.find(f => f.path === path)) {

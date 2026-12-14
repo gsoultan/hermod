@@ -393,11 +393,14 @@ func (s *Sink) Write(ctx context.Context, msg hermod.Message) error {
 }
 
 func (s *Sink) sendOne(ctx context.Context, c client, m *messaging.Message, msgID string) error {
-	var err error
+	var (
+		name string
+		err  error
+	)
 	if s.cfg.DryRun {
-		_, err = c.SendDryRun(ctx, m)
+		name, err = c.SendDryRun(ctx, m)
 	} else {
-		_, err = c.Send(ctx, m)
+		name, err = c.Send(ctx, m)
 	}
 	if err != nil {
 		classified := s.classifyFor(err, m, msgID)
@@ -406,6 +409,10 @@ func (s *Sink) sendOne(ctx context.Context, c client, m *messaging.Message, msgI
 			return classified
 		}
 		return fmt.Errorf("fcm sink: send failed: %w", classified)
+	}
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("message_id", name)
+		answer.Add("count", 1)
 	}
 	return nil
 }
@@ -438,6 +445,7 @@ func (s *Sink) sendEach(ctx context.Context, c client, msgs []*messaging.Message
 		return fmt.Errorf("fcm sink: batch send failed: %w", err)
 	}
 	if resp.FailureCount == 0 {
+		hermod.AnswerTo(ctx).Add("count", int64(resp.SuccessCount))
 		return nil
 	}
 

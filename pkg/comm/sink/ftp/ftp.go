@@ -212,6 +212,10 @@ func (s *FTPSink) Write(ctx context.Context, msg hermod.Message) error {
 			return fmt.Errorf("ftp store %s: %w", fullPath, err)
 		}
 	}
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("path", fullPath)
+		answer.Set("size", int64(len(content)))
+	}
 	return nil
 }
 

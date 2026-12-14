@@ -172,8 +172,15 @@ func (s *GoogleSheetsSink) handleAppendRow(ctx context.Context, spreadsheetID, s
 	rb := &sheets.ValueRange{
 		Values: [][]any{values},
 	}
-	_, err := s.svc.Spreadsheets.Values.Append(spreadsheetID, sheetRange, rb).ValueInputOption("RAW").Context(ctx).Do()
-	return err
+	res, err := s.svc.Spreadsheets.Values.Append(spreadsheetID, sheetRange, rb).ValueInputOption("RAW").Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+	if answer := hermod.AnswerTo(ctx); answer != nil && res.Updates != nil {
+		answer.Set("updated_range", res.Updates.UpdatedRange)
+		answer.Set("updated_rows", res.Updates.UpdatedRows)
+	}
+	return nil
 }
 
 func (s *GoogleSheetsSink) handleInsertColumn(ctx context.Context, spreadsheetID string, sheetID int64, templateData map[string]any) error {

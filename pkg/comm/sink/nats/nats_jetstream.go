@@ -105,9 +105,14 @@ func (s *NatsJetStreamSink) Write(ctx context.Context, msg hermod.Message) error
 		return fmt.Errorf("failed to format message: %w", err)
 	}
 
-	_, err = js.Publish(s.subject, data, nats.Context(ctx))
+	ack, err := js.Publish(s.subject, data, nats.Context(ctx))
 	if err != nil {
 		return fmt.Errorf("failed to publish message to JetStream: %w", err)
+	}
+	if answer := hermod.AnswerTo(ctx); answer != nil {
+		answer.Set("stream", ack.Stream)
+		answer.Set("sequence", ack.Sequence)
+		answer.Set("duplicate", ack.Duplicate)
 	}
 
 	return nil

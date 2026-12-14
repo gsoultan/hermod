@@ -127,7 +127,9 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 					return fmt.Errorf("invalid id column %q: %w", idCol, err)
 				}
 				query := fmt.Sprintf("DELETE FROM %s WHERE %s = $1", qTable, qID)
-				_, err = s.pool.Exec(ctx, query, msg.ID())
+				var tag caduceus.CommandTag
+				tag, err = s.pool.Exec(ctx, query, msg.ID())
+				hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
 				if err != nil {
 					return fmt.Errorf("pgvector delete error: %w", err)
 				}
@@ -203,7 +205,9 @@ func (s *Sink) WriteBatch(ctx context.Context, msgs []hermod.Message) error {
 			query += fmt.Sprintf(", %s = $3", qMeta)
 		}
 
-		if _, err := s.pool.Exec(ctx, query, args...); err != nil {
+		tag, err := s.pool.Exec(ctx, query, args...)
+		hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
+		if err != nil {
 			return err
 		}
 	}
@@ -289,7 +293,8 @@ func (s *Sink) upsertMapped(ctx context.Context, msg hermod.Message) error {
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) DO UPDATE SET %s",
 		s.table, strings.Join(cols, ", "), strings.Join(placeholders, ", "), pkCol, strings.Join(updateParts, ", "))
 
-	_, err := s.pool.Exec(ctx, query, args...)
+	tag, err := s.pool.Exec(ctx, query, args...)
+	hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
 	return err
 }
 
@@ -321,7 +326,8 @@ func (s *Sink) deleteMapped(ctx context.Context, msg hermod.Message) error {
 			idCol = s.idColumn
 		}
 		query := fmt.Sprintf("DELETE FROM %s WHERE %s = $1", s.table, idCol)
-		_, err := s.pool.Exec(ctx, query, msg.ID())
+		tag, err := s.pool.Exec(ctx, query, msg.ID())
+		hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
 		return err
 	}
 
@@ -330,12 +336,14 @@ func (s *Sink) deleteMapped(ctx context.Context, msg hermod.Message) error {
 		query := fmt.Sprintf("UPDATE %s SET %s = $%d WHERE %s",
 			s.table, qCol, len(args)+1, strings.Join(pks, " AND "))
 		args = append(args, s.softDeleteValue)
-		_, err := s.pool.Exec(ctx, query, args...)
+		tag, err := s.pool.Exec(ctx, query, args...)
+		hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
 		return err
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s", s.table, strings.Join(pks, " AND "))
-	_, err := s.pool.Exec(ctx, query, args...)
+	tag, err := s.pool.Exec(ctx, query, args...)
+	hermod.AnswerTo(ctx).Add("rows_affected", tag.RowsAffected())
 	return err
 }
 

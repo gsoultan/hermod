@@ -24,10 +24,8 @@ sink node and the node writes the record itself, then passes it on. Any steps ca
 follow, in sequence or in parallel: transforms, another sink, anything. They run only
 once the write has finished.
 
-The switch is offered on the sinks that pass an answer on: panmail (email, FCM push,
-WhatsApp and Telegram through the panmail gateway), the Telegram bot sink, PostgreSQL
-and YugabyteDB. A node that already continues keeps the switch, so it can be turned
-off. Turning it off when steps follow the sink asks first, then removes those
+The switch is offered on every sink that passes an answer on (the table below). A node
+that already continues keeps the switch, so it can be turned off. Turning it off when steps follow the sink asks first, then removes those
 connections.
 
 **Two outputs.**
@@ -37,13 +35,15 @@ connections.
 - **Failed** (`error`): every retry failed or the destination refused the record. The
   record carries on with the failure under the same field: `error` (the error text,
   with any URL cut to scheme and host so a token in it is not shown), `error_code`
-  (`refused`, `busy`, `timeout` or `failed`) and `attempts`. The message is
+  (`refused`, `busy`, `timeout`, `unknown` or `failed`) and `attempts`. The message is
   acknowledged, it is not dead-lettered, and the failure still counts toward the
   workflow's error rate, alerts and the sink's circuit breaker. Left unconnected, a
   failure goes to the dead-letter queue as before.
 
 **The answer.** The field is named on the node (**Pass on the answer as**). Blank uses
-the sink's default: `sent` for a sink that sends a message, `row` for a database.
+the sink's default, by kind: `sent` for a sink that sends a message, `row` for a
+database, `published` for a queue or stream, `response` for HTTP, `record` for a SaaS
+application and `stored` for a file or object store.
 
 | Sink | Fields under the answer field |
 | --- | --- |
@@ -52,24 +52,63 @@ the sink's default: `sent` for a sink that sends a message, `row` for a database
 | panmail WhatsApp | `message_id`, `status`, `deliveries` |
 | panmail Telegram | `message_id`, `deliveries` |
 | Telegram bot | `message_id`, `chat_id`, `thread_id`, `date` |
+| Slack | `ts`, `channel` |
+| Discord | `message_id`, `channel_id` |
+| SMTP | `recipients`, `duplicate` (true when idempotency suppressed a resend) |
+| FCM | `message_id`, `count` |
+| Twitter, Facebook, LinkedIn | `post_id` |
+| Instagram | `media_id` |
+| TikTok | `publish_id` |
 | PostgreSQL, YugabyteDB | the stored row, as `INSERT ... RETURNING *` gives it: generated ids and defaults included |
+| MySQL, MariaDB, SQLite | `rows_affected`, `last_insert_id` |
+| SQL Server, Oracle, Snowflake, pgvector | `rows_affected` |
+| MongoDB | `id`, `matched`, `modified`, `upserted`, `deleted` |
+| Elasticsearch | `id`, `index`, `version`, `result` |
+| Kafka | `topic`, `partition`, `offset` |
+| NATS JetStream | `stream`, `sequence`, `duplicate` |
+| Pulsar, Google Pub/Sub | `message_id` |
+| Kinesis | `shard_id`, `sequence_number` |
+| RabbitMQ queue | `confirmed`, `routing_key` |
+| HTTP | `status_code`, `body` (decoded when JSON, read up to 64 KB) |
+| Salesforce | `id`, `created`, `status_code` |
+| ServiceNow | `sys_id`, `number` |
+| Dynamics 365 | `id`, `status_code` |
+| Google Sheets (append) | `updated_range`, `updated_rows` |
+| File, FTP | `path`, `size` |
+| S3 | `bucket`, `key`, `etag`, `size`, `version_id` |
+| S3 Parquet | `bucket`, `key`, `etag` |
 
-Every answer also has `written_at` (RFC 3339, UTC), `attempts` and `duration_ms`. Long
-lists keep their first 100 items plus a `<key>_count`, and text is cut at 4 KB, so an
-answer cannot grow a record without bound. The editor offers these fields to every step
-after the sink.
+Every answer also has `written_at` (RFC 3339, UTC), `attempts` and `duration_ms`; a sink
+not in the table answers with those alone. Long lists keep their first 100 items plus a
+`<key>_count`, and text is cut at 4 KB, so an answer cannot grow a record without bound.
+The editor offers these fields to every step after the sink. A sink reads the
+destination's reply for an answer only when a step follows it: an unchained write costs
+nothing new.
 
 **Retries.** The write uses the sink's own retry settings (or the workflow's), waits out
 a busy sink, does not retry a refusal, and goes through the sink's circuit breaker, as a
-background write does. Retrying a send whose outcome is unknown can send it twice on a
-destination with no idempotency key (the Telegram bot sink, Slack, Discord).
+background write does.
+
+**Sending at most once.** A message sent to a destination that never answered may or may
+not have arrived. Retrying it could send it twice, so the Telegram bot, Slack webhook and
+Discord webhook sinks do not retry: the record goes down the Failed output with
+`error_code` `unknown`. Discord's bot API carries a nonce derived from the message id, so
+a retry is recognised. Slack's bot API tags each post with the message's key; after an
+unanswered post, the retry first looks for the tagged post in the channel and answers
+with it if it arrived, and gives `unknown` only if it cannot tell.
+The panmail sink keeps its duplicate guard after an unanswered send for the same reason,
+but a send the panmail client refuses before sending it (a body or recipient that renders
+empty, for example) left nothing behind: the guard is released and the record goes down
+the Failed output with `error_code` `refused`.
 
 **Test and preview.** A preview writes nothing. A PostgreSQL or YugabyteDB sink writes
 the row in a transaction that is rolled back and passes on the row the database would
-have stored; a sending sink passes on sample values marked `preview: true`. Turn on
-**Test as failed** in the Test input to see the Failed output instead; it applies to that
-one run. Replaying a dead-lettered record through a continuing sink writes once and
-follows the output the write takes.
+have stored; every other sink passes on sample values for its fields, marked
+`preview: true`, and makes no outside call. **Run preview** in the sink's settings runs
+it from there. Turn on **Test as failed** in the Test input to see the Failed output
+instead; it applies to that one run. A walk outside the engine (a resumed approval or
+wait, a dead-letter replay, Run now) retries a continuing sink's write with the
+workflow's retry settings, and follows the output the write takes.
 
 **Saving.** A connection out of a sink that does not continue is reported as a warning
 when the workflow is saved. At run time such a connection is still followed as it was

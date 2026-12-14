@@ -110,6 +110,7 @@ func (s *SmtpSink) Write(ctx context.Context, msg hermod.Message) error {
 		if !claimed {
 			// Already processed — no-op success
 			s.lastWriteDedup = true
+			reportEmail(ctx, email, true)
 			return nil
 		}
 		// The claim is held across the send and given up if it fails.
@@ -129,10 +130,15 @@ func (s *SmtpSink) Write(ctx context.Context, msg hermod.Message) error {
 		if err := s.idemStore.MarkSent(ctx, key); err != nil {
 			return fmt.Errorf("mark sent: %w", err)
 		}
+		reportEmail(ctx, email, false)
 		return nil
 	}
 
-	return s.sender.Send(ctx, email)
+	if err := s.sender.Send(ctx, email); err != nil {
+		return err
+	}
+	reportEmail(ctx, email, false)
+	return nil
 }
 
 // BuildEmail renders the sink's templates over a message and returns the email
