@@ -133,7 +133,7 @@ func (s *MSSQLSink) WriteBatch(ctx context.Context, msgs []hermod.Message) error
 		}
 	}
 
-	return tx.Commit()
+	return sqlutil.Finish(ctx, tx)
 }
 
 func (s *MSSQLSink) resolveTableName(msg hermod.Message) string {
@@ -309,7 +309,10 @@ func (s *MSSQLSink) ensureTable(ctx context.Context, tx *sql.Tx, table string) e
 		}
 	}
 
-	s.verifiedTables.Store(table, true)
+	// A preview's DDL is rolled back, so the table is not known to exist.
+	if !sqlutil.Previewing(ctx) {
+		s.verifiedTables.Store(table, true)
+	}
 	return nil
 }
 

@@ -156,7 +156,7 @@ func (s *SQLiteSink) WriteBatch(ctx context.Context, msgs []hermod.Message) erro
 		}
 	}
 
-	return tx.Commit()
+	return sqlutil.Finish(ctx, tx)
 }
 
 func (s *SQLiteSink) deleteMapped(ctx context.Context, tx *sql.Tx, table string, msg hermod.Message) error {
@@ -268,7 +268,10 @@ func (s *SQLiteSink) ensureTable(ctx context.Context, tx *sql.Tx, table string) 
 		}
 	}
 
-	s.verifiedTables.Store(table, true)
+	// A preview's DDL is rolled back, so the table is not known to exist.
+	if !sqlutil.Previewing(ctx) {
+		s.verifiedTables.Store(table, true)
+	}
 	return nil
 }
 

@@ -12,12 +12,16 @@ package oracle
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
-var _ hermod.AnsweringSink = (*OracleSink)(nil)
+var (
+	_ hermod.AnsweringSink  = (*OracleSink)(nil)
+	_ hermod.PreviewingSink = (*OracleSink)(nil)
+)
 
 // WriteAnswer writes msg as Write does and returns what the database
 // reported: rows_affected, and last_insert_id where the database generated
@@ -33,3 +37,16 @@ func (s *OracleSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[s
 
 // AnswerField is where the answer goes when the workflow names no field.
 func (s *OracleSink) AnswerField() string { return "row" }
+
+// PreviewAnswer is WriteAnswer in a transaction that is rolled back: what the
+// database reports for the real statement, with nothing kept. The table must
+// already exist; a preview creates, truncates and alters nothing. It
+// implements hermod.PreviewingSink.
+func (s *OracleSink) PreviewAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
+	answer, err := s.WriteAnswer(sqlutil.WithPreview(ctx), msg)
+	if err != nil {
+		return nil, fmt.Errorf("the preview writes into the table as it stands and creates or "+
+			"changes none, because Oracle commits DDL at once: %w", err)
+	}
+	return answer, nil
+}

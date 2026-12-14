@@ -17,7 +17,10 @@ import (
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
-var _ hermod.AnsweringSink = (*SQLiteSink)(nil)
+var (
+	_ hermod.AnsweringSink  = (*SQLiteSink)(nil)
+	_ hermod.PreviewingSink = (*SQLiteSink)(nil)
+)
 
 // WriteAnswer writes msg as Write does and returns what the database
 // reported: rows_affected, and last_insert_id where the database generated
@@ -33,3 +36,11 @@ func (s *SQLiteSink) WriteAnswer(ctx context.Context, msg hermod.Message) (map[s
 
 // AnswerField is where the answer goes when the workflow names no field.
 func (s *SQLiteSink) AnswerField() string { return "row" }
+
+// PreviewAnswer is WriteAnswer in a transaction that is rolled back: what the
+// database reports for the real statement, with nothing kept. Its DDL is
+// transactional, so a table the write would create is rolled back with it. It
+// implements hermod.PreviewingSink.
+func (s *SQLiteSink) PreviewAnswer(ctx context.Context, msg hermod.Message) (map[string]any, error) {
+	return s.WriteAnswer(sqlutil.WithPreview(ctx), msg)
+}
