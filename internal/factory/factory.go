@@ -1125,6 +1125,10 @@ func createSinkBase(cfg SinkConfig) (hermod.Sink, error) {
 	case "mongodb":
 		mappings, _ := sqlutil.ParseColumnMappings(cfg.Config["column_mappings"])
 		return sinkmongodb.NewMongoDBSink(cfg.Config["uri"], cfg.Config["database"], cfg.Config["table"], mappings, cfg.Config["delete_strategy"], cfg.Config["soft_delete_column"], cfg.Config["soft_delete_value"], cfg.Config["operation_mode"]), nil
+	case "milvus":
+		return newMilvusSink(cfg.Config), nil
+	case "pinecone":
+		return newPineconeSink(cfg.Config)
 	case "snowflake":
 		mappings, _ := sqlutil.ParseColumnMappings(cfg.Config["column_mappings"])
 		useExisting := cfg.Config["use_existing_table"] == "true"
