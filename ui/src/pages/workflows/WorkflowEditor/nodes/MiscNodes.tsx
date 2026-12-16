@@ -7,7 +7,7 @@ import { BaseNode, BranchOutputs, PlusHandle, TargetHandle } from './BaseNode';
 import { branchHandleId } from './branchHandleId';
 import { useState, memo } from 'react';
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
-import { IconAlertTriangle, IconArrowsMaximize, IconArrowsSplit, IconBinary, IconBolt, IconBraces, IconChartHistogram, IconChecklist, IconClock, IconCloud, IconCode, IconCopy, IconDatabase, IconDatabaseSearch, IconEye, IconFileSearch, IconFilter, IconGitBranch, IconGitCompare, IconGitMerge, IconLayoutList, IconList, IconLock, IconLockOpen, IconMail, IconMapPin, IconNote, IconPlaylist, IconScale, IconSearch, IconShieldLock, IconSitemap, IconSparkles, IconStack2, IconTemplate, IconTerminal2, IconTextScan2, IconTimeline, IconTrash, IconVariable, IconVector } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsMaximize, IconArrowsSplit, IconBinary, IconBolt, IconBraces, IconChartHistogram, IconChecklist, IconClock, IconCloud, IconCode, IconCopy, IconDatabase, IconDatabaseSearch, IconEye, IconFileSearch, IconFileSpreadsheet, IconFilter, IconGitBranch, IconGitCompare, IconGitMerge, IconLayoutList, IconList, IconLock, IconLockOpen, IconMail, IconMapPin, IconNote, IconPlaylist, IconScale, IconSearch, IconShieldLock, IconSitemap, IconSparkles, IconStack2, IconTemplate, IconTerminal2, IconTextScan2, IconTimeline, IconTrash, IconVariable, IconVector } from '@tabler/icons-react';
 const ValidatorNodeImpl = ({ id, data, selected }: any) => {
   return (
     <BaseNode id={id} type="Validator" color="orange" icon={IconChecklist} data={data} selected={selected}>
@@ -52,6 +52,7 @@ const TransformationNodeImpl = ({ id, data, selected }: any) => {
       case 'flatten': return IconLayoutList;
       case 'unflatten': return IconStack2;
       case 'parse_field': return IconBraces;
+      case 'read_file': return IconFileSpreadsheet;
       case 'template_render': return IconTemplate;
       case 'field_diff': return IconGitCompare;
       case 'reference_lookup': return IconFileSearch;

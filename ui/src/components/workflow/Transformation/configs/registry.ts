@@ -54,6 +54,7 @@ import { AnomalyScoreConfig } from './features/AnomalyScoreConfig'
 import { FlattenConfig } from './structure/FlattenConfig'
 import { ExplodeConfig } from './structure/ExplodeConfig'
 import { ParseFieldConfig } from './structure/ParseFieldConfig'
+import { ReadFileConfig } from './structure/ReadFileConfig'
 import { TemplateRenderConfig } from './structure/TemplateRenderConfig'
 import { FieldDiffConfig } from './structure/FieldDiffConfig'
 import { ReferenceLookupConfig } from './structure/ReferenceLookupConfig'
@@ -197,6 +198,7 @@ export const TRANSFORM_CONFIGS: Record<string, ConfigComponent> = {
   flatten: FlattenConfig,
   unflatten: FlattenConfig,
   parse_field: ParseFieldConfig,
+  read_file: ReadFileConfig,
   template_render: TemplateRenderConfig,
   field_diff: FieldDiffConfig,
   // reference data and geometry
