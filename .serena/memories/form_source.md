@@ -23,4 +23,8 @@
   the server recomputes, never trusts the posted value. Groups post `name.N.col` (group.go).
 - Style: style.go parses `form_style` through an allow-list into CSS variables; UI side is
   ui/src/components/forms/formStyle.ts. Preview: preview.go, in-memory, auth-only POST.
+- The builder frames the preview with sandbox="allow-scripts allow-forms" (opaque origin). WebKit
+  matches CSP 'self' against that opaque origin, so Safari refused form.js by URL there. The
+  preview page therefore carries form.js inline, allowed by its sha256 (`formScriptHash`); the
+  public page still loads it by URL. form.js must never contain `</script`.
 - Live coverage: ui/__tests__/coverage/forms_e2e.spec.ts (FM1–FM5). Vite proxies /forms/ in dev.

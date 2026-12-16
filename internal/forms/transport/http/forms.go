@@ -339,9 +339,14 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 		sb.WriteString("<script src=\"" + turnstileOrigin + "/turnstile/v0/api.js\" async defer></script>")
 	}
 	sb.WriteString("<div class=\"hf-actions\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
-	sb.WriteString("</form></div><script src=\"" + formScriptPath + "\" defer></script></body></html>")
+	sb.WriteString("</form></div>")
+	writeFormScript(&sb, preview)
+	sb.WriteString("</body></html>")
 
 	setPageSecurityHeaders(w, captcha)
+	if preview {
+		allowInlineFormScript(w)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(sb.String()))
 }
