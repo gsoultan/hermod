@@ -11,6 +11,8 @@ export interface FormDraft {
   form_description?: string;
   form_style: FormStyle;
   submit_label?: string;
+  /** The form's vhost, for options loaded from an API or a database. */
+  vhost?: string;
 }
 
 /** A phone's width in CSS pixels, an iPhone 15 or a mid-range Android. */

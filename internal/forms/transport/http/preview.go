@@ -26,6 +26,9 @@ const (
 	previewTTL      = 15 * time.Minute
 )
 
+// previewVHostKey keeps a preview's vhost beside its form settings.
+const previewVHostKey = "\x00vhost"
+
 type preview struct {
 	cfg     map[string]string
 	created time.Time
@@ -75,6 +78,9 @@ type previewRequest struct {
 	FormDescription string            `json:"form_description"`
 	FormStyle       json.RawMessage   `json:"form_style"`
 	SubmitLabel     string            `json:"submit_label"`
+	// VHost is the form's vhost: whose secrets and connections a field's
+	// loaded choices use.
+	VHost string `json:"vhost"`
 }
 
 // CreatePreview keeps an unsaved form for the builder to frame, and answers
@@ -90,6 +96,9 @@ func (h *FormHandler) CreatePreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the preview could not be read", code)
 		return
 	}
+	if !h.AllowConnectorVHost(w, r, req.VHost) {
+		return
+	}
 	fields, _ := json.Marshal(req.Fields)
 	cfg := map[string]string{
 		"fields":           string(fields),
@@ -97,6 +106,7 @@ func (h *FormHandler) CreatePreview(w http.ResponseWriter, r *http.Request) {
 		"form_description": req.FormDescription,
 		"form_style":       string(req.FormStyle),
 		"submit_label":     req.SubmitLabel,
+		previewVHostKey:    req.VHost,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"url": "/forms/_preview/" + h.previews.put(cfg)})
@@ -109,5 +119,5 @@ func (h *FormHandler) ServePreview(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.renderPage(w, r, "preview", "/api/forms/_preview", cfg, true)
+	h.renderPage(w, r, "preview", cfg[previewVHostKey], "/api/forms/_preview", cfg, true)
 }
