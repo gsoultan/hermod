@@ -138,6 +138,8 @@ find a claim that outruns the code, fix the claim.
 - [dashboard_history footprint](dashboard_history_footprint.md) — the only
   append-only table; measured 21 -> 14.08 MB/week/series, the env knobs that
   shrink it, and why ErrNotSupported is a storage decision.
+- [Form source](form_source.md) — also how long completed submissions are kept
+  (`form_submission_retention_days`, default 30) and why only completed ones go.
 - [Retention sweeps and trace growth](retention_sweep_and_trace_growth.md) —
   `time.ParseDuration` cannot read the UI's default `7d`, so the trace purge
   silently never ran and PostgreSQL grew 50 GB in hours.

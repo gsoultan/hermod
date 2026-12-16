@@ -7,6 +7,19 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Changed — completed form submissions are deleted after 30 days
+
+- **Form submissions used to be kept forever.** Every answer a form receives, uploaded files
+  included, is saved in the platform database's `form_submissions`, and nothing ever deleted a
+  row once its workflow had finished with it. The hourly retention sweep now deletes completed
+  submissions older than *Settings › Platform › Form Submission Retention (Days)*, default 30;
+  `0` keeps them forever. Pending and processing submissions are never deleted.
+- **On upgrade, the first sweeps delete every completed submission older than 30 days.** Set the
+  retention to `0` (or longer) before upgrading to keep them. The sweep deletes in batches of 100,
+  at most 50,000 an hour, so a large backlog is cleared over several hours. PostgreSQL reuses the
+  freed space but does not shrink its files; giving the disk back is `VACUUM FULL` or `pg_repack`.
+- New index `idx_form_submissions_status_ts` on SQL stores, and `(status, timestamp)` on MongoDB.
+
 ### Added — hermod-agent runs behind Cloudflare Tunnel, proxies and slow links
 
 - **hermod-agent can connect over `wss://`.** Cloudflare Tunnel public hostnames do not carry

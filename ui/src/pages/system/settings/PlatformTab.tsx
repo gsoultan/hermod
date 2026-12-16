@@ -78,6 +78,14 @@ export function PlatformTab({ ctx }: { ctx: SettingsController }) {
                   onChange={(val) => setNotifSettings({ ...notifSettings, logs_retention_days: Number(val) })}
                   description="0 means keep logs forever. Applies globally; workflows may override."
                 />
+                <NumberInput
+                  label="Form Submission Retention (Days)"
+                  placeholder="30"
+                  min={0}
+                  value={notifSettings.form_submission_retention_days}
+                  onChange={(val) => setNotifSettings({ ...notifSettings, form_submission_retention_days: Number(val) })}
+                  description="Answers your workflows have finished with, uploaded files included, are deleted after this many days. Answers not yet processed are always kept. 0 keeps them forever."
+                />
                 <Group justify="flex-end">
                   <Button variant="light" size="xs" onClick={() => saveNotifMutation.mutate(notifSettings)} loading={saveNotifMutation.isPending}>Save General Settings</Button>
                 </Group>

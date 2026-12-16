@@ -24,3 +24,12 @@
 - Style: style.go parses `form_style` through an allow-list into CSS variables; UI side is
   ui/src/components/forms/formStyle.ts. Preview: preview.go, in-memory, auth-only POST.
 - Live coverage: ui/__tests__/coverage/forms_e2e.spec.ts (FM1–FM5). Vite proxies /forms/ in dev.
+- Storage and retention: submissions sit in the platform DB `form_submissions` (uploads inline);
+  statuses pending → processing (Read) → completed (Ack). `Registry.purgeFormSubmissions`
+  (registry/form_submission_retention.go, from the hourly `purgeRetention`) deletes **completed**
+  rows older than `form_submission_retention_days` in `notification_settings` (Settings ›
+  Platform; missing/malformed/negative → 30, 0 → keep), via optional `storage.FormSubmissionPurger`
+  (SQL + MongoDB; Pebble and the worker API adapter skip). Batches of 100, ≤500 batches a sweep:
+  rows carry up to 10 MB each. SQL picks the batch through a derived table (`IN (SELECT id FROM
+  (... LIMIT ?) AS batch)`) because MySQL refuses LIMIT in an IN subquery. A row stuck in
+  `processing` (crash between Read and Ack) is never purged and never re-read: separate, open.
