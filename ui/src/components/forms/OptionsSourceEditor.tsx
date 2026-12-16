@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FormRow } from '@/components/common/FormRow';
 import {
   Alert, Badge, Button, Group, NumberInput, SegmentedControl, Select, Stack, TagsInput, Text, TextInput, Textarea,
 } from '@mantine/core';
@@ -139,12 +140,12 @@ export function OptionsSourceEditor({ options, source, onChange, vhost, connecti
             value={source?.items_path ?? ''}
             onChange={(e) => set({ items_path: e.target.value })}
           />
-          <Group grow gap="xs">
+          <FormRow>
             <TextInput label="Value field" description="What is saved" placeholder="id"
               value={source?.value_path ?? ''} onChange={(e) => set({ value_path: e.target.value })} />
             <TextInput label="Label field" description="What people see" placeholder="name"
               value={source?.label_path ?? ''} onChange={(e) => set({ label_path: e.target.value })} />
-          </Group>
+          </FormRow>
         </>
       )}
 
@@ -170,12 +171,12 @@ export function OptionsSourceEditor({ options, source, onChange, vhost, connecti
             value={source?.query ?? ''}
             onChange={(e) => set({ query: e.target.value })}
           />
-          <Group grow gap="xs">
+          <FormRow>
             <TextInput label="Value column" description="Empty: the first column" placeholder="id"
               value={source?.value_column ?? ''} onChange={(e) => set({ value_column: e.target.value })} />
             <TextInput label="Label column" description="Empty: the value" placeholder="name"
               value={source?.label_column ?? ''} onChange={(e) => set({ label_column: e.target.value })} />
-          </Group>
+          </FormRow>
         </>
       )}
 
