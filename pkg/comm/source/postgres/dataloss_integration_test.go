@@ -256,6 +256,23 @@ func (r *lossRig) drop() {
 	_, _ = r.db.ExecContext(ctx, "DROP TABLE IF EXISTS "+r.sink)
 }
 
+// dropSlotWhileDown drops the slot after kill, the way a person would. The
+// server learns of the killed process's connection on its own time, so its
+// walsender can hold the slot for a moment after kill returns, and a drop then
+// fails with 55006 (object_in_use). This used to fail the test on a slow
+// runner; wait until the slot is inactive instead of dropping straight away.
+func (r *lossRig) dropSlotWhileDown() {
+	r.t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for scalar(r.t, r.db, "SELECT active FROM pg_replication_slots WHERE slot_name = '"+r.slot+"'") != "false" {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("slot %s still active 30s after hermod was killed", r.slot)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	mustExec(r.t, r.db, `SELECT pg_drop_replication_slot($1)`, r.slot)
+}
+
 // start runs Hermod and waits for its slot.
 func (r *lossRig) start() {
 	r.t.Helper()
@@ -638,7 +655,7 @@ func TestDataLossSlotDroppedWhileDown(t *testing.T) {
 	r.insert(5)
 	r.expectAllArrive(30 * time.Second)
 	r.kill()
-	mustExec(t, r.db, `SELECT pg_drop_replication_slot($1)`, r.slot)
+	r.dropSlotWhileDown()
 	r.insert(5)
 	r.start()
 	r.expectGap(60 * time.Second)
@@ -653,7 +670,7 @@ func TestDataLossSlotDroppedAndHermodStateLost(t *testing.T) {
 	r.insert(5)
 	r.expectAllArrive(30 * time.Second)
 	r.kill()
-	mustExec(t, r.db, `SELECT pg_drop_replication_slot($1)`, r.slot)
+	r.dropSlotWhileDown()
 	r.insert(5)
 	_ = os.Remove(filepath.Join(r.dir, stateFile))
 	r.start()
