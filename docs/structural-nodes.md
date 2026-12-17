@@ -15,6 +15,7 @@ into several. The others are transformations (`type: "transformation"`,
 | Unflatten | `unflatten` | `{"a_b":1}` → `{"a":{"b":1}}` |
 | Explode | node type `explode` | one record per array element |
 | Parse Field | `parse_field` | JSON, CSV, XML or key=value text → structure |
+| Read File | `read_file` | an uploaded Excel, OpenDocument, CSV, TSV, JSON, XML, text or Word file → rows or text |
 | Template | `template_render` | Go text/template over the record → one field |
 | Field Diff (CDC) | `field_diff` | only the columns a change event changed |
 | Reference Lookup | `reference_lookup` | columns from a CSV/TSV/Excel file, by key |
@@ -74,6 +75,33 @@ anything is emitted.
   (internal or external) can happen; nesting is limited to 64 levels.
 - **kv**: `pairDelimiter` (empty means any run of spaces) and `kvSeparator`
   (`=`). Double-quoted values may contain the delimiter. Values stay text.
+
+## Read File
+
+Reads a file a record carries: a form submission's upload field (a list of
+`{name, type, size, sha256, data}` with `data` in base64), one such object, a
+base64 string or `data:` URL, plain text, or bytes. The step decodes the base64
+itself. Follow it with Explode on `rows` for one record per row.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `field` | required | The field holding the file, e.g. `after.price_list` |
+| `files` | `first` | `all` reads every file in the field; list results are joined and each object row gets `_file`, the file's name |
+| `format` | `auto` | `xlsx`, `ods`, `csv`, `tsv`, `json`, `ndjson`, `xml`, `text` or `docx`. Auto goes by the contents first (a zip's entries tell Excel, OpenDocument and Word apart, so a renamed workbook is still read as one), then the name, then the type; text that is not JSON or XML is read as text |
+| `sheet` | first sheet | Excel and OpenDocument: the sheet, by name |
+| `headerRow` | 1 | The row naming the columns; 0 for none, which gives lists of values. A blank name becomes `column_N`, a repeated one `name_N` |
+| `delimiter` | detected | CSV: `,` `;` tab or `\|`, whichever the first line has most of; `tsv` is always tab |
+| `typedCells` | on | Excel and OpenDocument numbers stay numbers, booleans booleans, dates ISO 8601 (a date alone when there is no time); off, every cell is the text the sheet shows. CSV cells are always text |
+| `skipEmptyRows` | on | Rows with no value are left out |
+| `targetField` | `rows` | Where the result goes |
+| `dropContents` | on | Removes `data` from each upload object read, so the record stays small; the name, type and size stay |
+| `maxSizeMB` | 10 (at most 64) | A bigger file fails the record |
+| `maxRows` | 10000 (at most 100000) | Rows below the header; more fail the record instead of passing part of the file |
+
+A zip-based file (Excel, OpenDocument, Word) whose entries would inflate past
+ten times `maxSizeMB` is refused before anything is inflated. PDF and the old
+binary `.xls`/`.doc` are refused with a reason; an XML document type is refused
+as in Parse Field. An upload field left empty gives `rows: []`.
 
 ## Template
 

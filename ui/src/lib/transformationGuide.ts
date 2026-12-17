@@ -311,6 +311,11 @@ const GUIDES: Record<string, TransformationGuide> = {
     what: 'Reads a text field holding JSON, CSV, XML or key=value pairs and replaces it with the structure inside.',
     firstStep: 'Pick the field and its format.',
   },
+  read_file: {
+    title: 'Read file',
+    what: 'Reads an uploaded file (Excel, OpenDocument, CSV, TSV, JSON, XML, text or Word) from a field, such as a form upload, into rows or text. It decodes the base64 itself.',
+    firstStep: 'Pick the upload field, then add Explode after it for one record per row.',
+  },
   template_render: {
     title: 'Template',
     what: 'Writes text built from the record’s fields — a message, a subject line, a key — into one field.',

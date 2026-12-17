@@ -96,6 +96,13 @@ Each answer is stored as its field's own kind of value:
 | Signature | a PNG data URL (at most 300 KB) |
 | Image, file | a list of `{name, type, size, sha256, data}`, `data` in base64 |
 
+To use what an uploaded file holds, add a **Read File** step after the source and point it at the
+upload field: it decodes the base64 itself and reads Excel (.xlsx), OpenDocument (.ods), CSV, TSV,
+JSON, JSON lines, XML, plain text and the text of a Word file (.docx) into `rows`; an **Explode**
+after it gives one record per row. An Excel, OpenDocument or Word file is detected by its contents,
+so it is accepted by a field that takes `application/zip` ("ZIP, DOCX, XLSX" in the builder). See
+[Structural nodes](structural-nodes.md#read-file).
+
 Keys the form does not ask for are dropped, except the query parameters listed in
 **Include Query Params**. **Extra Params** are added, and never replace a visitor's own answer.
 
