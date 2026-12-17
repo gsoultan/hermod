@@ -16,6 +16,8 @@ import { persistedSnapshot } from '../store/persistedSnapshot';
 
 const API_BASE = '/api';
 
+type SaveVars = { leaving?: boolean; stay?: boolean };
+
 type RefreshOutcome = { color: string; title: string; message: string; autoClose: number };
 
 /**
@@ -105,7 +107,10 @@ export function useWorkflowMutations(
   const saveMutation = useMutation({
     // leaving: the save was asked for on the way out of the editor, which
     // continues to wherever the operator was going instead of the list.
-    mutationFn: async (_vars?: { leaving?: boolean }) => {
+    // stay: the save happened behind the scenes while the operator is still
+    // building (a node's settings were submitted), so a new workflow reopens
+    // in the editor under the id it was just given instead of the list.
+    mutationFn: async (_vars?: SaveVars) => {
       const s = useWorkflowStore.getState();
       const payload = {
         name: s.name,
@@ -188,7 +193,15 @@ export function useWorkflowMutations(
       // answers with {{secret.NAME}} in its place; reload so the canvas holds
       // the reference, not the plaintext.
       if (!isNew) queryClient.invalidateQueries({ queryKey: ['workflow', id] });
-      if (isNew && !vars?.leaving) navigate({ to: '/workflows' });
+      if (!isNew || vars?.leaving) return;
+      const created = vars?.stay ? await createdId(data) : null;
+      if (created) {
+        // replace: /workflows/new must not stay in history, or Back would
+        // open a blank editor whose next save creates the workflow again.
+        navigate({ to: '/workflows/$id/edit', params: { id: created }, replace: true } as any);
+        return;
+      }
+      navigate({ to: '/workflows' });
     }
   });
 
@@ -433,8 +446,9 @@ export function useWorkflowMutations(
     setSelectedNode(null);
     queryClient.invalidateQueries({ queryKey: ['sources'] });
     queryClient.invalidateQueries({ queryKey: ['sinks'] });
-    // Auto-save workflow when a node configuration is saved to ensure state is consistent
-    saveMutation.mutate();
+    // Auto-save workflow when a node configuration is saved to ensure state is
+    // consistent. The operator is mid-build, so stay in the editor.
+    saveMutation.mutate({ stay: true });
   };
 
   return {
@@ -471,6 +485,17 @@ export async function saveExisting(url: string, payload: unknown): Promise<Respo
     }
     (err as { notified?: boolean }).notified = true;
     throw err;
+  }
+}
+
+/** The id the server gave a workflow it just created, or null. */
+async function createdId(res: unknown): Promise<string | null> {
+  if (!(res instanceof Response)) return null;
+  try {
+    const body = await res.clone().json();
+    return typeof body?.id === 'string' && body.id ? body.id : null;
+  } catch {
+    return null;
   }
 }
 
