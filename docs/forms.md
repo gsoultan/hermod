@@ -15,6 +15,50 @@ A **Form** source publishes a web form and feeds each submission into its workfl
   saving; a preview page cannot be submitted.
 - Embed it with an iframe of `/forms/<path>`, or post JSON to `/api/forms/<path>` from your own code.
 
+## Choices from an API or a database
+
+A dropdown, single choice or checkboxes field takes its options from one of three places, picked
+under **Options come from** in the field's settings:
+
+- **Typed in** (the default): the list you enter; each option is both what is saved and what is shown.
+- **API**: a GET or POST to an http(s) address. Set the path to the list in the JSON reply
+  (`data.items`; empty when the reply is the list), and in each item the **value field** (what is
+  saved, e.g. `id`) and the **label field** (what people see, e.g. `name`). Paths are dot paths;
+  a number picks a list entry (`rows.0.id`). Headers are written `Name: value`, one per line, and
+  may use `{{secret.NAME}}`.
+- **Database**: a saved SQL connection (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, Oracle) in
+  the form's own vhost, and one `SELECT`. Name the **value column** (empty: the first column) and
+  the **label column** (empty: the value).
+
+**Test** loads the options on the server and shows the first of them, or why they did not load.
+
+How it behaves:
+
+- The server loads the options when the page is drawn, and checks each answer against the same
+  options when the form is sent, so a value the source never offered is refused. The page shows
+  labels; the submission carries values.
+- Options are kept for **Refresh every** minutes (5 by default, up to a day). If a reload fails, the
+  last options that loaded stay in use for up to 24 hours. With none, the page says the question's
+  choices could not be loaded, and a submission is refused with "please try again shortly" (503)
+  rather than taken unchecked.
+- At most 1,000 options are kept, each value and label up to 500 characters; repeated values are
+  dropped.
+
+Safety:
+
+- The address, headers, body, connection and query stay on the server; the page and its visitors
+  see only the options. The error behind a failed load goes to the log, not to the visitor.
+- An API is called with a client that refuses loopback, link-local (including the cloud metadata
+  address `169.254.169.254`), unspecified and multicast addresses, checked on the address actually
+  dialled, after DNS and on every redirect. Private network addresses are allowed, since an
+  internal API is the ordinary case. The call has a 10 second limit and a 1 MB reply limit, and no
+  proxy from the environment. An address in an error is cut to its host, so a key in it is not shown.
+- A query must be a single statement that only reads; it runs in a read-only transaction that is
+  always rolled back. A connection in another vhost is reported as not found. A connection that also
+  serves CDC is allowed: the query runs once per refresh, not per message.
+- **Test** and **Preview** resolve the vhost's secrets and connections, so they need edit rights in
+  that vhost.
+
 ## Layout, rules and steps
 
 - **Width**: a field takes the full row or half of it (on a phone every field is full width).
@@ -51,6 +95,13 @@ Each answer is stored as its field's own kind of value:
 | Repeating group, table | a list of rows, each cell typed like its column |
 | Signature | a PNG data URL (at most 300 KB) |
 | Image, file | a list of `{name, type, size, sha256, data}`, `data` in base64 |
+
+To use what an uploaded file holds, add a **Read File** step after the source and point it at the
+upload field: it decodes the base64 itself and reads Excel (.xlsx), OpenDocument (.ods), CSV, TSV,
+JSON, JSON lines, XML, plain text and the text of a Word file (.docx) into `rows`; an **Explode**
+after it gives one record per row. An Excel, OpenDocument or Word file is detected by its contents,
+so it is accepted by a field that takes `application/zip` ("ZIP, DOCX, XLSX" in the builder). See
+[Structural nodes](structural-nodes.md#read-file).
 
 Keys the form does not ask for are dropped, except the query parameters listed in
 **Include Query Params**. **Extra Params** are added, and never replace a visitor's own answer.

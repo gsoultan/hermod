@@ -175,7 +175,7 @@ func answerFor(f FormField, v any, maxText int) (any, error) {
 }
 
 func offeredOption(f FormField, s string) (any, error) {
-	if len(f.Options) > 0 && !slices.Contains(f.Options, s) {
+	if !f.offers(s) {
 		return nil, answerErr(f, "choose one of the options offered")
 	}
 	return s, nil
@@ -306,7 +306,7 @@ func choices(f FormField, v any) ([]string, error) {
 		return nil, answerErr(f, "choose from the options offered")
 	}
 	for _, p := range picked {
-		if len(f.Options) > 0 && !slices.Contains(f.Options, p) {
+		if !f.offers(p) {
 			return nil, answerErr(f, "choose from the options offered")
 		}
 	}

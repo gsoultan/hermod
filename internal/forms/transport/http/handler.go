@@ -12,13 +12,16 @@ package http
 
 import (
 	"github.com/gsoultan/hermod/internal/api/handlers"
+	"github.com/gsoultan/hermod/internal/forms/options"
 )
 
 type FormHandler struct {
 	*handlers.Handler
 	previews *previewStore
+	options  *options.Resolver
 }
 
 func NewFormHandler(h *handlers.Handler) *FormHandler {
-	return &FormHandler{Handler: h, previews: newPreviewStore()}
+	link := registryLink{h: h}
+	return &FormHandler{Handler: h, previews: newPreviewStore(), options: options.NewResolver(link, link)}
 }

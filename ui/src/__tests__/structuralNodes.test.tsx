@@ -13,6 +13,7 @@ import {
 import { FlattenConfig } from '@/components/workflow/Transformation/configs/structure/FlattenConfig'
 import { ExplodeConfig } from '@/components/workflow/Transformation/configs/structure/ExplodeConfig'
 import { ParseFieldConfig } from '@/components/workflow/Transformation/configs/structure/ParseFieldConfig'
+import { ReadFileConfig, insertExplodeAfter, uploadFieldPaths } from '@/components/workflow/Transformation/configs/structure/ReadFileConfig'
 import { TemplateRenderConfig } from '@/components/workflow/Transformation/configs/structure/TemplateRenderConfig'
 import { FieldDiffConfig } from '@/components/workflow/Transformation/configs/structure/FieldDiffConfig'
 import { ReferenceLookupConfig } from '@/components/workflow/Transformation/configs/structure/ReferenceLookupConfig'
@@ -66,6 +67,7 @@ describe('structural nodes in the palette', () => {
     ['unflatten', 'transformation', 'Structure & Parsing'],
     ['explode', 'explode', 'Structure & Parsing'],
     ['parse_field', 'transformation', 'Structure & Parsing'],
+    ['read_file', 'transformation', 'Structure & Parsing'],
     ['template_render', 'transformation', 'Structure & Parsing'],
     ['field_diff', 'transformation', 'Structure & Parsing'],
     ['reference_lookup', 'transformation', 'Advanced Transformations'],
@@ -119,6 +121,54 @@ describe('structural node editors', () => {
     await user.click(screen.getByLabelText('CSV'))
     await user.type(screen.getByRole('textbox', { name: /headers/i }), 'id,name')
     expect(config()).toMatchObject({ field: 'raw', format: 'csv', headers: 'id,name' })
+  })
+
+  it('read_file saves the file field, which files, the format and its table settings', async () => {
+    const config = renderEditor(ReadFileConfig)
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('combobox', { name: /file field/i }), 'after.price_list')
+    await user.click(screen.getByLabelText(/every file/i))
+    expect(screen.getByRole('textbox', { name: /sheet/i })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /csv delimiter/i })).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: /sheet/i }), 'Prices')
+    await user.type(screen.getByRole('textbox', { name: /header row/i }), '0')
+    await user.click(screen.getByRole('switch', { name: /keep cell types/i }))
+    await user.click(screen.getByRole('switch', { name: /drop the file/i }))
+    expect(config()).toMatchObject({
+      field: 'after.price_list', files: 'all', sheet: 'Prices', headerRow: '0',
+      typedCells: false, dropContents: false,
+    })
+  })
+
+  it('read_file hides the table settings for a format that has no rows', async () => {
+    renderEditor(ReadFileConfig, {}, { format: 'docx' })
+    expect(screen.queryByRole('textbox', { name: /sheet/i })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /header row/i })).toBeNull()
+  })
+
+  it('read_file finds the upload fields in the incoming record', () => {
+    const file = { name: 'a.xlsx', type: 'application/zip', size: 3, data: 'UEsD' }
+    expect(uploadFieldPaths({ price_list: [file], note: 'x', after: { cv: [file] } })).toEqual(['price_list', 'after.cv'])
+  })
+
+  it('read_file adds an Explode after itself, taking over its outgoing edges', () => {
+    const nodes: any[] = [
+      { id: 'r', type: 'transformation', position: { x: 0, y: 0 }, data: { transType: 'read_file' } },
+      { id: 's', type: 'sink', position: { x: 300, y: 0 }, data: {} },
+    ]
+    const edges: any[] = [{ id: 'e1', source: 'r', target: 's', type: 'live' }]
+    const out = insertExplodeAfter(nodes, edges, 'r', 'rows')
+    expect(out.node).toMatchObject({ type: 'explode', data: { type: 'explode', arrayPath: 'rows', mode: 'merge' } })
+    expect(out.edges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'r', target: out.node.id }),
+        expect.objectContaining({ source: out.node.id, target: 's' }),
+      ]),
+    )
+    expect(out.edges.find((e: any) => e.source === 'r' && e.target === 's')).toBeUndefined()
+    // The sink moves over: left where it was, the new node covered it.
+    expect(out.nodes.find((n: any) => n.id === 's')?.position.x).toBe(580)
+    expect(out.node.position.x).toBe(280)
   })
 
   it('template_render saves the template, target and strict mode', async () => {

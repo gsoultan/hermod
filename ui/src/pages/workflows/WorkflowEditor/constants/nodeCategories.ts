@@ -97,6 +97,7 @@ export const NODE_CATEGORIES = [
       { type: 'transformation', refId: 'new', label: 'Unflatten', subType: 'unflatten', icon: IconStack2, color: 'cyan', description: 'Joined keys back to nested objects' },
       { type: 'explode', refId: 'new', label: 'Explode', subType: 'explode', icon: IconArrowsMaximize, color: 'cyan', description: 'One record per array element, other fields kept' },
       { type: 'transformation', refId: 'new', label: 'Parse Field', subType: 'parse_field', icon: IconBraces, color: 'cyan', description: 'Parse JSON, CSV, XML or key=value text' },
+      { type: 'transformation', refId: 'new', label: 'Read File', subType: 'read_file', icon: IconFileSpreadsheet, color: 'cyan', description: 'Read an uploaded Excel, CSV, JSON, XML, text or Word file into rows' },
       { type: 'transformation', refId: 'new', label: 'Template', subType: 'template_render', icon: IconTemplate, color: 'cyan', description: 'Render a text template into a field' },
       { type: 'transformation', refId: 'new', label: 'Field Diff (CDC)', subType: 'field_diff', icon: IconGitCompare, color: 'cyan', description: 'Only the columns a change event changed' },
     ]

@@ -19,6 +19,21 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   at most 50,000 an hour, so a large backlog is cleared over several hours. PostgreSQL reuses the
   freed space but does not shrink its files; giving the disk back is `VACUUM FULL` or `pg_repack`.
 - New index `idx_form_submissions_status_ts` on SQL stores, and `(status, timestamp)` on MongoDB.
+### Added — Read File: use what a form's uploaded file holds
+
+- **A new Read File step** (Structure & Parsing) reads a file a record carries — a form's upload
+  field, one upload object, base64, a `data:` URL, text or bytes — and decodes the base64 itself.
+  It reads Excel (.xlsx), OpenDocument sheets (.ods), CSV, TSV, JSON, JSON lines, XML, plain text
+  and the text of Word files (.docx). The format is detected from the contents first, then the name
+  and type, so a renamed workbook is still read as one. Spreadsheets give one object per row, keyed
+  by the header row, with numbers, booleans and dates (ISO 8601) kept; Explode after it sends one
+  record per row, and the editor adds that Explode with one button.
+- **Bounded and streaming.** A file is at most 10 MB by default (64 MB at most) and 10,000 rows
+  (100,000 at most); a zip-based file may inflate to ten times the size limit and never past
+  256 MB, checked before anything inflates; cells, cell text and Word text are capped. Excel is
+  read by a streaming scanner rather than an object model: 10,000 rows take 26 ms and 5.5 MB where
+  the library took 410 ms and 105 MB. The base64 is dropped from the record once read. PDF and the
+  old binary .xls/.doc are refused with a reason. Fuzzed for panics across every format.
 
 ### Added — hermod-agent runs behind Cloudflare Tunnel, proxies and slow links
 

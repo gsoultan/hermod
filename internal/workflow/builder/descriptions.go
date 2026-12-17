@@ -178,6 +178,10 @@ var descriptions = map[string]string{
 		`{"operation":"within","latField","lonField","polygon":"<GeoJSON Polygon or MultiPolygon>","targetField":"inside"}.`,
 	"transformation:parse_field": `Parses a text field into structure. config: {"field","format":"json|csv|xml|kv",` +
 		`"targetField","delimiter","headers","hasHeader","pairDelimiter","kvSeparator"}. csv gives an array of rows.`,
+	"transformation:read_file": `Reads an uploaded file (a form upload field, an upload object, base64, text ` +
+		`or bytes) into rows or text. config: {"field":"after.attachment","files":"first|all","format":"auto|xlsx|ods|` +
+		`csv|tsv|json|ndjson|xml|text|docx","sheet","headerRow":1,"delimiter","typedCells":true,"skipEmptyRows":true,` +
+		`"targetField":"rows","dropContents":true,"maxSizeMB":10,"maxRows":10000}. Follow with explode for one record per row.`,
 	"transformation:reference_lookup": `Enriches from a CSV, TSV or Excel file held in memory and re-read when it ` +
 		`changes. config: {"filePath":"<uploaded file path>","sheet","keyColumn":"code","keyField":"country_code",` +
 		`"columns":"name,region","targetField","onMiss":"passthrough|fail|default","defaultValue"}.`,

@@ -7,6 +7,7 @@ import { GrpcCallGuide } from './GrpcCallGuide';
 import { ResponseModeFields, RESPONSE_MODE_SYNC } from './ResponseModeFields';
 import { GRPC_EXAMPLE_PATH } from './grpcContract';
 import { FormLayoutBuilder } from '../../forms/FormLayoutBuilder';
+import type { OptionConnection } from '../../forms/OptionsSourceEditor';
 import { formFieldsFromConfig } from '../../forms/formFields';
 import { formStyleFromConfig } from '../../forms/formStyle';
 import { FormSourceSettings } from './FormSourceSettings';
@@ -16,6 +17,9 @@ interface OtherSourceConfigProps {
   config: Record<string, any>;
   updateConfig: (key: string, value: any) => void;
   sourceType: string;
+  /** The source's vhost and the saved connections, for a form's loaded options. */
+  vhost?: string;
+  allSources?: OptionConnection[];
 }
 
 /** Who sends to a webhook source: anyone, or a mimir-server's webhook (internal/webhooks/transport/http/mimir.go). */
@@ -42,7 +46,7 @@ export const MIMIR_EVENTS = [
 const eventsOf = (text: unknown): string[] =>
   typeof text === 'string' && text.trim() ? text.split(',').map((e) => e.trim()).filter(Boolean) : [];
 
-export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSourceConfigProps) {
+export function OtherSourceConfig({ config, updateConfig, sourceType, vhost, allSources }: OtherSourceConfigProps) {
   const [builderOpened, setBuilderOpened] = useState(false);
   const mimir = sourceType === 'webhook' && config.preset === 'mimir';
 
@@ -166,6 +170,8 @@ export function OtherSourceConfig({ config, updateConfig, sourceType }: OtherSou
               initialDescription={config.form_description}
               initialStyle={formStyleFromConfig(config.form_style)}
               submitLabel={config.submit_label}
+              vhost={vhost}
+              connections={allSources}
               onApply={(fields, title, description, style) => {
                 updateConfig('fields', fields);
                 if (title) updateConfig('form_title', title);

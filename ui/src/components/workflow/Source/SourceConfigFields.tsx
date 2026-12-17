@@ -190,6 +190,8 @@ export const SourceConfigFields: FC<SourceConfigFieldsProps> = ({
       config={source.config} 
       updateConfig={updateConfig} 
       sourceType={source.type} 
+      vhost={source.vhost}
+      allSources={allSources}
     />
   );
 };

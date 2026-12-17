@@ -373,6 +373,10 @@ find a claim that outruns the code, fix the claim.
   last change read (SQL Server cleanup, purged MySQL binlog, lost PostgreSQL
   slot) stops the flow with `error:changes_missing` until a person re-reads or
   accepts the gap; acceptance is recorded as `gap_accepted_lsn` = `Key()`.
+- [Read File step](read_file_step.md) — reads a form upload (or any base64,
+  text or bytes) as Excel, ODS, CSV/TSV, JSON/NDJSON, XML, text or Word text;
+  contents decide the format; Excel is a streaming scanner, not tealeg; zip
+  inflation, rows, cells and text are capped; base64 dropped once read.
 - [hermod-agent](hermod_agent.md) — the separate device data agent: spool,
   framing, serial/TCP/UDP/Modbus/HID readers, detection, mDNS and opt-in
   subnet discovery, commands, self-update, uplink stream. It may link only

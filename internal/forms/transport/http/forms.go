@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod/internal/api/handlers"
+	"github.com/gsoultan/hermod/internal/forms/options"
 	"github.com/gsoultan/hermod/internal/storage"
 	sourceform "github.com/gsoultan/hermod/pkg/comm/source/form"
 	"golang.org/x/text/cases"
@@ -32,24 +33,27 @@ import (
 type FormField struct {
 	ID string `json:"id"`
 	// Input fields
-	Name            string   `json:"name"`
-	Label           string   `json:"label"`
-	Type            string   `json:"type"`
-	Required        bool     `json:"required"`
-	Options         []string `json:"options"`
-	Placeholder     string   `json:"placeholder"`
-	Help            string   `json:"help"`
-	NumberKind      string   `json:"number_kind"`
-	Render          string   `json:"render"`
-	VerifyEmail     bool     `json:"verify_email"`
-	RejectIfInvalid bool     `json:"reject_if_invalid"`
-	Min             float64  `json:"min"`
-	Max             float64  `json:"max"`
-	Step            float64  `json:"step"`
-	StartLabel      string   `json:"start_label"`
-	MinLength       int      `json:"min_length"`
-	MaxLength       int      `json:"max_length"`
-	Rows            int      `json:"rows"`
+	Name     string   `json:"name"`
+	Label    string   `json:"label"`
+	Type     string   `json:"type"`
+	Required bool     `json:"required"`
+	Options  []string `json:"options"`
+	// OptionsSource loads a choice field's options from an API or a database
+	// instead of Options; see internal/forms/options.
+	OptionsSource   *options.Source `json:"options_source,omitempty"`
+	Placeholder     string          `json:"placeholder"`
+	Help            string          `json:"help"`
+	NumberKind      string          `json:"number_kind"`
+	Render          string          `json:"render"`
+	VerifyEmail     bool            `json:"verify_email"`
+	RejectIfInvalid bool            `json:"reject_if_invalid"`
+	Min             float64         `json:"min"`
+	Max             float64         `json:"max"`
+	Step            float64         `json:"step"`
+	StartLabel      string          `json:"start_label"`
+	MinLength       int             `json:"min_length"`
+	MaxLength       int             `json:"max_length"`
+	Rows            int             `json:"rows"`
 	// Uploads (image and file fields)
 	Accept    []string `json:"accept"` // MIME types; empty takes the type's defaults
 	MaxSizeMB int      `json:"max_size_mb"`
@@ -72,6 +76,10 @@ type FormField struct {
 	// Layout-only content
 	Content string `json:"content"` // for heading/text_block
 	Level   int    `json:"level"`   // 1..3 for heading
+
+	// Set when the page is drawn or a submission checked, never saved.
+	loaded     []options.Option
+	loadFailed bool
 }
 
 // HandleForm receives form submissions (JSON, x-www-form-urlencoded, or multipart)
@@ -85,6 +93,8 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 	// an unguessable link the builder frames.
 	mux.Handle("POST /api/form-preview", h.EditorOnly(h.CreatePreview))
 	mux.HandleFunc("GET /forms/_preview/{id}", h.ServePreview)
+	// The builder's Test button for a field whose choices are loaded.
+	mux.Handle("POST /api/form-options/test", h.EditorOnly(h.TestOptions))
 }
 
 func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +120,8 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 	}
 	fullPath := sourceform.CanonicalPath(path)
 
-	sourceID, srcCfg := h.formSource(r, fullPath)
+	src := h.formSource(r, fullPath)
+	sourceID, srcCfg := src.ID, map[string]string(src.Config)
 	if sourceID == "" {
 		sendErr("Form not found", http.StatusNotFound)
 		return
@@ -166,6 +177,14 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 				"fields cannot be checked", http.StatusInternalServerError)
 			return
 		}
+	}
+
+	// A field's choices loaded from an API or a database are what its answer
+	// is checked against.
+	fields, err = h.loadChoices(r.Context(), src.VHost, fields, true)
+	if err != nil {
+		sendErr(err.Error(), http.StatusServiceUnavailable)
+		return
 	}
 
 	// A field its rule hides was not asked: none of its checks apply, and
@@ -237,18 +256,19 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "dispatched", "id": msgID})
 }
 
-// formSource finds the form source served at a canonical path.
-func (h *FormHandler) formSource(r *http.Request, fullPath string) (string, map[string]string) {
+// formSource finds the form source served at a canonical path; its ID is
+// empty when there is none.
+func (h *FormHandler) formSource(r *http.Request, fullPath string) storage.Source {
 	sources, _, err := h.Storage.ListSources(r.Context(), storage.CommonFilter{})
 	if err != nil {
-		return "", nil
+		return storage.Source{}
 	}
 	for _, src := range sources {
 		if src.Type == "form" && sourceform.CanonicalPath(src.Config["path"]) == fullPath {
-			return src.ID, src.Config
+			return src
 		}
 	}
-	return "", nil
+	return storage.Source{}
 }
 
 // ServeFormPage renders a public HTML form for a configured form source path.
@@ -260,12 +280,12 @@ func (h *FormHandler) ServeFormPage(w http.ResponseWriter, r *http.Request) {
 	}
 	fullPath := sourceform.CanonicalPath(path)
 
-	sourceID, cfg := h.formSource(r, fullPath)
-	if sourceID == "" {
+	src := h.formSource(r, fullPath)
+	if src.ID == "" {
 		http.NotFound(w, r)
 		return
 	}
-	h.renderPage(w, r, sourceID, fullPath, cfg, false)
+	h.renderPage(w, r, src.ID, src.VHost, fullPath, src.Config, false)
 }
 
 // writeHead opens the page: its styles, then the card's logo, title and
@@ -288,7 +308,7 @@ func (h *FormHandler) writeHead(sb *strings.Builder, title, description string, 
 
 // renderPage draws a form. A preview draws the same page with nothing to
 // post it with: no token, and a script that stops the submit.
-func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceID, fullPath string, cfg map[string]string, preview bool) {
+func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceID, vhost, fullPath string, cfg map[string]string, preview bool) {
 	title := cmp.Or(cfg["form_title"], cfg["title"], "Submit Form")
 	description := cmp.Or(cfg["form_description"], cfg["description"])
 
@@ -302,6 +322,7 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 			return
 		}
 	}
+	fields, _ = h.loadChoices(r.Context(), vhost, fields, false)
 
 	// The token that proves the form was sent from this page, and when it was
 	// served. It travels in the form rather than in cookies, which a browser
@@ -339,9 +360,14 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 		sb.WriteString("<script src=\"" + turnstileOrigin + "/turnstile/v0/api.js\" async defer></script>")
 	}
 	sb.WriteString("<div class=\"hf-actions\"><button type=\"submit\">" + h.HtmlEscape(submitLabel) + "</button></div>")
-	sb.WriteString("</form></div><script src=\"" + formScriptPath + "\" defer></script></body></html>")
+	sb.WriteString("</form></div>")
+	writeFormScript(&sb, preview)
+	sb.WriteString("</body></html>")
 
 	setPageSecurityHeaders(w, captcha)
+	if preview {
+		allowInlineFormScript(w)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(sb.String()))
 }
@@ -517,27 +543,35 @@ func (h *FormHandler) RenderField(f FormField) string {
 		}
 		sb.WriteString("<input type=\"file\" accept=\"" + h.HtmlEscape(strings.Join(accept, ",")) + "\" id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + multiple + requiredAttr + "/>")
 	case "multiple":
+		if f.loadFailed {
+			sb.WriteString(choicesUnavailable)
+			break
+		}
 		if f.Render == "checkbox" {
-			for _, opt := range f.Options {
-				sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" name=\"" + name + "\" value=\"" + h.HtmlEscape(opt) + "\"> " + h.HtmlEscape(opt) + "</label>")
+			for _, opt := range f.choices() {
+				sb.WriteString("<label class=\"choice\"><input type=\"checkbox\" name=\"" + name + "\" value=\"" + h.HtmlEscape(opt.Value) + "\"> " + h.HtmlEscape(opt.Label) + "</label>")
 			}
 			break
 		}
 		sb.WriteString("<select multiple id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
-		for _, opt := range f.Options {
-			sb.WriteString("<option value=\"" + h.HtmlEscape(opt) + "\">" + h.HtmlEscape(opt) + "</option>")
+		for _, opt := range f.choices() {
+			sb.WriteString("<option value=\"" + h.HtmlEscape(opt.Value) + "\">" + h.HtmlEscape(opt.Label) + "</option>")
 		}
 		sb.WriteString("</select>")
 	case "one":
+		if f.loadFailed {
+			sb.WriteString(choicesUnavailable)
+			break
+		}
 		if f.Render == "radio" {
-			for _, opt := range f.Options {
-				sb.WriteString("<label class=\"choice\"><input type=\"radio\" name=\"" + h.HtmlEscape(f.Name) + "\" value=\"" + h.HtmlEscape(opt) + "\"" + requiredAttr + ">" + h.HtmlEscape(opt) + "</label>")
+			for _, opt := range f.choices() {
+				sb.WriteString("<label class=\"choice\"><input type=\"radio\" name=\"" + h.HtmlEscape(f.Name) + "\" value=\"" + h.HtmlEscape(opt.Value) + "\"" + requiredAttr + ">" + h.HtmlEscape(opt.Label) + "</label>")
 			}
 		} else {
 			sb.WriteString("<select id=\"" + h.HtmlEscape(f.Name) + "\" name=\"" + h.HtmlEscape(f.Name) + "\"" + requiredAttr + ">")
 			sb.WriteString("<option value=\"\" disabled selected>Select…</option>")
-			for _, opt := range f.Options {
-				sb.WriteString("<option value=\"" + h.HtmlEscape(opt) + "\">" + h.HtmlEscape(opt) + "</option>")
+			for _, opt := range f.choices() {
+				sb.WriteString("<option value=\"" + h.HtmlEscape(opt.Value) + "\">" + h.HtmlEscape(opt.Label) + "</option>")
 			}
 			sb.WriteString("</select>")
 		}
@@ -562,6 +596,9 @@ func (h *FormHandler) RenderField(f FormField) string {
 	sb.WriteString("</div>")
 	return sb.String()
 }
+
+// choicesUnavailable stands in for a choice field whose choices did not load.
+const choicesUnavailable = "<p class=\"help hf-unavailable\" role=\"alert\">The choices for this question could not be loaded. Please try again later.</p>"
 
 // formValue is what one posted key carries: its value, or every value when
 // the browser sent several, as a multiple-choice question does for each

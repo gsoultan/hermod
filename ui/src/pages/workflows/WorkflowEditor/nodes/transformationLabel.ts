@@ -35,6 +35,7 @@ export function transformationLabel(transType: string | undefined): string {
     case 'flatten': return 'Flatten';
     case 'unflatten': return 'Unflatten';
     case 'parse_field': return 'Parse Field';
+    case 'read_file': return 'Read File';
     case 'template_render': return 'Template';
     case 'field_diff': return 'Field Diff';
     case 'reference_lookup': return 'Reference Lookup';
