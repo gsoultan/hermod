@@ -24,7 +24,7 @@
  *     the newest row and take the true branch. Before, Preview read the list
  *     as {"0": row} and went false, and Test was refused.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import {
   api,
   Cleanup,

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { E2E_USER, E2E_PASS } from './support/auth';
 
 /**

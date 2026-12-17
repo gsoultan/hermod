@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { apiBaseURL } from '../../scripts/dev-ports';
 import {
   api, apiRaw, Cleanup, createSink, createSource, createWorkflow, login, Receiver, stamp, startWorkflow,

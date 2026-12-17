@@ -9,7 +9,7 @@
  * the sample must not make the server fail (a 4xx naming a missing setting is
  * an answer; a 5xx or a crash is a defect).
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { PALETTE, type PaletteItem } from './catalog';
 import { expectNoErrorPage, login, settle, watchErrors } from './helpers';
 import { paletteItem } from '../support/palette';

@@ -13,7 +13,7 @@
  * delete are covered by workflow_surface_e2e, simulation_path_e2e and
  * workflow_export_import_e2e; this spec does not repeat them.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { acceptConfirm } from '../support/confirm';
 import {
   api,

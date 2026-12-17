@@ -11,7 +11,7 @@
  * the first attempt already changed. Each scenario is listed in
  * docs/testing/e2e-scenarios.md under D.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { asUser, openBoth, PROD_URL, STAGING_URL, VHOST, type Instance } from './env';
 import { Receiver } from '../coverage/helpers';
 

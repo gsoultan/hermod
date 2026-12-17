@@ -18,7 +18,7 @@
  * their own servers or accounts and are not run live here; the integration
  * job in CI covers the databases it can start.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';

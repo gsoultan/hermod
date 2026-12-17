@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom'
+import { format } from 'node:util'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { useSessionStore, type SessionUser } from '@/auth/session'
@@ -139,3 +140,40 @@ if (typeof (globalThis as any).ResizeObserver === 'undefined') {
     disconnect() {}
   }
 }
+
+// ---------------------------------------------------------------------------
+// A console.error fails the test that caused it.
+//
+// React reports what it finds wrong with a page through console.error: a
+// <div> inside a <p>, a list without keys, an unknown DOM prop, an update to
+// an unmounted component. Those are UI defects, and a passing suite used to
+// print them and carry on. Now they fail the test.
+//
+// Exempt: React's "not wrapped in act(...)" warning. It is about when a test
+// asserts, not about the page, so it says nothing about what users see.
+//
+// A test that expects an error (an error boundary test, say) mocks
+// console.error itself with vi.spyOn(console, 'error'), which replaces this
+// wrapper for that test.
+// ---------------------------------------------------------------------------
+const IGNORED_CONSOLE_ERRORS = [/not wrapped in act\(/]
+const realConsoleError = console.error
+let consoleErrors: string[] = []
+
+beforeEach(() => {
+  consoleErrors = []
+  console.error = (...args: unknown[]) => {
+    const text = format(...args)
+    if (!IGNORED_CONSOLE_ERRORS.some((re) => re.test(text))) consoleErrors.push(text)
+    realConsoleError(...args)
+  }
+})
+
+afterEach(() => {
+  console.error = realConsoleError
+  if (consoleErrors.length > 0) {
+    const found = consoleErrors.map((e) => e.slice(0, 2000)).join('\n---\n')
+    consoleErrors = []
+    throw new Error(`console.error was called during this test:\n${found}`)
+  }
+})
