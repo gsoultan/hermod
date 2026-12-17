@@ -107,3 +107,15 @@ countdown to the next one. See [live_run_progress](live_run_progress.md).
 - Measure it in a browser: `ui/__tests__/support/scroll.ts`
   (`expectScrollsToEnd`) asserts a list overflows, scrolls, and shows its last
   item uncut by any clipping ancestor; `run_panel_scroll_e2e.spec.ts` uses it.
+
+## Saving a new workflow: where the editor goes next
+`useWorkflowMutations`' save takes `{ leaving?, stay? }`. On a workflow that is
+not saved yet (`/workflows/new`) the first save creates it, and then:
+- toolbar Save opens the workflow list;
+- the save-on-leave prompt (`leaving`) does not navigate: the operator already
+  chose a destination;
+- a node's settings submitted in the editor auto-save with `stay`, which reopens
+  the editor at `/workflows/$id/edit` on the id from the POST reply, with
+  `replace` so Back cannot reach a blank `/new` whose save would create the
+  workflow again. It used to open the list after the first source was added.
+  `newWorkflowStaysInEditor.test.tsx` guards it.

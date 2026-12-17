@@ -23,3 +23,7 @@ need `HERMOD_INTEGRATION=1` and `POSTGRES_DSN` / `MYSQL_DSN`.
   hang. MySQL: binlog position confirmed mid-transaction and by the highest ack (now the
   `ackQueue`, resuming only at `OnPosSynced` safe points), initial load skipped after a crash,
   purge or failover during an outage only failing inside canal, init hang on a partition.
+- After `r.kill()` the server's walsender can hold the slot for a moment (it learns of the
+  dead connection on its own time), so a drop right away fails with 55006 (object_in_use).
+  Drop a slot "while Hermod is down" through `r.dropSlotWhileDown()`, which waits for
+  `active = false` first; never `pg_drop_replication_slot` straight after `kill`.
