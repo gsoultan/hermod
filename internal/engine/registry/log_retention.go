@@ -25,18 +25,26 @@ const defaultLogRetentionDays = 30
 // Platform, saved with the notification settings. 0 keeps logs forever.
 //
 // Nothing read it before, so every log was kept 30 days whatever was chosen.
-// Anything missing or malformed falls back to 30 rather than to 0: a typo must
-// neither stop the purge nor delete everything.
 func globalLogRetentionDays(ctx context.Context, store storage.Storage) int {
+	return platformRetentionDays(ctx, store, "logs_retention_days", defaultLogRetentionDays)
+}
+
+// platformRetentionDays reads one number of days from the settings saved in
+// Settings > Platform. Anything missing, malformed or negative is the
+// fallback rather than 0: a typo must neither stop a purge nor delete
+// everything.
+func platformRetentionDays(ctx context.Context, store storage.Storage, field string, fallback int) int {
 	raw, err := store.GetSetting(ctx, "notification_settings")
 	if err != nil || raw == "" {
-		return defaultLogRetentionDays
+		return fallback
 	}
-	var s struct {
-		Days *int `json:"logs_retention_days"`
+	var s map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &s) != nil {
+		return fallback
 	}
-	if json.Unmarshal([]byte(raw), &s) != nil || s.Days == nil || *s.Days < 0 {
-		return defaultLogRetentionDays
+	var days *int
+	if json.Unmarshal(s[field], &days) != nil || days == nil || *days < 0 {
+		return fallback
 	}
-	return *s.Days
+	return *days
 }

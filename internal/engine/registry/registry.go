@@ -634,6 +634,7 @@ func (r *Registry) purgeRetention() {
 
 	r.purgeMLPredictionLogs(ctx, store, logStore)
 	r.purgeDeadLetters(ctx, store)
+	r.purgeFormSubmissions(ctx, store)
 
 	// Taken before the read: a workflow created after this moment may be
 	// missing from the list, so its traces must not be swept as an orphan's.

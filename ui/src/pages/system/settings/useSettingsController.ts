@@ -104,6 +104,7 @@ export function useSettingsController() {
     webhook_url: '',
     base_url: '',
     logs_retention_days: 30,
+    form_submission_retention_days: 30,
     panmail_url: '',
     panmail_api_key: '',
     panmail_provider_id: '',

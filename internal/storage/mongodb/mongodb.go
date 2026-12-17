@@ -231,7 +231,7 @@ func (s *mongoStorage) Ping(ctx context.Context) error {
 
 func (s *mongoStorage) Init(ctx context.Context) error {
 	// Create indexes
-	collections := []string{"sources", "sinks", "users", "vhosts", "workflows", "workers", "logs", "settings", "audit_logs", "webhook_requests", "schemas", "message_traces", "workflow_versions", "ml_prediction_logs", mlJobsCollection, mlJobResultsCollection, mlBlobsCollection, deadLettersCollection, "suspended_messages"}
+	collections := []string{"sources", "sinks", "users", "vhosts", "workflows", "workers", "logs", "settings", "audit_logs", "webhook_requests", "schemas", "message_traces", "workflow_versions", "ml_prediction_logs", mlJobsCollection, mlJobResultsCollection, mlBlobsCollection, deadLettersCollection, "suspended_messages", "form_submissions"}
 
 	for _, collName := range collections {
 		coll := s.db.Collection(collName)
@@ -335,6 +335,11 @@ func (s *mongoStorage) Init(ctx context.Context) error {
 				mongo.IndexModel{Keys: bson.D{{Key: "timestamp", Value: -1}}},
 				mongo.IndexModel{Keys: bson.D{{Key: "user_id", Value: 1}}},
 				mongo.IndexModel{Keys: bson.D{{Key: "entity_type", Value: 1}, {Key: "entity_id", Value: 1}}},
+			)
+		case "form_submissions":
+			// Retention deletes completed submissions oldest first.
+			indexModels = append(indexModels,
+				mongo.IndexModel{Keys: bson.D{{Key: "status", Value: 1}, {Key: "timestamp", Value: 1}}},
 			)
 		case "webhook_requests":
 			indexModels = append(indexModels,

@@ -121,6 +121,17 @@ can post to the form's URL:
 
 An answer that breaks a rule is refused with `400` and a message naming the field.
 
+## Where submissions are kept
+
+Each submission, uploaded files included (base64, with name, type, size and sha256), is saved in
+Hermod's platform database before the workflow reads it, and reaches the workflow at
+`after.<field>`. To keep a file, write it out in a later step, for example to S3 or a database.
+
+A submission's workflow marks it completed once it has finished with it. An hourly sweep deletes
+completed submissions older than **Settings › Platform › Form Submission Retention (Days)**
+(default 30; `0` keeps them forever), oldest first, at most 50,000 a sweep. A submission not yet
+completed is never deleted, whatever its age.
+
 ## Spam protection
 
 - **Page token**: the form page carries a token signed with the server's session secret, naming the

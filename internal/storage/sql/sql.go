@@ -439,6 +439,10 @@ func (s *sqlStorage) Init(ctx context.Context) error {
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_vhost_failed ON dead_letters(vhost, failed_at DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_wf_failed ON dead_letters(workflow_id, failed_at DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_dead_letters_failed ON dead_letters(failed_at)",
+		// Retention deletes completed form submissions oldest first, in
+		// batches; without this every batch is a scan of a table whose rows
+		// carry uploaded files.
+		"CREATE INDEX IF NOT EXISTS idx_form_submissions_status_ts ON form_submissions(status, timestamp)",
 		// Activity › Errors lists a vhost's problems, latest failure first;
 		// the purge removes them by age.
 		"CREATE INDEX IF NOT EXISTS idx_workflow_errors_vhost_last ON workflow_errors(vhost, last_failed_at DESC)",
