@@ -20,6 +20,8 @@ import { PALETTE, paletteItemFor, isLayoutType, type PaletteItem } from './field
 import { FormStyleEditor } from './FormStyleEditor';
 import { FormPagePreview, PHONE_WIDTH, type PreviewDevice } from './FormPagePreview';
 import { DEFAULT_STYLE, type FormStyle } from './formStyle';
+import { OptionsSourceEditor, type OptionConnection } from './OptionsSourceEditor';
+import { isLoaded, loadedSummary, type OptionsSource } from './optionsSource';
 
 // --- Types ---
 
@@ -38,6 +40,8 @@ export interface FormFieldItem {
   label?: string;
   required?: boolean;
   options?: string[];
+  /** Load the options from an API or a database instead; the server does the loading. */
+  options_source?: OptionsSource;
   placeholder?: string;
   help?: string;
   number_kind?: 'integer' | 'float';
@@ -95,6 +99,10 @@ interface FormLayoutBuilderProps {
   initialDescription?: string;
   initialStyle?: FormStyle;
   submitLabel?: string;
+  /** The form's vhost: whose secrets and connections loaded options use. */
+  vhost?: string;
+  /** Saved connections a choice field may load its options from. */
+  connections?: OptionConnection[];
 }
 
 /** The file types an upload field may take; the server refuses SVG and HTML whatever is listed. */
@@ -155,6 +163,9 @@ function FieldSketch({ field, style }: { field: FormFieldItem; style: FormStyle 
       return <>{label}<Text c={style.accent} size="xl" style={{ letterSpacing: 4 }}>{'★'.repeat(field.max ?? 5)}</Text></>;
     case 'one':
     case 'multiple':
+      if (isLoaded(field.options_source)) {
+        return <>{label}{box(loadedSummary(field.options_source))}</>;
+      }
       if (field.render === 'radio' || field.render === 'checkbox') {
         return <>{label}<Stack gap={2}>{(field.options ?? []).slice(0, 4).map((o) => <Text key={o} size="sm">{field.render === 'radio' ? '○' : '☐'} {o}</Text>)}</Stack></>;
       }
@@ -241,6 +252,8 @@ export function FormLayoutBuilder({
   initialDescription = 'Form description and instructions go here...',
   initialStyle = DEFAULT_STYLE,
   submitLabel,
+  vhost,
+  connections,
 }: FormLayoutBuilderProps) {
   const [fields, setFields] = useState<FormFieldItem[]>(initialFields);
   const [formTitle, setFormTitle] = useState(initialTitle);
@@ -306,7 +319,7 @@ export function FormLayoutBuilder({
     .filter((g) => g.items.length > 0);
 
   const phone = device === 'phone';
-  const draft = { fields, form_title: formTitle, form_description: formDescription, form_style: style, submit_label: submitLabel };
+  const draft = { fields, form_title: formTitle, form_description: formDescription, form_style: style, submit_label: submitLabel, vhost: vhost ?? '' };
 
   const fieldTab = selectedField && (
     <Stack gap="md">
@@ -384,12 +397,13 @@ export function FormLayoutBuilder({
 
       {(selectedField.type === 'one' || selectedField.type === 'multiple') && (
         <>
-          <TagsInput
-            label="Options"
-            description="Enter options and press Enter"
-            placeholder="Option 1"
-            value={selectedField.options || []}
-            onChange={(val) => updateField(selectedField.id, { options: val })}
+          <OptionsSourceEditor
+            key={selectedField.id}
+            options={selectedField.options || []}
+            source={selectedField.options_source}
+            onChange={(patch) => updateField(selectedField.id, patch)}
+            vhost={vhost}
+            connections={connections}
           />
           <Select
             label="Display Mode"

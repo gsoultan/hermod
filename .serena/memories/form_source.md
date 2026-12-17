@@ -24,3 +24,21 @@
 - Style: style.go parses `form_style` through an allow-list into CSS variables; UI side is
   ui/src/components/forms/formStyle.ts. Preview: preview.go, in-memory, auth-only POST.
 - Live coverage: ui/__tests__/coverage/forms_e2e.spec.ts (FM1–FM5). Vite proxies /forms/ in dev.
+- Loaded choices: a one/multiple field may carry `options_source` (`internal/forms/options`):
+  `kind` static (default) | api | database. `Resolver.Resolve` caches per (vhost, source) for
+  `cache_seconds` (default 300) and serves the last good list for 24h when a reload fails;
+  `Load` skips the cache (builder Test: `POST /api/form-options/test`, EditorOnly +
+  `AllowConnectorVHost`). FormField keeps `loaded`/`loadFailed` (unexported, never saved);
+  `choices()` and `offers()` are the one place render and checks read options from.
+  Render: failure draws a notice; submission: failure is a 503 (never accept unchecked).
+- API: `options.NewClient` dials through `refuseInternal` (loopback, link-local/metadata,
+  unspecified, multicast refused on the dialled IP; RFC1918 allowed), no env proxy (it would
+  bypass the check), 10s, 1 MB, redirects ≤3. Headers/url/body resolve `{{secret.X}}` for the
+  form's vhost; errors go through `httpclient.RedactURLError`; the visitor never sees the reason.
+- Database: `GetOrOpenDBByID`; source must be in the form's vhost (else "not found");
+  `sqlutil.StatementMayWrite` must say false and the query runs in a ReadOnly tx, rolled back.
+  CDC connections are allowed on purpose (once per refresh, not per message).
+- Preview sends `vhost`; it is kept beside the preview's config under `previewVHostKey`.
+  UI: `OptionsSourceEditor.tsx` + `optionsSource.ts`; builder gets `vhost`/`connections`
+  from `SourceConfigFields` -> `OtherSourceConfig`. Tests: `internal/forms/options/options_test.go`,
+  `choices_test.go`, `ui/src/__tests__/formBuilderOptionsSource.test.tsx`.
