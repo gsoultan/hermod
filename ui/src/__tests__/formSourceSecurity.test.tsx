@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { OtherSourceConfig } from '@/components/workflow/Source/OtherSourceConfig'
 
@@ -14,7 +14,8 @@ import { OtherSourceConfig } from '@/components/workflow/Source/OtherSourceConfi
 let latest: Record<string, any> = {}
 function Harness() {
   const [config, setConfig] = useState<Record<string, any>>({ path: '/api/forms/contact' })
-  latest = config
+  // Published after commit, as a harness should, not assigned during render.
+  useEffect(() => { latest = config })
   return (
     <MantineProvider>
       <OtherSourceConfig sourceType="form" config={config} updateConfig={(k, v) => setConfig((c) => ({ ...c, [k]: v }))} />

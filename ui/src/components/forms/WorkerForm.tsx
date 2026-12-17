@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { FormRow } from '@/components/common/FormRow';
 import { Button, Group, TextInput, Stack, Textarea, NumberInput, Alert, Text, Code, Paper } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
@@ -19,25 +19,30 @@ interface WorkerFormProps {
   isEditing?: boolean;
 }
 
+function newWorkerId(): string {
+  return `worker-${Math.random().toString(36).substring(2, 9)}`;
+}
+
 export function WorkerForm({ initialData, isEditing = false }: WorkerFormProps) {
   const navigate = useNavigate();
   const [createdWorker, setCreatedWorker] = useState<Worker | null>(null);
-  const [worker, setWorker] = useState<Worker>({
-    id: '',
+  const [worker, setWorker] = useState<Worker>(() => initialData ?? {
+    // A new worker gets a random id; an edit starts empty until its data arrives.
+    id: isEditing ? '' : newWorkerId(),
     name: '',
     host: '',
     port: 8080,
     description: ''
   });
 
-  useEffect(() => {
-    if (initialData) {
-      setWorker(initialData);
-    } else if (!isEditing) {
-      // Generate a random ID for new workers
-      setWorker(prev => ({ ...prev, id: `worker-${Math.random().toString(36).substring(2, 9)}` }));
-    }
-  }, [initialData, isEditing]);
+  // Adopt the worker's data when it arrives (or changes) after the first
+  // render, during render rather than in an effect, so there is no frame
+  // showing the empty form and no second render pass.
+  const [adopted, setAdopted] = useState(initialData);
+  if (initialData !== adopted) {
+    setAdopted(initialData);
+    if (initialData) setWorker(initialData);
+  }
 
   const submitMutation = useMutation({
     mutationFn: async (workerData: Worker) => {

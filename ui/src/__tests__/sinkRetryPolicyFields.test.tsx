@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
@@ -8,7 +8,8 @@ let saved: { max_retries?: string; retry_interval?: string } = {}
 
 function Harness({ initial }: { initial: { max_retries?: string; retry_interval?: string } }) {
   const [cfg, setCfg] = useState(initial)
-  saved = cfg
+  // Published after commit, as a harness should, not assigned during render.
+  useEffect(() => { saved = cfg })
   return (
     <RetryPolicyFields
       maxRetries={cfg.max_retries}

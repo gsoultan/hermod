@@ -1,3 +1,4 @@
+import { useNow } from '@/hooks/useNow'
 import './tabs/flowTabs.css';
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
@@ -76,6 +77,8 @@ const API_BASE = '/api';
 
 export function WorkflowDetailPage() {
   const confirm = useConfirm();
+  // Ages ("5m ago") read this clock rather than Date.now() in render.
+  const now = useNow(true, 30_000);
   const { id } = useParams({ from: '/workflows/$id' }) as any;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -398,7 +401,9 @@ export function WorkflowDetailPage() {
       setNodes(initialNodes);
       setEdges(initialEdges);
     }
-  }, [workflow?.id, workflow?.active, setNodes, setEdges]);
+  // The ref guard above is what limits this to one run per workflow, so the
+  // whole workflow is a dependency without re-initialising on every poll.
+  }, [workflow, setNodes, setEdges]);
 
   const totalItems = (logsResponse as any)?.total || 0;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
@@ -683,7 +688,7 @@ export function WorkflowDetailPage() {
                         >
                           <Box style={{ flex: 1, minWidth: 0 }}>
                             <Text className="hermod-mono" truncate title={t.message_id}>{t.message_id}</Text>
-                            <Text className="hermod-sub" title={formatDateTime(t.created_at)}>{ago(Date.parse(t.created_at), Date.now())}</Text>
+                            <Text className="hermod-sub" title={formatDateTime(t.created_at)}>{ago(Date.parse(t.created_at), now)}</Text>
                           </Box>
                           <TraceListStatus errorCount={t.error_count} />
                           <IconChevronRight size={16} aria-hidden style={{ flex: 'none', color: 'var(--mantine-color-dimmed)' }} />

@@ -3,13 +3,18 @@
   "ignorePatterns": ["dist", "node_modules", "coverage"],
   "plugins": ["typescript", "react", "jsx-a11y"],
   "categories": {
-    "correctness": "warn"
+    "correctness": "error"
   },
   "rules": {
     "typescript/consistent-type-imports": "error",
 
-    "react-hooks/rules-of-hooks": "warn",
-    "react-hooks/exhaustive-deps": "warn",
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
+
+    // Off: a role on a styled element is valid ARIA, and the tags this rule
+    // suggests (fieldset, output, ul/li) carry their own browser styles, so
+    // following it changes the layout.
+    "jsx-a11y/prefer-tag-over-role": "off",
 
     "jsx-a11y/aria-props": "warn",
     "jsx-a11y/aria-unsupported-elements": "warn",

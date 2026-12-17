@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
 import { AgentRunDetails } from '@/components/workflow/AgentTranscript/AgentRunDetails'
@@ -28,6 +29,8 @@ type Approval = {
 
 export function ApprovalsPage() {
   const qc = useQueryClient()
+  // Ages ("5m ago") read this clock rather than Date.now() in render.
+  const now = useNow(true, 30_000)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<string | null>('pending')
   const [workflowId, setWorkflowId] = useState<string | null>(null)
@@ -66,10 +69,14 @@ export function ApprovalsPage() {
   const [notes, setNotes] = useState('')
   const [formData, setFormData] = useState<Record<string, any>>({})
 
-  useEffect(() => {
+  // Start the review dialog clean for each approval opened, during render
+  // rather than in an effect, so the previous approval's notes never flash.
+  const [reviewing, setReviewing] = useState<{ id?: string; form?: Approval['form_data'] }>({})
+  if (details?.id !== reviewing.id || details?.form_data !== reviewing.form) {
+    setReviewing({ id: details?.id, form: details?.form_data })
     setNotes('')
     setFormData(details?.form_data || {})
-  }, [details?.id, details?.form_data])
+  }
 
   // From the row there are no notes and no form; from the review dialog there may be both.
   const approveMutation = useMutation({
@@ -217,7 +224,7 @@ export function ApprovalsPage() {
                   <Table.Td>{flowName(a.workflow_id)}</Table.Td>
                   <Table.Td><span className="hermod-tag" data-tone="warn">{a.node_id}</span></Table.Td>
                   <Table.Td className="hermod-sub" style={{ whiteSpace: 'nowrap' }} title={new Date(a.created_at).toLocaleString()}>
-                    <Group gap={5} wrap="nowrap"><IconClock size={14} aria-hidden />{ago(new Date(a.created_at).getTime(), Date.now())}</Group>
+                    <Group gap={5} wrap="nowrap"><IconClock size={14} aria-hidden />{ago(new Date(a.created_at).getTime(), now)}</Group>
                   </Table.Td>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap" justify="flex-end">

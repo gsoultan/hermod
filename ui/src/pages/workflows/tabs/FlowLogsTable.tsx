@@ -4,6 +4,7 @@ import { StatePill, type Tone } from '@/components/rows';
 import { TableCard } from '@/components/table/TableCard';
 import { ago } from '@/pages/workflows/flowsModel';
 import { formatDateTime } from '@/utils/dateUtils';
+import { useNow } from '@/hooks/useNow';
 
 export interface FlowLog {
   id: string;
@@ -26,7 +27,9 @@ function words(s: string): string {
  * message with room for two lines, and what it was about. The whole row opens
  * the line; the message is its button, so the keyboard reaches it too.
  */
-export function FlowLogsTable({ logs, onOpen, now = Date.now() }: { logs: FlowLog[]; onOpen: (log: FlowLog) => void; now?: number }) {
+export function FlowLogsTable({ logs, onOpen, now: nowProp }: { logs: FlowLog[]; onOpen: (log: FlowLog) => void; now?: number }) {
+  const clock = useNow(nowProp === undefined, 30_000);
+  const now = nowProp ?? clock;
   return (
     <TableCard
       label="Logs"

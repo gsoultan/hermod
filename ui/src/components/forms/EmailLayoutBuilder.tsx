@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { FormRow } from '@/components/common/FormRow';
 import { 
   Modal, Button, Stack, TextInput, Textarea, Group, 
@@ -214,6 +214,10 @@ function SortableBlock({
           }
           onClick();
       }}
+      // The canvas behind the blocks clears the selection on click. Without
+      // this, the click that follows the pointerdown above bubbled up to it and
+      // undid the selection straight away.
+      onClick={(e) => e.stopPropagation()}
     >
       <Paper 
         withBorder 
@@ -256,6 +260,44 @@ function SortableBlock({
 
 // --- Main Builder Component ---
 
+/** The layout a new template starts from. */
+function defaultBlocks(): Block[] {
+  return [
+    { 
+      id: 'h1', 
+      type: 'header', 
+      title: 'Welcome to Hermod', 
+      backgroundColor: '#228be6', 
+      textColor: '#ffffff' 
+    } as HeaderBlock,
+    { 
+      id: 't1', 
+      type: 'text', 
+      content: 'Hello {{.name}},\n\nYour message from {{.table}} has been processed successfully.\n\nYou can customize this email by dragging and dropping blocks from the left panel.', 
+      align: 'left', 
+      fontSize: 16, 
+      color: '#333333' 
+    } as TextBlock,
+    { 
+      id: 'b1', 
+      type: 'button', 
+      text: 'View Details', 
+      url: 'https://hermod.io/w/{{.id}}', 
+      color: '#228be6', 
+      textColor: '#ffffff', 
+      align: 'center', 
+      borderRadius: 4 
+    } as ButtonBlock,
+    { 
+      id: 'f1', 
+      type: 'footer', 
+      content: '© 2024 Hermod Project. All rights reserved.', 
+      backgroundColor: '#f9f9f9', 
+      textColor: '#777777' 
+    } as FooterBlock,
+  ];
+}
+
 export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible: initialOutlook }: EmailLayoutBuilderProps) {
   const confirm = useConfirm();
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -281,47 +323,13 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
     setHistoryIndex(newHistory.length - 1);
   }, [history, historyIndex]);
 
-  // Initialize with a default layout if empty
-  useEffect(() => {
-    if (opened && blocks.length === 0) {
-      const initialBlocks: Block[] = [
-        { 
-          id: 'h1', 
-          type: 'header', 
-          title: 'Welcome to Hermod', 
-          backgroundColor: '#228be6', 
-          textColor: '#ffffff' 
-        } as HeaderBlock,
-        { 
-          id: 't1', 
-          type: 'text', 
-          content: 'Hello {{.name}},\n\nYour message from {{.table}} has been processed successfully.\n\nYou can customize this email by dragging and dropping blocks from the left panel.', 
-          align: 'left', 
-          fontSize: 16, 
-          color: '#333333' 
-        } as TextBlock,
-        { 
-          id: 'b1', 
-          type: 'button', 
-          text: 'View Details', 
-          url: 'https://hermod.io/w/{{.id}}', 
-          color: '#228be6', 
-          textColor: '#ffffff', 
-          align: 'center', 
-          borderRadius: 4 
-        } as ButtonBlock,
-        { 
-          id: 'f1', 
-          type: 'footer', 
-          content: '© 2024 Hermod Project. All rights reserved.', 
-          backgroundColor: '#f9f9f9', 
-          textColor: '#777777' 
-        } as FooterBlock,
-      ];
-      setBlocks(initialBlocks);
-      addToHistory(initialBlocks);
-    }
-  }, [opened, addToHistory, blocks.length]);
+  // Start an empty layout from the default one. Done during render rather
+  // than in an effect, so the builder never paints an empty frame first.
+  if (opened && blocks.length === 0) {
+    const initialBlocks = defaultBlocks();
+    setBlocks(initialBlocks);
+    addToHistory(initialBlocks);
+  }
 
   const undo = () => {
     if (historyIndex > 0) {
@@ -539,7 +547,11 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
 
   // --- UI Components ---
 
-  const BlockEditor = () => {
+  // Render helpers, called as functions rather than mounted as components:
+  // a component declared inside this one is a new type on every render, so
+  // React remounted the whole panel on each keystroke and the field being
+  // typed in lost focus.
+  const renderBlockEditor = () => {
     if (!selectedBlock) return <Center h="100%"><Text c="dimmed">Select a block to edit</Text></Center>;
 
     return (
@@ -638,7 +650,7 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
     );
   };
 
-  const Sidebar = () => (
+  const renderSidebar = () => (
     <Stack p="md" gap="xs">
       <Text fw={700} size="xs" c="dimmed" mb={4}>DRAG OR CLICK TO ADD</Text>
       
@@ -765,7 +777,7 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
 
         <AppShell.Navbar p={0}>
             <ScrollArea h="100%">
-                <Sidebar />
+                {renderSidebar()}
             </ScrollArea>
         </AppShell.Navbar>
 
@@ -834,7 +846,7 @@ export function EmailLayoutBuilder({ opened, onClose, onApply, outlookCompatible
 
         <AppShell.Aside p={0}>
              <ScrollArea h="100%">
-                <BlockEditor />
+                {renderBlockEditor()}
             </ScrollArea>
         </AppShell.Aside>
       </AppShell>

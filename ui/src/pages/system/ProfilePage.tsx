@@ -35,12 +35,16 @@ export function ProfilePage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
 
-  useEffect(() => {
+  // Fill the form from the profile when it loads or reloads, during render
+  // rather than in an effect, so the empty form is never painted first.
+  const [loadedUser, setLoadedUser] = useState<typeof user>(undefined);
+  if (user !== loadedUser) {
+    setLoadedUser(user);
     if (user) {
       setFullName(user.full_name || '');
       setEmail(user.email || '');
     }
-  }, [user]);
+  }
 
   const updateProfileMutation = useMutation({
     mutationFn: async (data: { full_name: string; email: string }) => {

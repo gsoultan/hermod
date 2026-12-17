@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { IconCalendarStats, IconInfoCircle } from '@tabler/icons-react';
 import { 
   TextInput, Button, Popover, Stack, Group, Select, Text, 
@@ -25,27 +25,38 @@ const PRESETS = [
   { label: 'Every Month (1st)', value: '0 0 1 * *' },
 ];
 
+/** The five fields of a standard cron expression, or null if it is not one. */
+function cronFields(value: string | undefined): string[] | null {
+  const parts = value ? value.split(' ') : [];
+  return parts.length === 5 ? parts : null;
+}
+
 export function CronInput({ label, value, onChange, description, required, placeholder }: CronInputProps) {
   const [opened, setOpened] = useState(false);
   const [mode, setMode] = useState('presets');
   
-  // Internal state for builder
-  const [minutes, setMinutes] = useState('0');
-  const [hours, setHours] = useState('0');
-  const [days, setDays] = useState('*');
-  const [months, setMonths] = useState('*');
-  const [weekdays, setWeekdays] = useState('*');
+  // Internal state for builder, seeded from the expression.
+  const initial = cronFields(value);
+  const [minutes, setMinutes] = useState(initial?.[0] ?? '0');
+  const [hours, setHours] = useState(initial?.[1] ?? '0');
+  const [days, setDays] = useState(initial?.[2] ?? '*');
+  const [months, setMonths] = useState(initial?.[3] ?? '*');
+  const [weekdays, setWeekdays] = useState(initial?.[4] ?? '*');
 
-  useEffect(() => {
-    if (value && value.split(' ').length === 5) {
-      const parts = value.split(' ');
+  // Follow the expression when it changes from outside, during render rather
+  // than in an effect, so the builder never shows the previous value for a frame.
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
+    const parts = cronFields(value);
+    if (parts) {
       setMinutes(parts[0]);
       setHours(parts[1]);
       setDays(parts[2]);
       setMonths(parts[3]);
       setWeekdays(parts[4]);
     }
-  }, [value]);
+  }
 
   const applyPreset = (preset: string) => {
     onChange(preset);

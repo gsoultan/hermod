@@ -58,7 +58,7 @@ const auditPage = () => `(() => {
   // innerText can be empty even when the page is full.
   // textContent, not innerText: innerText needs layout and reads as empty on a
   // page still settling, which produced false "blank page" findings.
-  const bodyText = (root && root.textContent ? root.textContent : '').replace(/\s+/g, ' ').trim();
+  const bodyText = (root && root.textContent ? root.textContent : '').replace(/\\s+/g, ' ').trim();
   out.thinContent = bodyText.length < 120 ? bodyText.length : null;
   out.crashed = document.body.innerText.includes('System Interruption');
 

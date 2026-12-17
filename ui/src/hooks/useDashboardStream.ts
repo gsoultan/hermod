@@ -161,12 +161,20 @@ export function useDashboardStream(vhost: string) {
     };
   }, [vhost]);
 
-  useEffect(() => {
-    let cancelled = false;
-
+  // A change of vhost starts the cards from empty, during render rather than
+  // in the effect below, so the previous vhost's figures are never painted
+  // under the new one's name.
+  const [statsVHost, setStatsVHost] = useState(vhost);
+  if (vhost !== statsVHost) {
+    setStatsVHost(vhost);
     setStats(EMPTY_STATS);
     setError(null);
     setConnection('connecting');
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+
     lastCount.current = null;
 
     // One snapshot up front so the cards are populated before the first

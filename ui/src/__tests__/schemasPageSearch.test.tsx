@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { server, signInAs } from '../test/setupTests'
@@ -23,7 +24,13 @@ function renderPage() {
       schema('s3', 'invoice-paid', 'protobuf'),
     ])),
   )
-  render(<MantineProvider><SchemasPage /></MantineProvider>)
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SchemasPage />
+      </QueryClientProvider>
+    </MantineProvider>,
+  )
 }
 
 describe('Schema registry search', () => {

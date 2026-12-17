@@ -7,6 +7,7 @@ import { StatePill } from '@/components/rows';
 import { LinkRow, TableCard } from '@/components/table/TableCard';
 import { ago, rateText } from '@/pages/workflows/flowsModel';
 import { flowState } from './FlowRow';
+import { useNow } from '@/hooks/useNow';
 
 interface FlowsTableProps {
   flows: Workflow[];
@@ -35,7 +36,11 @@ function stateNote(flow: Workflow): string | null {
  * Flows as a table: name, state, throughput, when it last moved, and optionally a switch, a ⋯ and a
  * selection box. Home shows the first few; Flows shows them all.
  */
-export function FlowsTable({ flows, rates, lastEvent, now = Date.now(), onToggle, togglingId, selection, menu, detail }: FlowsTableProps) {
+export function FlowsTable({ flows, rates, lastEvent, now: nowProp, onToggle, togglingId, selection, menu, detail }: FlowsTableProps) {
+  // A clock, not Date.now() in render: "5m ago" keeps moving on an idle page,
+  // and a re-render for any other reason does not change what it says.
+  const clock = useNow(nowProp === undefined, 30_000);
+  const now = nowProp ?? clock;
   const allSelected = selection && flows.length > 0 && flows.every((f) => selection.selected.includes(f.id));
   return (
     <TableCard
