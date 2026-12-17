@@ -155,11 +155,19 @@ func TestBusySinkShowsWaitingUntilItHasRoom(t *testing.T) {
 	if st := eng.GetStatus().SinkStatuses["s1"]; st != "waiting" {
 		t.Fatalf("sink status while busy is %q, want waiting", st)
 	}
+	// The sink counts the write inside Write, before the engine sees it
+	// return and clears "waiting", so the status is awaited too, not read
+	// the moment the count moves: reading it then failed CI intermittently.
 	deadline := time.Now().Add(10 * time.Second)
-	for snk.count() < 1 && time.Now().Before(deadline) {
+	st := eng.GetStatus().SinkStatuses["s1"]
+	for (snk.count() < 1 || st == "waiting") && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
+		st = eng.GetStatus().SinkStatuses["s1"]
 	}
-	if st := eng.GetStatus().SinkStatuses["s1"]; st == "waiting" {
+	if snk.count() < 1 {
+		t.Fatal("the sink never took the write once it had room")
+	}
+	if st == "waiting" {
 		t.Fatalf("sink status after it took the write is still %q", st)
 	}
 }
