@@ -1,3 +1,4 @@
+import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { useState } from 'react';
 import { Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -110,7 +111,9 @@ export function HomePage({ now = new Date() }: HomePageProps) {
       ) : (
         <>
           <Box mt="lg">
-            <AtAGlance vhost={selectedVHost} stats={stats} mps={mps} workflows={workflows} deadLetters={deadLetters} />
+            <PanelBoundary name="At a glance">
+              <AtAGlance vhost={selectedVHost} stats={stats} mps={mps} workflows={workflows} deadLetters={deadLetters} />
+            </PanelBoundary>
           </Box>
 
           <Section title="Needs you" aside={items.length > 0 && `${items.length} ${items.length === 1 ? 'item' : 'items'}`}>
@@ -122,19 +125,25 @@ export function HomePage({ now = new Date() }: HomePageProps) {
                 </Group>
               </Paper>
             ) : (
-              <NeedsYou items={items} />
+              <PanelBoundary name="Needs you"><NeedsYou items={items} /></PanelBoundary>
             )}
-            {top.length > 0 && <TopProblems problems={top} />}
+            {top.length > 0 && <PanelBoundary name="Top problems"><TopProblems problems={top} /></PanelBoundary>}
           </Section>
 
-          <HomeFlows flows={workflows} total={total} loading={flowsLoading} />
+          <PanelBoundary name="Flows">
+            <HomeFlows flows={workflows} total={total} loading={flowsLoading} />
+          </PanelBoundary>
         </>
       )}
 
       <Box mt="xl">
-        <PlatformPanel stats={stats} series={series} error={error} />
+        <PanelBoundary name="Platform">
+          <PlatformPanel stats={stats} series={series} error={error} />
+        </PanelBoundary>
       </Box>
-      <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
+      <PanelBoundary name="Lineage">
+        <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
+      </PanelBoundary>
     </Stack>
   );
 }

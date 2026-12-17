@@ -1,3 +1,4 @@
+import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { 
   useCallback, useEffect, useMemo, useRef, useState 
 } from 'react';
@@ -448,97 +449,109 @@ function EditorInner() {
             </Box>
 
             {/* Node Config Drawer (enhanced right-side configuration) */}
-            <NodeConfigDrawer 
-              opened={configModalOpen} 
-              onClose={() => setConfigModalOpen(false)} 
-              selectedNode={selectedNode}
-              updateNodeConfig={updateNodeConfig}
-              onSave={handleInlineSave}
-              vhost={vhost}
-              workerID={workerID}
-              testResults={testResults}
-              sources={sources?.data || []}
-              sinks={sinks?.data || []}
-              onRefreshFields={handleRefreshFields}
-              isRefreshing={isRefreshing || testMutation.isPending}
-            />
+            <PanelBoundary name="Step settings" resetKey={selectedNode?.id}>
+              <NodeConfigDrawer 
+                opened={configModalOpen} 
+                onClose={() => setConfigModalOpen(false)} 
+                selectedNode={selectedNode}
+                updateNodeConfig={updateNodeConfig}
+                onSave={handleInlineSave}
+                vhost={vhost}
+                workerID={workerID}
+                testResults={testResults}
+                sources={sources?.data || []}
+                sinks={sinks?.data || []}
+                onRefreshFields={handleRefreshFields}
+                isRefreshing={isRefreshing || testMutation.isPending}
+              />
+            </PanelBoundary>
 
             {/* Live Log Panel */}
-            <LiveLogPanel 
-              workflowId={id} 
-              active={active} 
-              onTraceClick={(msgId) => {
-                setTraceMessageID(msgId);
-                setTraceInspectorOpened(true);
-              }}
-              onErrorClick={(log) => {
-                setAIFixModalData({ 
-                  workflow_id: id, 
-                  node_id: log.node_id, 
-                  error: log.message 
-                });
-              }}
-            />
+            <PanelBoundary name="Live logs">
+              <LiveLogPanel 
+                workflowId={id} 
+                active={active} 
+                onTraceClick={(msgId) => {
+                  setTraceMessageID(msgId);
+                  setTraceInspectorOpened(true);
+                }}
+                onErrorClick={(log) => {
+                  setAIFixModalData({ 
+                    workflow_id: id, 
+                    node_id: log.node_id, 
+                    error: log.message 
+                  });
+                }}
+              />
+            </PanelBoundary>
           </Box>
 
-          <SidebarDrawer 
-            onDragStart={onDragStart}
-            // The drawer passes the item's icon and colour before its extra
-            // data; taking extraData fifth spread the icon component into the
-            // new node's data and dropped a plugin's id.
-            onAddItem={(type, refId, label, subType, _icon, _color, extraData) => addStep(type, refId, label, subType, extraData)}
-            sources={sources?.data || []}
-            workflowId={isNew ? undefined : id}
-            sinks={sinks?.data || []}
-          />
+          <PanelBoundary name="Steps">
+            <SidebarDrawer 
+              onDragStart={onDragStart}
+              // The drawer passes the item's icon and colour before its extra
+              // data; taking extraData fifth spread the icon component into the
+              // new node's data and dropped a plugin's id.
+              onAddItem={(type, refId, label, subType, _icon, _color, extraData) => addStep(type, refId, label, subType, extraData)}
+              sources={sources?.data || []}
+              workflowId={isNew ? undefined : id}
+              sinks={sinks?.data || []}
+            />
+          </PanelBoundary>
         </Flex>
 
-        <AddStepPicker
-          opened={pickerOpened}
-          onClose={() => setPickerOpened(false)}
-          onPick={(item: StepItem) => addStep(item.type, item.refId, item.label, item.subType, item.pluginID || item.defaults ? { ...(item.pluginID ? { pluginID: item.pluginID } : {}), ...(item.defaults ?? {}) } : undefined)}
-          onOpenPalette={openPalette}
-          hasSource={hasSource}
-          sources={sources?.data || []}
-          sinks={sinks?.data || []}
-          plugins={installedPlugins || []}
-        />
+        <PanelBoundary name="Add a step">
+          <AddStepPicker
+            opened={pickerOpened}
+            onClose={() => setPickerOpened(false)}
+            onPick={(item: StepItem) => addStep(item.type, item.refId, item.label, item.subType, item.pluginID || item.defaults ? { ...(item.pluginID ? { pluginID: item.pluginID } : {}), ...(item.defaults ?? {}) } : undefined)}
+            onOpenPalette={openPalette}
+            hasSource={hasSource}
+            sources={sources?.data || []}
+            sinks={sinks?.data || []}
+            plugins={installedPlugins || []}
+          />
+        </PanelBoundary>
 
-        <WorkflowNodeSettingsModal 
-          opened={settingsOpened}
-          onClose={() => {
-            setSettingsOpened(false);
-            setSelectedNode(null);
-          }}
-          selectedNode={selectedNode}
-          selectedNodeData={selectedNodeData}
-          handleInlineSave={handleInlineSave}
-          handleTest={handleTest}
-          handleRefreshFields={handleRefreshFields}
-          isRefreshing={isRefreshing || testMutation.isPending}
-          vhost={vhost}
-          workerID={workerID}
-          availableFields={availableFields}
-          incomingPayload={incomingPayload}
-          inputSkipped={inputSkipped}
-          sources={sources?.data || []}
-          sinks={sinks?.data || []}
-          upstreamSource={upstreamSource}
-          setSettingsOpened={setSettingsOpened}
-          updateNodeConfig={updateNodeConfig}
-          deleteNode={deleteNode}
-          sinkSchema={sinkSchema}
-        />
+        <PanelBoundary name="Step settings" resetKey={selectedNode?.id}>
+          <WorkflowNodeSettingsModal 
+            opened={settingsOpened}
+            onClose={() => {
+              setSettingsOpened(false);
+              setSelectedNode(null);
+            }}
+            selectedNode={selectedNode}
+            selectedNodeData={selectedNodeData}
+            handleInlineSave={handleInlineSave}
+            handleTest={handleTest}
+            handleRefreshFields={handleRefreshFields}
+            isRefreshing={isRefreshing || testMutation.isPending}
+            vhost={vhost}
+            workerID={workerID}
+            availableFields={availableFields}
+            incomingPayload={incomingPayload}
+            inputSkipped={inputSkipped}
+            sources={sources?.data || []}
+            sinks={sinks?.data || []}
+            upstreamSource={upstreamSource}
+            setSettingsOpened={setSettingsOpened}
+            updateNodeConfig={updateNodeConfig}
+            deleteNode={deleteNode}
+            sinkSchema={sinkSchema}
+          />
+        </PanelBoundary>
 
-        <WorkflowModals 
-          id={id}
-          testMutation={testMutation}
-          saveMutation={saveMutation}
-          aiFixModalData={aiFixModalData}
-          setAIFixModalData={setAIFixModalData}
-          saveConfirmOpened={saveConfirmOpened}
-          setSaveConfirmOpened={setSaveConfirmOpened}
-        />
+        <PanelBoundary name="Flow dialogs">
+          <WorkflowModals 
+            id={id}
+            testMutation={testMutation}
+            saveMutation={saveMutation}
+            aiFixModalData={aiFixModalData}
+            setAIFixModalData={setAIFixModalData}
+            saveConfirmOpened={saveConfirmOpened}
+            setSaveConfirmOpened={setSaveConfirmOpened}
+          />
+        </PanelBoundary>
 
         <UnsavedChangesGuard
           onSave={() => saveMutation.mutateAsync({ leaving: true })}

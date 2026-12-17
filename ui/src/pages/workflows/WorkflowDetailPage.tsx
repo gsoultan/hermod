@@ -1,4 +1,5 @@
 import { useNow } from '@/hooks/useNow'
+import { PanelBoundary } from '@/components/common/PanelBoundary'
 import './tabs/flowTabs.css';
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
@@ -624,6 +625,7 @@ export function WorkflowDetailPage() {
                 flex item grows to its content, and a long Last run list grew
                 the whole tab past the frame, which cut it off unscrollable. */}
             <Tabs.Panel value="build" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+              <PanelBoundary name="Flow">
               <ReactFlowProvider>
                 <DetailFlowCanvas 
                   connectionNames={connectionNames}
@@ -645,9 +647,11 @@ export function WorkflowDetailPage() {
                   <NodeDetailsModal nodeId={openNodeId} onClose={() => setOpenNodeId(null)} sources={sources?.data} vhost={flowVHost} />
                 </Suspense>
               )}
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="runs" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Runs">
               {activeTab === 'runs' && (
                 <ScrollArea h="100%">
                   <TransactionRunsPanel workflowId={id} />
@@ -659,9 +663,11 @@ export function WorkflowDetailPage() {
                   />
                 </ScrollArea>
               )}
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="traces" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Traces">
               {/* A two-pane layout whose panes are bounded by the tab, so each
                   scrolls on its own. Not Mantine's Grid: it wraps the columns
                   in an inner element with no height, so a column's 100% had
@@ -770,9 +776,11 @@ export function WorkflowDetailPage() {
                   </FillScrollArea>
                 </Box>
               </Box>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="history" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="History">
               <ScrollArea h="100%" p="md">
                 <Stack gap="md">
                   <Box>
@@ -825,13 +833,17 @@ export function WorkflowDetailPage() {
                   )}
                 </Stack>
               </ScrollArea>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="debugger" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Debugger">
               <WorkflowDebugger workflowId={id} />
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="tuning" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Tuning">
               <ScrollArea h="100%">
                 {/* One column of titled cards, like My account: it was five
                     full-width headings and dividers, a wall of text. */}
@@ -859,9 +871,11 @@ export function WorkflowDetailPage() {
                   </TuningSection>
                 </Box>
               </ScrollArea>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="logs" p="md" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <PanelBoundary name="Logs">
                <Stack gap="md" style={{ height: '100%' }}>
                   <Group justify="space-between">
                     <TextInput
@@ -905,6 +919,7 @@ export function WorkflowDetailPage() {
                     </Group>
                   )}
                </Stack>
+              </PanelBoundary>
             </Tabs.Panel>
             </Box>
         </Tabs>
