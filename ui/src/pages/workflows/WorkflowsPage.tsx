@@ -1,3 +1,4 @@
+import { WORKFLOWS_PER_PAGE, workflowsListQuery } from '@/lib/pageQueries';
 import { lazy, Suspense, useState } from 'react';
 import {
   ActionIcon, Badge, Box, Button, Group, Menu, Modal, Pagination, Select, Text,
@@ -49,7 +50,7 @@ export default function WorkflowsPage() {
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const [filter, setFilter] = useState<FlowFilter>('all');
   const [activePage, setPage] = useState(1);
-  const itemsPerPage = 30;
+  const itemsPerPage = WORKFLOWS_PER_PAGE;
   const [selectedWorkspace, setSelectedWorkspace] = useState<string>('all');
   const [selectedIDs, setSelectedIDs] = useState<string[]>([]);
   // The selection belongs to the rows on screen. Kept across a page, search,
@@ -81,19 +82,12 @@ export default function WorkflowsPage() {
     }
   });
 
-  const { data: workflowsResponse, isLoading } = useQuery<{ data: Workflow[], total: number }>({
-    queryKey: ['workflows', activePage, debouncedSearch, selectedVHost, selectedWorkspace],
+  // Shared with the route, which prefetches the first page on hover.
+  const { data: workflowsResponse, isLoading } = useQuery({
+    ...workflowsListQuery(activePage, debouncedSearch, selectedVHost, selectedWorkspace),
     // Hold the previous page/search on screen while the next one loads,
     // instead of dropping to undefined and blanking the list.
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      let url = `${API_BASE}/workflows?page=${activePage}&limit=${itemsPerPage}&search=${encodeURIComponent(debouncedSearch)}&vhost=${selectedVHost}`;
-      if (selectedWorkspace !== 'all') {
-        url += `&workspace_id=${selectedWorkspace}`;
-      }
-      const res = await apiFetch(url);
-      return res.json();
-    },
     // Two readings make a rate: the list refreshes so throughput and last
     // event keep moving while the page is open.
     refetchInterval: 10_000,

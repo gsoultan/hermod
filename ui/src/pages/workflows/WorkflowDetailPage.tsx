@@ -1,3 +1,4 @@
+import { workflowQuery } from '@/lib/pageQueries'
 import { useNow } from '@/hooks/useNow'
 import { PanelBoundary } from '@/components/common/PanelBoundary'
 import './tabs/flowTabs.css';
@@ -225,14 +226,9 @@ export function WorkflowDetailPage() {
   }, [setEdgesRaw]);
 
 
+  // Shared with the route, which prefetches it when a link to this flow is hovered.
   const { data: workflow, isLoading: isWorkflowLoading } = useQuery({
-    queryKey: ['workflow', id],
-    queryFn: async () => {
-      const res = await apiFetch(`${API_BASE}/workflows/${id}`);
-      if (!res.ok) throw new Error('Failed to fetch workflow');
-      const data = await res.json();
-      return data;
-    },
+    ...workflowQuery(id),
     // A flow paused on a failed message is waiting for someone: read it
     // often enough that the card appears, and goes once it is answered.
     refetchInterval: (q) => {

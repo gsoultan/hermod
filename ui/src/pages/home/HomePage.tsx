@@ -1,3 +1,4 @@
+import { homeWorkflowsQuery } from '@/lib/pageQueries';
 import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { useState } from 'react';
 import { Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
@@ -42,12 +43,9 @@ export function HomePage({ now = new Date() }: HomePageProps) {
   const mps = series.length > 0 ? series[series.length - 1] : stats.throughput;
 
   const vh = encodeURIComponent(selectedVHost);
+  // Shared with the route, which prefetches it when a link here is hovered.
   const { data: workflowsData, isLoading: flowsLoading } = useQuery({
-    queryKey: ['workflows', 'home', selectedVHost],
-    queryFn: async () => {
-      const res = await apiFetch(`/api/workflows?limit=100&vhost=${vh}`, { silent: true });
-      return (await res.json()) as { data: Workflow[]; total: number };
-    },
+    ...homeWorkflowsQuery(selectedVHost),
     refetchInterval: 30_000,
   });
   const waiting = useWaitingApprovals();
