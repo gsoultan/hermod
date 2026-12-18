@@ -39,6 +39,7 @@ import { preparePayload, getValByPath } from '@/utils/transformationUtils';
 import { guideFor } from '@/lib/transformationGuide';
 import { UpstreamNotRunNotice } from '@/components/common/UpstreamNotRunNotice';
 import type { APILookupTestOutcome } from '../workflow/Transformation/configs/enrichment/APILookupConfig';
+import { errorMessage } from '@/lib/errorFields';
 
 // How long to wait after the last edit before previewing. Short enough to feel
 // live, long enough that a burst of keystrokes costs one request.
@@ -358,9 +359,9 @@ export function TransformationForm({ selectedNode, updateNodeConfig, onRunSimula
           color: 'green'
         });
       }
-    } catch (e: any) {
-      setLastTest({ ok: false, message: e.message });
-      notifications.show({ title: 'Error', message: e.message, color: 'red' });
+    } catch (e) {
+      setLastTest({ ok: false, message: errorMessage(e) ?? '' });
+      notifications.show({ title: 'Error', message: errorMessage(e), color: 'red' });
     } finally {
       setTesting(false);
     }

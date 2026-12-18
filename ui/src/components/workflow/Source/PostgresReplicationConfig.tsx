@@ -2,6 +2,7 @@ import { FormRow } from '@/components/common/FormRow';
 import { useCallback, useRef, useState } from 'react';
 import { Autocomplete, Loader, Stack, Text, Badge, Group, Alert } from '@mantine/core';
 import { apiFetch } from '@/api';
+import { errorMessage, errorName } from '@/lib/errorFields';
 
 interface ReplicationSlot {
   name: string;
@@ -52,9 +53,9 @@ export function PostgresReplicationConfig({ type, config, updateConfig }: Postgr
       setSlots(data.slots || []);
       setPublications(data.publications || []);
       setLoaded(true);
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        setError(err.message);
+    } catch (err) {
+      if (errorName(err) !== 'AbortError') {
+        setError(errorMessage(err) ?? null);
       }
     } finally {
       setLoading(false);

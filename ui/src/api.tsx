@@ -112,13 +112,10 @@ export async function apiFetch(url: string, options: RequestInit & { silent?: bo
     }
     
     // We still throw to allow the caller to handle it
-    const error = new Error(errorMessage);
-    (error as any).status = response.status;
-    (error as any).data = data;
-    // Already shown to the user above; the mutation cache's fallback toast
-    // reads this so the same failure is not reported twice.
-    (error as any).notified = notify;
-    throw error;
+    // status and data are read back with src/lib/errorFields.ts. notified:
+    // already shown to the user above; the mutation cache's fallback toast
+    // reads it so the same failure is not reported twice.
+    throw Object.assign(new Error(errorMessage), { status: response.status, data, notified: notify });
   }
 
   return response;

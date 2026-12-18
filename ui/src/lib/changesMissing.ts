@@ -1,5 +1,6 @@
 import { apiFetch } from '@/api'
 import { ApiRequestError } from '@/lib/executions'
+import { errorMessage, errorStatus } from '@/lib/errorFields';
 
 /** A stretch of a source's change log that was gone before Hermod read it. */
 export interface ChangesMissing {
@@ -28,8 +29,8 @@ async function call(url: string, init: RequestInit = {}): Promise<Response> {
       headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
       silent: true,
     })
-  } catch (err: any) {
-    throw new ApiRequestError(err?.message || 'The request failed.', typeof err?.status === 'number' ? err.status : 0)
+  } catch (err) {
+    throw new ApiRequestError(errorMessage(err) || 'The request failed.', errorStatus(err) ?? 0)
   }
 }
 

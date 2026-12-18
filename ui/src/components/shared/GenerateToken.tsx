@@ -4,6 +4,7 @@ import type { FC } from 'react'
 import { Button, Group, NumberInput, Select, PasswordInput, Tooltip, ActionIcon, Stack, Collapse, Text } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { apiFetch } from '@/api'
+import { errorMessage } from '@/lib/errorFields';
 
 export interface GenerateTokenProps {
   label?: string
@@ -43,8 +44,8 @@ export const GenerateToken: FC<GenerateTokenProps> = ({
         title: 'Token generated',
         message: 'A new secure token has been generated and revealed.',
       })
-    } catch (e: any) {
-      notifications.show({ color: 'red', title: 'Error', message: e?.message || 'Failed to generate token' })
+    } catch (e) {
+      notifications.show({ color: 'red', title: 'Error', message: errorMessage(e) || 'Failed to generate token' })
     } finally {
       setLoading(false)
     }

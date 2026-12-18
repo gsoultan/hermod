@@ -20,6 +20,7 @@ import { ImportResourceCard, type TestState } from './ImportResourceCard'
 import { ImportSourceConfig } from './ImportSourceConfig'
 import { ImportNodeCard } from './ImportNodeCard'
 import { FormRow } from '@/components/common/FormRow'
+import { errorData, errorMessage } from '@/lib/errorFields';
 
 const API_BASE = '/api'
 
@@ -261,8 +262,8 @@ export function ImportWizard({ defaultVHost, availableVHosts, onCancel, onImport
           ? { status: 'ok', message: 'Connected.' }
           : { status: 'error', message: data.error || `Connection failed (HTTP ${res.status}).` },
       }))
-    } catch (err: any) {
-      setTests((t) => ({ ...t, [resource.id]: { status: 'error', message: err?.message || 'Connection failed.' } }))
+    } catch (err) {
+      setTests((t) => ({ ...t, [resource.id]: { status: 'error', message: errorMessage(err) || 'Connection failed.' } }))
     } finally {
       setTestingID(null)
     }
@@ -292,8 +293,8 @@ export function ImportWizard({ defaultVHost, availableVHosts, onCancel, onImport
         throw Object.assign(new Error(data.error || `Import failed (HTTP ${res.status}).`), { data })
       }
       onImported(finalBundle.workflow.name)
-    } catch (err: any) {
-      setSubmitError(importErrorMessage(err?.message || 'Import failed.', err?.data))
+    } catch (err) {
+      setSubmitError(importErrorMessage(errorMessage(err) || 'Import failed.', errorData(err)))
     } finally {
       setSubmitting(false)
     }

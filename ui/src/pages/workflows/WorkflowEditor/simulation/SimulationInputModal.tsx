@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { apiFetch } from '@/api';
 import { useWorkflowStore } from '../store/useWorkflowStore';
+import { errorMessage } from '@/lib/errorFields';
 
 /**
  * The simulation's input: the message a Test run feeds the flow when no source
@@ -50,8 +51,8 @@ export function SimulationInputModal({ onRun, isTesting }: { onRun: () => void; 
       } else {
         setSaveStatus({ ok: true, msg: 'Crypto master key saved.' });
       }
-    } catch (e: any) {
-      setSaveStatus({ ok: false, msg: e?.message || 'Failed to save key' });
+    } catch (e) {
+      setSaveStatus({ ok: false, msg: errorMessage(e) || 'Failed to save key' });
     }
   }
 

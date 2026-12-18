@@ -6,6 +6,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { apiFetch } from '../../../../api';
 import { IconAlertCircle, IconPlayerPlay, IconRocket, IconSparkles } from '@tabler/icons-react';
+import { errorMessage } from '@/lib/errorFields';
 export function AIGeneratorModal({ opened, onClose, onGenerated }: { 
   opened: boolean, 
   onClose: () => void,
@@ -30,8 +31,8 @@ export function AIGeneratorModal({ opened, onClose, onGenerated }: {
       } else {
         notifications.show({ title: 'AI Generation Failed', message: 'Failed to generate workflow scaffold.', color: 'red' });
       }
-    } catch (e: any) {
-      notifications.show({ title: 'Error', message: e.message, color: 'red' });
+    } catch (e) {
+      notifications.show({ title: 'Error', message: errorMessage(e), color: 'red' });
     } finally {
       setLoading(false);
     }

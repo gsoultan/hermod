@@ -51,6 +51,7 @@ import { WorkflowNodeSettingsModal } from './WorkflowEditor/components/WorkflowN
 import { UnsavedChangesGuard } from './WorkflowEditor/components/UnsavedChangesGuard';
 import { deadLetterPageFor, wantsDeadLetterQueue } from './WorkflowEditor/utils/deadLetterLink';
 import { FLOW_ACTIONS_HEIGHT } from '@/components/layout/nav';
+import { errorMessage } from '@/lib/errorFields';
 
 const API_BASE = '/api';
 
@@ -440,8 +441,8 @@ function EditorInner() {
                     try {
                       onLayout('LR');
                       notifications.show({ message: 'Auto-layout applied', color: 'blue' });
-                    } catch (e: any) {
-                      notifications.show({ message: e?.message || 'Failed to layout', color: 'red' });
+                    } catch (e) {
+                      notifications.show({ message: errorMessage(e) || 'Failed to layout', color: 'red' });
                     }
                   }}
                 />

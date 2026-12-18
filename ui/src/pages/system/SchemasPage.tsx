@@ -10,6 +10,7 @@ import { formatDateTime } from '@/utils/dateUtils';
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconBraces, IconCode, IconDotsVertical, IconDownload, IconHistory, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { FilterBar, SectionHeader } from '@/components/rows';
+import { errorMessage } from '@/lib/errorFields';
 export function SchemasPage() {
   const [modalOpened, setModalOpened] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -54,8 +55,8 @@ export function SchemasPage() {
         const err = await res.json();
         notifications.show({ title: 'Error', message: err.error || 'Failed to register schema', color: 'red' });
       }
-    } catch (err: any) {
-      notifications.show({ title: 'Error', message: err.message, color: 'red' });
+    } catch (err) {
+      notifications.show({ title: 'Error', message: errorMessage(err), color: 'red' });
     } finally {
       setSaving(false);
     }

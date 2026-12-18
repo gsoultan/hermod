@@ -6,6 +6,7 @@ import { apiFetch } from '@/api';
 
 import { EmailLayoutBuilder } from '../../forms/EmailLayoutBuilder';
 import { IconAt, IconBrush, IconCloud, IconLink, IconPlayerPlay, IconTemplate, IconArrowsJoin, IconRefresh, IconShieldLock } from '@tabler/icons-react';
+import { errorBodyText, errorMessage } from '@/lib/errorFields';
 interface SMTPSinkConfigProps {
   config: any;
   updateConfig: (key: string, value: string) => void;
@@ -84,9 +85,9 @@ export function SMTPSinkConfig({
       if (!sample.trim() && data.sample) {
         setSampleText(JSON.stringify(data.sample, null, 2));
       }
-    } catch (err: any) {
+    } catch (err) {
       setPreview(null);
-      setPreviewError(err?.data?.error || err?.message || 'The preview failed.');
+      setPreviewError(errorBodyText(err, 'error') || errorMessage(err) || 'The preview failed.');
     } finally {
       setPreviewBusy(false);
     }

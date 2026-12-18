@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api'
+import { errorBodyText, errorMessage } from '@/lib/errorFields';
 
 /** Who a chat reaches, as POST /api/sinks/telegram/chats names it. */
 export type TelegramChatKind = 'person' | 'group' | 'channel'
@@ -61,12 +62,11 @@ async function post<T>(url: string, vhost: string | undefined, config: TelegramS
       body: JSON.stringify({ vhost: vhost && vhost !== 'all' ? vhost : '', config }),
     })
     return (await res.json()) as T
-  } catch (err: any) {
-    const data = err?.data ?? {}
+  } catch (err) {
     const refusal: TelegramSetupError = {
-      error: String(data.error || err?.message || 'Telegram could not be reached.'),
-      hint: data.hint,
-      migrate_to_chat_id: data.migrate_to_chat_id,
+      error: errorBodyText(err, 'error') || errorMessage(err) || 'Telegram could not be reached.',
+      hint: errorBodyText(err, 'hint'),
+      migrate_to_chat_id: errorBodyText(err, 'migrate_to_chat_id'),
     }
     throw refusal
   }

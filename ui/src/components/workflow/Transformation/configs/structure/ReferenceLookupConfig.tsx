@@ -4,6 +4,7 @@ import { Alert, Autocomplete, Button, FileButton, Group, Select, Stack, Text } f
 import { TextInput } from '@/components/shared/ReferenceInputs'
 import { IconAlertCircle, IconUpload } from '@tabler/icons-react'
 import { apiFetch } from '@/api'
+import { errorMessage } from '@/lib/errorFields';
 
 interface ReferenceLookupConfigProps {
   config: any
@@ -38,8 +39,8 @@ export function ReferenceLookupConfig({ config, updateNodeConfig, nodeId, fieldP
       } else {
         setUploadError('The server did not accept the file.')
       }
-    } catch (e: any) {
-      setUploadError(e?.message || 'The upload failed.')
+    } catch (e) {
+      setUploadError(errorMessage(e) || 'The upload failed.')
     } finally {
       setUploading(false)
     }
