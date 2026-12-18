@@ -40,7 +40,7 @@ func (w *recordingWarner) Warn(msg string, kv ...any) {
 
 func postUIError(t *testing.T, sink *uiErrorSink, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/ui-errors", strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ui-errors", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	sink.serve(rec, req, "alice")
 	return rec

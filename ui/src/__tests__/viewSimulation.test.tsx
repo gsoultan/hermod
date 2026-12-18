@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core'
 import { ReactFlowProvider } from '@xyflow/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { server, signInAs } from '../test/setupTests'
 import { installReactFlowLayoutShims } from '../test/reactFlowCanvas'
 import { ConfirmProvider } from '@/components/common/ConfirmProvider'
@@ -30,6 +30,11 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/pages/workflows/WorkflowDebugger', () => ({ WorkflowDebugger: () => null }))
 
 installReactFlowLayoutShims()
+
+// The page loads a step's settings lazily, and the first import compiles the
+// whole settings form tree: seconds on a CI runner, which counted against the
+// one test that opens it and timed it out. Load it before the tests start.
+beforeAll(() => import('@/pages/workflows/WorkflowEditor/components/NodeDetailsModal'), 60_000)
 
 const saved = {
   id: 'wf-1',

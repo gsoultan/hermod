@@ -149,23 +149,23 @@ func pathOnly(p string) string {
 }
 
 // oneLine keeps printable characters only, so a value cannot start a forged
-// log line, and cuts it to max bytes on a character boundary.
-func oneLine(s string, max int) string {
-	return clean(s, max, false)
+// log line, and cuts it to limit bytes on a character boundary.
+func oneLine(s string, limit int) string {
+	return clean(s, limit, false)
 }
 
 // multiLine is oneLine that keeps line breaks and tabs, for stacks.
-func multiLine(s string, max int) string {
-	return clean(s, max, true)
+func multiLine(s string, limit int) string {
+	return clean(s, limit, true)
 }
 
-func clean(s string, max int, keepLines bool) string {
+func clean(s string, limit int, keepLines bool) string {
 	var b strings.Builder
 	for _, r := range strings.ToValidUTF8(s, "") {
 		if !keptRune(r, keepLines) {
 			r = ' '
 		}
-		if b.Len()+len(string(r)) > max {
+		if b.Len()+len(string(r)) > limit {
 			break
 		}
 		b.WriteRune(r)
