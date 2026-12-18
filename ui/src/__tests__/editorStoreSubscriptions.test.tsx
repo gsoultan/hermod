@@ -2,7 +2,7 @@ import { render, renderHook, act } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactFlowProvider, type Node } from '@xyflow/react'
-import type { ReactNode } from 'react'
+import { Profiler, type ReactNode } from 'react'
 import { vi } from 'vitest'
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore'
 import { WorkflowModals } from '@/pages/workflows/WorkflowEditor/components/WorkflowModals'
@@ -13,15 +13,12 @@ import { useWorkflowMutations } from '@/pages/workflows/WorkflowEditor/hooks/use
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => () => {} }))
 
-// WorkflowModals renders Modals on every render of its own, so counting
-// Modals' renders counts WorkflowModals'.
+// Renders of WorkflowModals are counted by a Profiler around it: it reports
+// every render of the tree, including one whose children were memoized away
+// (the React Compiler reuses an unchanged child element), so a child mock's
+// render count would miss it.
 const counts = vi.hoisted(() => ({ modals: 0 }))
-vi.mock('@/pages/workflows/WorkflowEditor/components/Modals', () => ({
-  Modals: () => {
-    counts.modals += 1
-    return null
-  },
-}))
+vi.mock('@/pages/workflows/WorkflowEditor/components/Modals', () => ({ Modals: () => null }))
 vi.mock('@/components/modals/SchemaRegistryModal', () => ({ SchemaRegistryModal: () => null }))
 vi.mock('@/components/modals/WorkflowHistoryModal', () => ({ WorkflowHistoryModal: () => null }))
 vi.mock('@/pages/workflows/WorkflowEditor/components/LiveStreamInspector', () => ({ LiveStreamInspector: () => null }))
@@ -50,6 +47,7 @@ const flow = ({ children }: { children: ReactNode }) => <ReactFlowProvider>{chil
 const renderModals = () =>
   render(
     <MantineProvider>
+      <Profiler id="modals" onRender={() => { counts.modals += 1 }}>
       <WorkflowModals
         id="wf-1"
         testMutation={{ mutate: () => {}, isPending: false }}
@@ -59,6 +57,7 @@ const renderModals = () =>
         saveConfirmOpened={false}
         setSaveConfirmOpened={() => {}}
       />
+      </Profiler>
     </MantineProvider>
   )
 

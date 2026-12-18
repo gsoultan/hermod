@@ -205,8 +205,9 @@ export function BatchSQLSourceConfig({ config, updateConfig, allSources }: Batch
             </Stack>
           </Modal>
 
+          {/* The Badge is a span: it sits inside a <p>, which may not hold a <div>. */}
           <Text size="xs" c="dimmed">
-            Use <Badge size="xs" variant="outline">{"{{.last_value}}"}</Badge> in your query to reference the incremental column's last value.
+            Use <Badge component="span" size="xs" variant="outline">{"{{.last_value}}"}</Badge> in your query to reference the incremental column's last value.
           </Text>
         </Stack>
       ) : (

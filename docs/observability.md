@@ -26,6 +26,12 @@ Worker Metrics:
 - `hermod_worker_admission_rejected_total`: Workflows not started because the worker was over its
   CPU/memory admission threshold, labelled by `reason` (`cpu` or `memory`).
 
+UI Metrics:
+- `hermod_ui_errors_total`: Errors the web UI reported from users' browsers, labelled by `kind`
+  (`uncaught`, `caught`, `recoverable`, `window`, `rejection`, `other`). Each one is also logged as
+  "UI error" with its message, stack and page path. The browser sends at most 20 per page load,
+  and the server accepts at most 20 at once and one a second after that.
+
 ### Tracing — following one record end to end
 
 Traces are exported over OTLP when it is configured (see `OTLPConfig`); nothing is emitted

@@ -16,7 +16,7 @@
  * drawer 375 times. The drawer itself is covered in conditions_e2e and
  * palette_e2e.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { FUNCTIONS, FUNCTION_SAMPLE, type ExpressionFunction } from './catalog';
 import { apiRaw, login } from './helpers';
 

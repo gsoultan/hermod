@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconDots, IconEdit, IconInfoCircle, IconPlayerPlay, IconPlayerStop, IconPlus, IconServerBolt, IconTerminal2, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { ActionIcon, Alert, Box, Button, Code, CopyButton, Group, Menu, Modal, Pagination, Paper, Stack, Text } from '@mantine/core'
 import { useSuspenseQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
@@ -100,19 +101,20 @@ export function WorkersPage({ embedded = false }: { embedded?: boolean }) {
 
   const totalPages = Math.ceil(totalItems / itemsPerPage)
 
+  // Ages read a ticking clock, not new Date() in render.
+  const nowMs = useNow(true, 30_000)
+
   const isOnline = (lastSeen?: string) => {
     if (!lastSeen) return false;
     const date = new Date(lastSeen);
-    const now = new Date();
     // Consider online if seen in last 2 minutes
-    return (now.getTime() - date.getTime()) < 120000;
+    return (nowMs - date.getTime()) < 120000;
   };
 
   const formatLastSeen = (lastSeen?: string) => {
     if (!lastSeen) return 'Never';
     const date = new Date(lastSeen);
-    const now = new Date();
-    const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
+    const diff = Math.floor((nowMs - date.getTime()) / 1000);
     if (diff < 60) return `${diff}s ago`;
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;

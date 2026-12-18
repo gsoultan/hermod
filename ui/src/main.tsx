@@ -1,5 +1,7 @@
 import { UpdateWatcher } from '@/components/layout/UpdateWatcher'
 import { forceIntoBuild, recoverFromStaleChunk } from '@/lib/appUpdate'
+import { errorReporter, rootErrorOptions } from '@/lib/errorReporter'
+import { useSessionStore } from '@/auth/session'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MantineProvider, createTheme } from '@mantine/core'
@@ -123,7 +125,16 @@ window.addEventListener('vite:preloadError', (event) => {
   recoverFromStaleChunk(event, sessionStorage, () => window.location.reload(), () => forceIntoBuild(null))
 })
 
-createRoot(document.getElementById('root')!).render(
+// Errors the app does not handle itself go to the server's log and to
+// hermod_ui_errors_total (src/lib/errorReporter.ts): React's own three error
+// callbacks below, plus window errors and unhandled promise rejections here.
+// Reports made on the login or setup page are held and sent after sign-in.
+errorReporter.install(window)
+useSessionStore.subscribe((state, previous) => {
+  if (state.status === 'authenticated' && previous.status !== 'authenticated') void errorReporter.flush()
+})
+
+createRoot(document.getElementById('root')!, rootErrorOptions).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="dark" cssVariablesResolver={cssVariablesResolver}>
       <Notifications position="bottom-right" zIndex={2000} />

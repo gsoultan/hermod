@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { E2E_USER, E2E_PASS } from './support/auth';
 import { paletteItem } from './support/palette';
 

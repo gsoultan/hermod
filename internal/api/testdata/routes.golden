@@ -284,6 +284,7 @@ POST /api/system/updates/check
 POST /api/system/updates/install
 POST /api/transformations/detect-decryption
 POST /api/transformations/test
+POST /api/ui-errors
 POST /api/users
 POST /api/utils/token
 POST /api/vhosts

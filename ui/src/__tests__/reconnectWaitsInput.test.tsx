@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MantineProvider } from '@mantine/core'
@@ -7,7 +7,8 @@ import { ReconnectWaitsInput } from '@/components/shared/ReconnectWaitsInput'
 let stored = ''
 function Harness({ initial }: { initial: string }) {
   const [v, setV] = useState(initial)
-  stored = v
+  // Published after commit, as a harness should, not assigned during render.
+  useEffect(() => { stored = v })
   return <ReconnectWaitsInput value={v} onChange={setV} />
 }
 

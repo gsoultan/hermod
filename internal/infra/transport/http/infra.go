@@ -85,6 +85,8 @@ func (h *InfraHandler) RegisterInfrastructureRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/infra/lineage", h.GetLineage)
 	mux.HandleFunc("POST /api/mesh/clusters", h.RegisterMeshCluster)
 	mux.HandleFunc("/api/audit-logs", h.ListAuditLogs)
+	// Errors the browser UI could not handle (ui/src/lib/errorReporter.ts).
+	mux.HandleFunc("POST /api/ui-errors", h.ReportUIError)
 }
 
 func (h *InfraHandler) RegisterSchemaRoutes(mux *http.ServeMux) {

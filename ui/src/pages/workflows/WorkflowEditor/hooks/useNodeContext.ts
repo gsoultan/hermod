@@ -341,7 +341,9 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
     }
 
     return JSON.stringify({ incomingPayload, availableFields, sinkSchema, upstreamSource, inputSkipped });
-  }, [selectedNode?.id, edges, nodes, testResults, testRunGraph, sources, sinks, nodeSamples, nodePreviews]);
+  // The whole node, not only its id: its own sample is read above. The result is
+  // a string, so a recompute that changes nothing changes nothing downstream.
+  }, [selectedNode, edges, nodes, testResults, testRunGraph, sources, sinks, nodeSamples, nodePreviews]);
 
   return useMemo(() => JSON.parse(contextDataRaw), [contextDataRaw]);
 }

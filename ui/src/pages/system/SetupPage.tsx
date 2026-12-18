@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DurationInput } from '@/components/shared/DurationInput'
 import { durationError } from '@/utils/duration'
 import { Title, Text, TextInput, Select, Button, Paper, Stack, Container, Group, PasswordInput, Alert, Progress, Checkbox, NumberInput, Stepper, SimpleGrid, ActionIcon, Tooltip } from '@mantine/core'
@@ -45,7 +45,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
-  const [cryptoMasterKey, setCryptoMasterKey] = useState('')
+  const [cryptoMasterKey, setCryptoMasterKey] = useState(() => generateStrongPassword(32))
   const [keyVisible, setKeyVisible] = useState(false)
   // A key set on the server (HERMOD_MASTER_KEY, which a package install puts in
   // /etc/hermod/hermod.env) is the one setup uses, so none is offered here.
@@ -200,10 +200,14 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
     },
   })
 
-  // Invalidate SMTP test when inputs change
-  useEffect(() => {
+  // Invalidate SMTP test when inputs change. Done during render, not in an
+  // effect, so a stale "test passed" is never painted next to edited settings.
+  const smtpInputs = JSON.stringify([smtpHost, smtpPort, smtpUser, smtpPassword, smtpFrom, smtpSsl, defaultEmail])
+  const [smtpTestedInputs, setSmtpTestedInputs] = useState(smtpInputs)
+  if (smtpInputs !== smtpTestedInputs) {
+    setSmtpTestedInputs(smtpInputs)
     setSmtpTest(null)
-  }, [smtpHost, smtpPort, smtpUser, smtpPassword, smtpFrom, smtpSsl, defaultEmail])
+  }
 
   // Final step: perform all backend calls in sequence
   async function handleFinalSave() {
@@ -351,60 +355,78 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
     }
   }
 
-  // When DB type changes, adjust builder defaults
-  useEffect(() => {
-    // Generate crypto master key if not set
-    if (!cryptoMasterKey) {
-      setCryptoMasterKey(generateStrongPassword(32))
-    }
+  // The effects that used to live here are done during render instead (React's
+  // "adjust state when a prop changes" pattern), so each change settles before
+  // anything is painted.
 
-    // SQLite/Pebble does not use builder fields
-    if (dbType === 'sqlite' || dbType === 'pebble') {
-      setUseBuilder(false)
-      // Provide a convenience default only after user explicitly selects it
-      if (!dbConn) setDbConn(dbType === 'sqlite' ? 'hermod.db' : 'hermod_pebble')
-      return
+  // A master key is always present: generated on first render and again if
+  // the field is cleared.
+  if (!cryptoMasterKey) {
+    setCryptoMasterKey(generateStrongPassword(32))
+  }
+
+  // When the database type changes, pick the matching form and defaults.
+  // Keyed on the type alone: it also used to re-run on every edit of the
+  // connection string, which switched "Use raw connection string" back to the
+  // builder on the first keystroke.
+  const [formForType, setFormForType] = useState<string | null>(null)
+  const fileDb = dbType === 'sqlite' || dbType === 'pebble'
+  if (dbType !== formForType) {
+    setFormForType(dbType)
+    if (dbType) {
+      setUseBuilder(!fileDb)
+      if (!fileDb) setPort((p) => p || defaultPort(dbType))
     }
-    setUseBuilder(true)
-    setPort((p) => p || defaultPort(dbType))
-    // Keep previous user/pw/dbname if present
-  }, [dbType, cryptoMasterKey, dbConn])
+  }
+  // SQLite/Pebble: a convenience default path whenever the field is empty.
+  if (fileDb && !dbConn) {
+    setDbConn(dbType === 'sqlite' ? 'hermod.db' : 'hermod_pebble')
+  }
 
   // Build DSN when using builder (non-SQLite/Pebble)
-  useEffect(() => {
-    if (!useBuilder || !dbType || dbType === 'sqlite' || dbType === 'pebble') return
-    const h = host.trim() || 'localhost'
-    const prt = (port || defaultPort(dbType)).trim()
-    const u = user.trim()
-    const p = pw
-    const db = dbname.trim()
+  const builderInputs = useBuilder && dbType && !fileDb
+    ? JSON.stringify([dbType, host, port, user, pw, dbname])
+    : null
+  const [builtFrom, setBuiltFrom] = useState<string | null>(null)
+  if (builderInputs !== builtFrom) {
+    setBuiltFrom(builderInputs)
+    if (builderInputs !== null) {
+      const h = host.trim() || 'localhost'
+      const prt = (port || defaultPort(dbType)).trim()
+      const u = user.trim()
+      const p = pw
+      const db = dbname.trim()
 
-    if (dbType === 'postgres') {
-      // postgres://user:pass@host:port/db
-      const auth = u ? `${encodeURIComponent(u)}${p ? `:${encodeURIComponent(p)}` : ''}@` : ''
-      const base = `postgres://${auth}${h}${prt ? `:${prt}` : ''}/${db || 'hermod'}`
-      setDbConn(base)
-    } else if (dbType === 'mysql' || dbType === 'mariadb') {
-      // user:pass@tcp(host:port)/db?parseTime=true
-      const auth = u ? `${u}${p ? `:${p}` : ''}@` : ''
-      const base = `${auth}tcp(${h}${prt ? `:${prt}` : ''})/${db || 'hermod'}?parseTime=true`
-      setDbConn(base)
-    } else if (dbType === 'mongodb') {
-      // mongodb://user:pass@host:port/db
-      const auth = u ? `${encodeURIComponent(u)}${p ? `:${encodeURIComponent(p)}` : ''}@` : ''
-      const base = `mongodb://${auth}${h}${prt ? `:${prt}` : ''}/${db || 'hermod'}`
-      setDbConn(base)
+      if (dbType === 'postgres') {
+        // postgres://user:pass@host:port/db
+        const auth = u ? `${encodeURIComponent(u)}${p ? `:${encodeURIComponent(p)}` : ''}@` : ''
+        const base = `postgres://${auth}${h}${prt ? `:${prt}` : ''}/${db || 'hermod'}`
+        setDbConn(base)
+      } else if (dbType === 'mysql' || dbType === 'mariadb') {
+        // user:pass@tcp(host:port)/db?parseTime=true
+        const auth = u ? `${u}${p ? `:${p}` : ''}@` : ''
+        const base = `${auth}tcp(${h}${prt ? `:${prt}` : ''})/${db || 'hermod'}?parseTime=true`
+        setDbConn(base)
+      } else if (dbType === 'mongodb') {
+        // mongodb://user:pass@host:port/db
+        const auth = u ? `${encodeURIComponent(u)}${p ? `:${encodeURIComponent(p)}` : ''}@` : ''
+        const base = `mongodb://${auth}${h}${prt ? `:${prt}` : ''}/${db || 'hermod'}`
+        setDbConn(base)
+      }
+      // Reset previously fetched DBs when builder fields change
+      setAvailableDBs([])
+      setFetchDBsError(null)
     }
-    // Reset previously fetched DBs when builder fields change
-    setAvailableDBs([])
-    setFetchDBsError(null)
-  }, [useBuilder, dbType, host, port, user, pw, dbname])
+  }
 
   // Invalidate previous DB test when connection-related inputs change
-  useEffect(() => {
+  const testedInputs = JSON.stringify([dbType, dbConn, cryptoMasterKey])
+  const [dbTestedInputs, setDbTestedInputs] = useState(testedInputs)
+  if (testedInputs !== dbTestedInputs) {
+    setDbTestedInputs(testedInputs)
     setDbTestOk(false)
     setTestResult(null)
-  }, [dbType, dbConn, cryptoMasterKey])
+  }
 
   // Build a temporary connection string optimized for listing databases
   function buildConnForFetch(): string {
@@ -658,7 +680,7 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
                   {dbTestOk && testResult?.ok && (
                     <Alert color="green" title="Connection successful">Database connection looks good.</Alert>
                   )}
-                  <Button variant="outline" onClick={() => testDbMutation.mutate()} disabled={!Boolean(dbType) || !(dbConn.trim().length > 0) || cryptoMasterKey.length < 16}>
+                  <Button variant="outline" onClick={() => testDbMutation.mutate()} disabled={!dbType || !(dbConn.trim().length > 0) || cryptoMasterKey.length < 16}>
                     Test Connection
                   </Button>
                 </Stack>

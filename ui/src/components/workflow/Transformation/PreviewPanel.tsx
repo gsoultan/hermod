@@ -94,7 +94,10 @@ export function PreviewPanel({ title = 'Preview', loading, error, result, origin
   const workerRef = useRef<Worker | null>(null);
   const seqRef = useRef(0);
   const [diffData, setDiffData] = useState<any | null>(null);
-  const [diffLoading, setDiffLoading] = useState(false);
+  // The inputs diffData was computed from. The diff is loading whenever the
+  // pane wants a diff of inputs other than those, which is derived here rather
+  // than flagged from the effect, so no extra render is needed to show it.
+  const [diffOf, setDiffOf] = useState<{ original: unknown; result: unknown } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -120,7 +123,7 @@ export function PreviewPanel({ title = 'Preview', loading, error, result, origin
       // overwrite a newer one.
       if (id !== seqRef.current) return;
       setDiffData(value);
-      setDiffLoading(false);
+      setDiffOf({ original, result });
     };
     const fallback = () => settle(simpleDiff(original as any, result as any));
 
@@ -130,7 +133,6 @@ export function PreviewPanel({ title = 'Preview', loading, error, result, origin
         workerRef.current.onerror = fallback;
         workerRef.current.onmessageerror = fallback;
       }
-      setDiffLoading(true);
       workerRef.current.onmessage = (ev: MessageEvent<{ id: number; result: any }>) => {
         if (ev.data?.id === seqRef.current) settle(ev.data.result);
       };
@@ -170,6 +172,7 @@ export function PreviewPanel({ title = 'Preview', loading, error, result, origin
     return { path, value, found: value !== undefined };
   }, [targetField, result]);
 
+  const diffLoading = wantsDiff && (diffOf?.original !== original || diffOf?.result !== result);
   const busy = !!loading || diffLoading;
   // Nothing to run the node on. Run Preview returned without doing or saying
   // anything in this state, and the reason sat in another column of the drawer.

@@ -118,3 +118,28 @@ describe('setup wizard: master key set on the server', () => {
     expect(await screen.findByPlaceholderText(/minimum 16 characters/i)).toBeInTheDocument()
   })
 })
+
+describe('setup wizard: raw connection string', () => {
+  // Choosing "Use raw connection string" for a server database switched the
+  // form back to the DSN builder on the first keystroke: the effect that set
+  // builder defaults re-ran whenever the connection string changed, turned the
+  // builder back on, and the builder then overwrote what had been typed.
+  it('keeps a typed connection string instead of switching back to the builder', async () => {
+    const user = userEvent.setup()
+    renderSetup()
+    const input = screen.queryByRole('combobox', { name: /^database type/i, hidden: true })
+      ?? screen.getByRole('textbox', { name: /^database type/i, hidden: true })
+    await user.click(input)
+    await waitFor(() => expect(document.getElementById(input.getAttribute('aria-controls') ?? '')).toBeTruthy())
+    const list = document.getElementById(input.getAttribute('aria-controls') as string) as HTMLElement
+    await user.click(within(list).getByRole('option', { name: 'PostgreSQL', hidden: true }))
+
+    await user.click(await screen.findByRole('button', { name: /use raw connection string/i, hidden: true }))
+    const raw = screen.getByRole('textbox', { name: /^connection string$/i, hidden: true })
+    await user.clear(raw)
+    await user.type(raw, 'postgres://a@db/x')
+
+    expect(screen.getByRole('textbox', { name: /^connection string$/i, hidden: true })).toHaveValue('postgres://a@db/x')
+    expect(screen.queryByRole('button', { name: /use raw connection string/i, hidden: true })).not.toBeInTheDocument()
+  })
+})

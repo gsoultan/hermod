@@ -386,16 +386,17 @@ export function useSourceForm({
           '30s',
       },
     } as any);
-
-    if (initialData.sample) {
-      try {
-        setSampleData(JSON.parse(initialData.sample));
-      } catch (e) {
-        console.error('Failed to parse sample data', e);
-        setSampleData(null);
-      }
-    }
   }, [initialData, form]);
+
+  // The saved sample, adopted once per source like the form values above, but
+  // during render: it is React state, not the form's own store, so setting it
+  // from the effect cost a second render.
+  const [sampleFor, setSampleFor] = useState<string | undefined>(undefined);
+  const sampleSourceId = initialData ? (initialData.id || 'new') : undefined;
+  if (sampleSourceId !== undefined && sampleSourceId !== sampleFor) {
+    setSampleFor(sampleSourceId);
+    if (initialData?.sample) setSampleData(parseSample(initialData.sample));
+  }
 
   useEffect(() => {
     if (embedded) {
@@ -562,4 +563,13 @@ export function useSourceForm({
     handleSourceChange,
     updateConfig
   };
+}
+
+/** A saved sample row, or null when it is not valid JSON. */
+function parseSample(sample: string): any {
+  try {
+    return JSON.parse(sample);
+  } catch {
+    return null;
+  }
 }

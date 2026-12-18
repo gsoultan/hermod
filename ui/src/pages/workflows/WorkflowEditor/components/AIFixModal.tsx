@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { 
   Modal, Button, Stack, Text, Group, ThemeIcon, 
   Paper, Loader, Alert
@@ -11,36 +11,31 @@ export function AIFixModal({ data, opened, onClose }: {
   opened: boolean, 
   onClose: () => void 
 }) {
-  const [loading, setLoading] = useState(false);
-  const [suggestion, setSuggestion] = useState<any>(null);
-
-  const handleAnalyze = useCallback(async () => {
-    setLoading(true);
-    setSuggestion(null);
-    try {
-      const res = await apiFetch('/api/ai/analyze-error', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workflow_id: data.workflow_id,
-          node_id: data.node_id,
-          error: data.error
-        })
-      });
-      if (res.ok) {
-        setSuggestion(await res.json());
+  // Asked each time the dialog opens for an error, through the query cache
+  // rather than an effect: closing the dialog cancels a request in flight.
+  const { data: suggestion = null, isFetching: loading } = useQuery<any>({
+    queryKey: ['ai-analyze-error', data?.workflow_id, data?.node_id, data?.error],
+    enabled: opened && !!data,
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      try {
+        const res = await apiFetch('/api/ai/analyze-error', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workflow_id: data.workflow_id,
+            node_id: data.node_id,
+            error: data.error
+          }),
+          signal,
+        });
+        return res.ok ? await res.json() : null;
+      } catch {
+        return null;
       }
-    } catch {}
-    finally {
-      setLoading(false);
-    }
-  }, [data]);
-
-  useEffect(() => {
-    if (opened && data) {
-      handleAnalyze();
-    }
-  }, [opened, data, handleAnalyze]);
+    },
+  });
 
   const handleApply = () => {
     notifications.show({

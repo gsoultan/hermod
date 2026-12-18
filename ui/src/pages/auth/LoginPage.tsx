@@ -1,5 +1,5 @@
 import { IconActivity, IconArrowsLeftRight, IconCloudUpload, IconDatabase, IconLock, IconLogin, IconPuzzle, IconRocket, IconShield, IconUser } from '@tabler/icons-react';
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Text, TextInput, Button, Paper, Stack, Container, PasswordInput, Group, Anchor, Divider, Box, Center, useMantineColorScheme, SimpleGrid, Title, ThemeIcon, rem, Badge, Image } from '@mantine/core'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch, Link } from '@tanstack/react-router'
@@ -7,6 +7,14 @@ import { apiFetch } from '@/api'
 import { refreshSession } from '../../auth/session'
 
 export function LoginPage() {
+  // Where the background icons float. Drawn once per visit: computed in render,
+  // the positions were re-rolled on every keystroke and the icons jumped.
+  const [floaters] = useState(() => Array.from({ length: 6 }, () => ({
+    top: Math.random() * 100,
+    left: Math.random() * 100,
+    duration: 10 + Math.random() * 20,
+    delay: -Math.random() * 20,
+  })))
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
@@ -109,13 +117,6 @@ export function LoginPage() {
     }
   }
 
-  // Start enrollment automatically when required
-  useEffect(() => {
-    if (enrollRequired && userId && pendingToken && !enrollSecret && !setupEnrollMutation.isPending && !setupEnrollMutation.isSuccess) {
-      setupEnrollMutation.mutate({ user_id: userId, pending_token: pendingToken })
-    }
-  }, [enrollRequired, userId, pendingToken, enrollSecret])
-
   // Generate the QR code locally from the otpauth URL so it can be scanned by
   // authenticator apps (Google Authenticator, Authy, Apple/iOS Passwords, etc.).
   // Generating locally avoids external services that may be blocked by CSP/network.
@@ -162,6 +163,21 @@ export function LoginPage() {
       setError(err instanceof Error ? err.message : 'An error occurred')
     }
   })
+
+  // Start enrollment automatically when required. Re-run only when the sign-in
+  // it belongs to changes; whether a start is already under way is read at
+  // that moment (an effect event) rather than being a dependency, which would
+  // retry a failed start in a loop.
+  const startEnrollIfIdle = useEffectEvent((user_id: string, pending_token: string) => {
+    if (!setupEnrollMutation.isPending && !setupEnrollMutation.isSuccess) {
+      setupEnrollMutation.mutate({ user_id, pending_token })
+    }
+  })
+  useEffect(() => {
+    if (enrollRequired && userId && pendingToken && !enrollSecret) {
+      startEnrollIfIdle(userId, pendingToken)
+    }
+  }, [enrollRequired, userId, pendingToken, enrollSecret])
 
   // Verify enrollment (and complete login)
   const verifyEnrollMutation = useMutation({
@@ -220,15 +236,15 @@ export function LoginPage() {
               opacity: 0.2
             }}
           >
-            {[...Array(6)].map((_, i) => (
+            {floaters.map((f, i) => (
               <Box
                 key={i}
                 style={{
                   position: 'absolute',
-                  top: `${Math.random() * 100}%`,
-                  left: `${Math.random() * 100}%`,
-                  animation: `float ${10 + Math.random() * 20}s infinite ease-in-out`,
-                  animationDelay: `${-Math.random() * 20}s`,
+                  top: `${f.top}%`,
+                  left: `${f.left}%`,
+                  animation: `float ${f.duration}s infinite ease-in-out`,
+                  animationDelay: `${f.delay}s`,
                 }}
               >
                 {i % 3 === 0 ? <IconDatabase size={rem(60)} /> : i % 3 === 1 ? <IconCloudUpload size={rem(60)} /> : <IconActivity size={rem(60)} />}

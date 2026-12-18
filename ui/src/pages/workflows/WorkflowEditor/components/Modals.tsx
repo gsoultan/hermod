@@ -3,7 +3,8 @@ import {
 } from '@mantine/core';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { apiFetch } from '../../../../api';
 import { ComplianceReportModal } from '../../ComplianceReportModal';
@@ -35,51 +36,48 @@ export function Modals({ onRunSimulation, isTesting }: ModalsProps) {
   })));
 
   // Trace Inspector state
-  const [traceData, setTraceData] = useState<any | null>(null);
-  const [isLoadingTrace, setIsLoadingTrace] = useState(false);
-  const [traceError, setTraceError] = useState<string | null>(null);
   const [searchID, setSearchID] = useState(traceMessageID);
+  // The trace being asked for: the message the inspector was opened on, or
+  // what was searched. `n` makes a repeated search of the same id ask again.
+  const [requested, setRequested] = useState({ id: traceMessageID, n: 0 });
 
-  useEffect(() => {
+  // Follow the message the inspector is opened on, during render rather than
+  // in an effect, so the previous message's id is never painted.
+  const [openedOn, setOpenedOn] = useState(traceMessageID);
+  if (traceMessageID !== openedOn) {
+    setOpenedOn(traceMessageID);
     setSearchID(traceMessageID);
-  }, [traceMessageID]);
+    setRequested({ id: traceMessageID, n: 0 });
+  }
 
-  const fetchTrace = useCallback(async (msgID: string) => {
-    if (!msgID || !workflowID) return;
-    
-    // Extract real ID if it's in format "message_id: ID, payload_len: ..."
-    let targetID = msgID;
-    if (targetID.includes('message_id: ')) {
-      const match = targetID.match(/message_id: ([^,]+)/);
-      if (match) targetID = match[1].trim();
-    }
+  const fetchTrace = (msgID: string) => setRequested((r) => ({ id: msgID, n: r.n + 1 }));
 
-    setIsLoadingTrace(true);
-    setTraceError(null);
-    try {
-      // Use query parameter for msgID to avoid issues with slashes in IDs (e.g. Postgres LSNs)
-      const res = await apiFetch(`/api/workflows/${workflowID}/traces/?message_id=${encodeURIComponent(targetID || '')}`);
-      if (res.ok) {
-        const data = await res.json();
-        setTraceData(data);
-      } else {
-        const err = await res.json();
-        setTraceError(err.error || 'Trace not found');
-        setTraceData(null);
+  // Loaded through the query cache: it asks again each time the inspector
+  // opens, and closing it cancels a request still in flight.
+  const traceQuery = useQuery<any>({
+    queryKey: ['trace', workflowID, requested.id, requested.n],
+    enabled: traceInspectorOpened && !!requested.id && !!workflowID,
+    staleTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      // Extract real ID if it's in format "message_id: ID, payload_len: ..."
+      let targetID = requested.id;
+      if (targetID.includes('message_id: ')) {
+        const match = targetID.match(/message_id: ([^,]+)/);
+        if (match) targetID = match[1].trim();
       }
-    } catch (e: any) {
-      setTraceError(e.message);
-      setTraceData(null);
-    } finally {
-      setIsLoadingTrace(false);
-    }
-  }, [workflowID]);
-
-  useEffect(() => {
-    if (traceInspectorOpened && traceMessageID) {
-      fetchTrace(traceMessageID);
-    }
-  }, [traceInspectorOpened, traceMessageID, fetchTrace]);
+      // Use query parameter for msgID to avoid issues with slashes in IDs (e.g. Postgres LSNs)
+      const res = await apiFetch(`/api/workflows/${workflowID}/traces/?message_id=${encodeURIComponent(targetID || '')}`, { signal });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || 'Trace not found');
+      }
+      return res.json();
+    },
+  });
+  const isLoadingTrace = traceQuery.isFetching;
+  const traceError = traceQuery.error ? (traceQuery.error as Error).message : null;
+  const traceData = traceQuery.isError ? null : (traceQuery.data ?? null);
 
   return (
     <>

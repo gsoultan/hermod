@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { createElement, Suspense } from 'react'
 import { Card, Stack, Group, Text, Badge, Alert, Code } from '@mantine/core'
 import { IconAlertTriangle } from '@tabler/icons-react'
 import { resolveConfigComponent } from '../Transformation/configs/registry'
@@ -70,15 +70,18 @@ export function ImportNodeCard({ review, sources, onChange }: ImportNodeCardProp
 
         {Config ? (
           <Suspense fallback={<Text size="sm">Loading editor…</Text>}>
-            <Config
-              config={node.config ?? {}}
-              nodeId={node.id}
-              updateNodeConfig={(id: string, patch: any, replace?: boolean) => onChange(id, patch, replace)}
-              transType={transType}
-              sources={sources}
-              availableFields={[]}
-              fieldPaths={[]}
-            />
+            {/* createElement, not <Config />: the registry returns a
+                module-level component, so its identity is stable across
+                renders even though it is looked up here. */}
+            {createElement(Config, {
+              config: node.config ?? {},
+              nodeId: node.id,
+              updateNodeConfig: (id: string, patch: any, replace?: boolean) => onChange(id, patch, replace),
+              transType,
+              sources,
+              availableFields: [],
+              fieldPaths: [],
+            })}
           </Suspense>
         ) : (
           <Alert color="yellow" variant="light" icon={<IconAlertTriangle size="1rem" />}>

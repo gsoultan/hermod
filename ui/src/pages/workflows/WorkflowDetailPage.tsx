@@ -1,3 +1,6 @@
+import { workflowQuery } from '@/lib/pageQueries'
+import { useNow } from '@/hooks/useNow'
+import { PanelBoundary } from '@/components/common/PanelBoundary'
 import './tabs/flowTabs.css';
 import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ChangesMissingCard } from '@/components/flows/ChangesMissingCard';
@@ -76,6 +79,8 @@ const API_BASE = '/api';
 
 export function WorkflowDetailPage() {
   const confirm = useConfirm();
+  // Ages ("5m ago") read this clock rather than Date.now() in render.
+  const now = useNow(true, 30_000);
   const { id } = useParams({ from: '/workflows/$id' }) as any;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -221,14 +226,9 @@ export function WorkflowDetailPage() {
   }, [setEdgesRaw]);
 
 
+  // Shared with the route, which prefetches it when a link to this flow is hovered.
   const { data: workflow, isLoading: isWorkflowLoading } = useQuery({
-    queryKey: ['workflow', id],
-    queryFn: async () => {
-      const res = await apiFetch(`${API_BASE}/workflows/${id}`);
-      if (!res.ok) throw new Error('Failed to fetch workflow');
-      const data = await res.json();
-      return data;
-    },
+    ...workflowQuery(id),
     // A flow paused on a failed message is waiting for someone: read it
     // often enough that the card appears, and goes once it is answered.
     refetchInterval: (q) => {
@@ -398,7 +398,9 @@ export function WorkflowDetailPage() {
       setNodes(initialNodes);
       setEdges(initialEdges);
     }
-  }, [workflow?.id, workflow?.active, setNodes, setEdges]);
+  // The ref guard above is what limits this to one run per workflow, so the
+  // whole workflow is a dependency without re-initialising on every poll.
+  }, [workflow, setNodes, setEdges]);
 
   const totalItems = (logsResponse as any)?.total || 0;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
@@ -619,6 +621,7 @@ export function WorkflowDetailPage() {
                 flex item grows to its content, and a long Last run list grew
                 the whole tab past the frame, which cut it off unscrollable. */}
             <Tabs.Panel value="build" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+              <PanelBoundary name="Flow">
               <ReactFlowProvider>
                 <DetailFlowCanvas 
                   connectionNames={connectionNames}
@@ -640,9 +643,11 @@ export function WorkflowDetailPage() {
                   <NodeDetailsModal nodeId={openNodeId} onClose={() => setOpenNodeId(null)} sources={sources?.data} vhost={flowVHost} />
                 </Suspense>
               )}
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="runs" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Runs">
               {activeTab === 'runs' && (
                 <ScrollArea h="100%">
                   <TransactionRunsPanel workflowId={id} />
@@ -654,9 +659,11 @@ export function WorkflowDetailPage() {
                   />
                 </ScrollArea>
               )}
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="traces" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Traces">
               {/* A two-pane layout whose panes are bounded by the tab, so each
                   scrolls on its own. Not Mantine's Grid: it wraps the columns
                   in an inner element with no height, so a column's 100% had
@@ -683,7 +690,7 @@ export function WorkflowDetailPage() {
                         >
                           <Box style={{ flex: 1, minWidth: 0 }}>
                             <Text className="hermod-mono" truncate title={t.message_id}>{t.message_id}</Text>
-                            <Text className="hermod-sub" title={formatDateTime(t.created_at)}>{ago(Date.parse(t.created_at), Date.now())}</Text>
+                            <Text className="hermod-sub" title={formatDateTime(t.created_at)}>{ago(Date.parse(t.created_at), now)}</Text>
                           </Box>
                           <TraceListStatus errorCount={t.error_count} />
                           <IconChevronRight size={16} aria-hidden style={{ flex: 'none', color: 'var(--mantine-color-dimmed)' }} />
@@ -765,9 +772,11 @@ export function WorkflowDetailPage() {
                   </FillScrollArea>
                 </Box>
               </Box>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="history" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="History">
               <ScrollArea h="100%" p="md">
                 <Stack gap="md">
                   <Box>
@@ -820,13 +829,17 @@ export function WorkflowDetailPage() {
                   )}
                 </Stack>
               </ScrollArea>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="debugger" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Debugger">
               <WorkflowDebugger workflowId={id} />
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="tuning" style={{ flex: 1, overflow: 'hidden' }}>
+              <PanelBoundary name="Tuning">
               <ScrollArea h="100%">
                 {/* One column of titled cards, like My account: it was five
                     full-width headings and dividers, a wall of text. */}
@@ -854,9 +867,11 @@ export function WorkflowDetailPage() {
                   </TuningSection>
                 </Box>
               </ScrollArea>
+              </PanelBoundary>
             </Tabs.Panel>
 
             <Tabs.Panel value="logs" p="md" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <PanelBoundary name="Logs">
                <Stack gap="md" style={{ height: '100%' }}>
                   <Group justify="space-between">
                     <TextInput
@@ -900,6 +915,7 @@ export function WorkflowDetailPage() {
                     </Group>
                   )}
                </Stack>
+              </PanelBoundary>
             </Tabs.Panel>
             </Box>
         </Tabs>

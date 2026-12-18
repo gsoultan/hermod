@@ -23,7 +23,7 @@
  * catalog.ts), and the required fields come from connectorRequirements.ts, the
  * module the wizard itself gates on -- so a new type is tested by the next run.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { SINK_TYPES, SOURCE_TYPES, type ConnectorType } from './catalog';
 import { apiRaw, expectNoErrorPage, login, settle, stamp, watchErrors } from './helpers';
 import { missingConnectionFields, requirementsFor } from '../../src/lib/connectorRequirements';

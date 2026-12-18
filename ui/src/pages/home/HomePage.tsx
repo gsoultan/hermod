@@ -1,4 +1,7 @@
+import { homeWorkflowsQuery } from '@/lib/pageQueries';
+import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { useState } from 'react';
+import { useNow } from '@/hooks/useNow';
 import { Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Link } from '@tanstack/react-router';
@@ -32,7 +35,11 @@ interface HomePageProps {
  * your flows, and the platform metrics underneath. On an empty install it
  * becomes the three steps to a first flow instead.
  */
-export function HomePage({ now = new Date() }: HomePageProps) {
+export function HomePage({ now: nowProp }: HomePageProps) {
+  // A ticking clock rather than new Date() in render, which a memoizing
+  // compiler would freeze at the first render.
+  const tick = useNow(true, 30_000);
+  const now = nowProp ?? new Date(tick);
   const user = getSessionUser();
   const role = getSessionRole();
   const canEdit = role === 'Administrator' || role === 'Editor';
@@ -41,12 +48,9 @@ export function HomePage({ now = new Date() }: HomePageProps) {
   const mps = series.length > 0 ? series[series.length - 1] : stats.throughput;
 
   const vh = encodeURIComponent(selectedVHost);
+  // Shared with the route, which prefetches it when a link here is hovered.
   const { data: workflowsData, isLoading: flowsLoading } = useQuery({
-    queryKey: ['workflows', 'home', selectedVHost],
-    queryFn: async () => {
-      const res = await apiFetch(`/api/workflows?limit=100&vhost=${vh}`, { silent: true });
-      return (await res.json()) as { data: Workflow[]; total: number };
-    },
+    ...homeWorkflowsQuery(selectedVHost),
     refetchInterval: 30_000,
   });
   const waiting = useWaitingApprovals();
@@ -65,7 +69,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
 
   const { data: errorsData } = useWorkflowErrors(selectedVHost, 'open');
   // Errors age by the real clock; `now` is only the greeting's.
-  const clock = new Date();
+  const clock = new Date(tick);
   const errors = errorsData?.data ?? [];
 
   const workflows = workflowsData?.data ?? [];
@@ -110,7 +114,9 @@ export function HomePage({ now = new Date() }: HomePageProps) {
       ) : (
         <>
           <Box mt="lg">
-            <AtAGlance vhost={selectedVHost} stats={stats} mps={mps} workflows={workflows} deadLetters={deadLetters} />
+            <PanelBoundary name="At a glance">
+              <AtAGlance vhost={selectedVHost} stats={stats} mps={mps} workflows={workflows} deadLetters={deadLetters} />
+            </PanelBoundary>
           </Box>
 
           <Section title="Needs you" aside={items.length > 0 && `${items.length} ${items.length === 1 ? 'item' : 'items'}`}>
@@ -122,19 +128,25 @@ export function HomePage({ now = new Date() }: HomePageProps) {
                 </Group>
               </Paper>
             ) : (
-              <NeedsYou items={items} />
+              <PanelBoundary name="Needs you"><NeedsYou items={items} /></PanelBoundary>
             )}
-            {top.length > 0 && <TopProblems problems={top} />}
+            {top.length > 0 && <PanelBoundary name="Top problems"><TopProblems problems={top} /></PanelBoundary>}
           </Section>
 
-          <HomeFlows flows={workflows} total={total} loading={flowsLoading} />
+          <PanelBoundary name="Flows">
+            <HomeFlows flows={workflows} total={total} loading={flowsLoading} />
+          </PanelBoundary>
         </>
       )}
 
       <Box mt="xl">
-        <PlatformPanel stats={stats} series={series} error={error} />
+        <PanelBoundary name="Platform">
+          <PlatformPanel stats={stats} series={series} error={error} />
+        </PanelBoundary>
       </Box>
-      <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
+      <PanelBoundary name="Lineage">
+        <DataLineageModal opened={lineageOpened} onClose={() => setLineageOpened(false)} />
+      </PanelBoundary>
     </Stack>
   );
 }

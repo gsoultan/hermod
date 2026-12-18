@@ -26,7 +26,7 @@ export function LiveStreamInspector({ opened, onClose, workflowId }: {
   const [paused, setPaused] = useState(false);
   const [search, setSearch] = useState('');
   const [filterNode, setFilterNode] = useState<string>('all');
-  const [filteredMessages, setFilteredMessages] = useState<LiveMessage[]>([]);
+  const [filtered, setFiltered] = useState<LiveMessage[]>([]);
   const { process, processing } = useDataWorker();
   const wsRef = useRef<WebSocket | null>(null);
   const nodes = useWorkflowStore(state => state.nodes);
@@ -56,20 +56,22 @@ export function LiveStreamInspector({ opened, onClose, workflowId }: {
     }
   }, [opened, paused, workflowId]);
 
-  // Process filtering in worker whenever messages, search or filters change
+  // Process filtering in worker whenever messages, search or filters change.
+  // Only the newest request may land: an older, slower filter result must not
+  // overwrite a newer one.
   useEffect(() => {
-    if (messages.length === 0) {
-      setFilteredMessages([]);
-      return;
-    }
-
+    if (messages.length === 0) return;
+    let current = true;
     process('filter', messages, {
       filters: [{ field: 'node_id', value: filterNode }],
       search: { query: search }
     }).then(result => {
-      setFilteredMessages(result);
+      if (current) setFiltered(result);
     });
+    return () => { current = false; };
   }, [messages, search, filterNode, process]);
+  // Nothing received means nothing to show; derived, not set from the effect.
+  const filteredMessages = messages.length === 0 ? [] : filtered;
 
   const nodeOptions = [
     { label: 'All Nodes', value: 'all' },

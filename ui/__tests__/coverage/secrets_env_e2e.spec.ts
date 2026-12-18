@@ -13,7 +13,7 @@
  *     started with HERMOD_ENV_E2E_REGION set to it, as CI does); otherwise
  *     skipped, and the report says so.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { acceptConfirm } from '../support/confirm';
 import {
   api,

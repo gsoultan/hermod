@@ -156,11 +156,12 @@ export function useSettingsController() {
   // the defaults, and the loaders filling in the saved values read as edits.
   const [pendingLoads, setPendingLoads] = useState(6);
   const settleLoad = useCallback(() => setPendingLoads((n) => Math.max(0, n - 1)), []);
-  useEffect(() => {
-    // Establish the baseline once the loaded config has populated the fields.
-    if (pendingLoads > 0) return;
-    setSavedSnapshot((prev) => prev ?? JSON.stringify(formSnapshot));
-  }, [formSnapshot, pendingLoads]);
+  // Establish the baseline once the loaded config has populated the fields.
+  // During render rather than in an effect: the render that sees the last load
+  // settle already holds its values, and nothing is painted in between.
+  if (pendingLoads === 0 && savedSnapshot === null) {
+    setSavedSnapshot(JSON.stringify(formSnapshot));
+  }
   const hasUnsavedChanges = useMemo(
     () => savedSnapshot !== null && isDirty(formSnapshot, JSON.parse(savedSnapshot)),
     [formSnapshot, savedSnapshot],
@@ -288,29 +289,30 @@ export function useSettingsController() {
     }
   })
 
-  useEffect(() => {
-    if (fileStorageConfig) {
-      setFileStorageType(fileStorageConfig.type || 'local')
-      setLocalDir(fileStorageConfig.local_dir || 'uploads')
-      if (fileStorageConfig.s3) {
-        setS3Endpoint(fileStorageConfig.s3.endpoint || '')
-        setS3Region(fileStorageConfig.s3.region || 'us-east-1')
-        setS3Bucket(fileStorageConfig.s3.bucket || '')
-        setS3AccessKey(fileStorageConfig.s3.access_key_id || '')
-        setS3SecretKey(fileStorageConfig.s3.secret_access_key || '')
-        setS3UseSSL(fileStorageConfig.s3.use_ssl ?? true)
-      }
+  // Fill the storage fields when the config loads or reloads. During render,
+  // not in an effect, so the defaults are never painted over the saved values.
+  const [adoptedStorage, setAdoptedStorage] = useState<typeof fileStorageConfig>(undefined);
+  if (fileStorageConfig && fileStorageConfig !== adoptedStorage) {
+    setAdoptedStorage(fileStorageConfig);
+    setFileStorageType(fileStorageConfig.type || 'local')
+    setLocalDir(fileStorageConfig.local_dir || 'uploads')
+    if (fileStorageConfig.s3) {
+      setS3Endpoint(fileStorageConfig.s3.endpoint || '')
+      setS3Region(fileStorageConfig.s3.region || 'us-east-1')
+      setS3Bucket(fileStorageConfig.s3.bucket || '')
+      setS3AccessKey(fileStorageConfig.s3.access_key_id || '')
+      setS3SecretKey(fileStorageConfig.s3.secret_access_key || '')
+      setS3UseSSL(fileStorageConfig.s3.use_ssl ?? true)
     }
-  }, [fileStorageConfig])
+  }
 
-  // Counted here, in the same commit as the setters above, so the baseline
-  // sees the applied values rather than the render before them.
-  const storageSettled = useRef(false);
-  useEffect(() => {
-    if (storageSettled.current || fileStorageStatus === 'pending') return;
-    storageSettled.current = true;
+  // Counted in the same render as the setters above, so the baseline sees the
+  // applied values rather than the render before them.
+  const [storageSettled, setStorageSettled] = useState(false);
+  if (!storageSettled && fileStorageStatus !== 'pending') {
+    setStorageSettled(true);
     settleLoad();
-  }, [fileStorageStatus, settleLoad])
+  }
 
   const saveStorageMutation = useMutation({
     mutationFn: async () => {

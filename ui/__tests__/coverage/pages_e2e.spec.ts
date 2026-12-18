@@ -6,7 +6,7 @@
  * router.tsx must have an entry in PAGES below -- the first test fails when a
  * new route ships without one, so the list cannot fall behind the app.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { ROUTES } from './catalog';
 import { Cleanup, createBasicFixtures, expectNoErrorPage, login, settle, watchErrors, type Fixtures } from './helpers';
 

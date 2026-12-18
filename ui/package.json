@@ -44,14 +44,18 @@
     "caniuse-lite": "^1.0.30001793"
   },
   "devDependencies": {
+    "@babel/core": "7.29.20",
+    "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.6",
+    "@types/babel__core": "7.20.5",
     "@types/node": "^26.4.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "babel-plugin-react-compiler": "1.0.0",
     "cypress": "^15.21.1",
     "jsdom": "^30.0.1",
     "msw": "^2.15.0",

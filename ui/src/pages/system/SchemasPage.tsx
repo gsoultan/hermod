@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Box, Text, Paper, Group, Button, Table, ActionIcon,
   TextInput, JsonInput, Select, Modal, Stack, Badge, Tooltip,
@@ -10,8 +11,6 @@ import { notifications } from '@mantine/notifications';
 import { IconAlertCircle, IconBraces, IconCode, IconDotsVertical, IconDownload, IconHistory, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { FilterBar, SectionHeader } from '@/components/rows';
 export function SchemasPage() {
-  const [schemas, setSchemas] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modalOpened, setModalOpened] = useState(false);
   const [saving, setSaving] = useState(false);
   
@@ -20,24 +19,16 @@ export function SchemasPage() {
   const [type, setType] = useState('json');
   const [content, setContent] = useState('{\n  "type": "object",\n  "properties": {}\n}');
 
-  const fetchSchemas = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch('/api/schemas');
-      if (res.ok) {
-        const data = await res.json();
-        setSchemas(data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch schemas', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchSchemas();
-  }, []);
+  // Loaded through the query cache rather than an effect, so the list is
+  // cached across visits and a request still in flight is cancelled on leave.
+  const { data: schemas = [], isLoading: loading, refetch } = useQuery<any[]>({
+    queryKey: ['schemas'],
+    queryFn: async ({ signal }) => {
+      const res = await apiFetch('/api/schemas', { signal });
+      return res.ok ? res.json() : [];
+    },
+  });
+  const fetchSchemas = () => { void refetch(); };
 
   const handleRegister = async () => {
     if (!name || !content) {

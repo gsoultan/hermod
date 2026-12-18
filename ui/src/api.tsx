@@ -13,7 +13,7 @@ const CSRF_HEADER = 'X-CSRF-Token';
  * double-submit scheme depends on the client echoing it in a header, which a
  * cross-origin attacker cannot do. The token is not a credential on its own.
  */
-function csrfToken(): string | null {
+export function csrfToken(): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${CSRF_COOKIE}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : null;
 }

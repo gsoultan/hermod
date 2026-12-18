@@ -830,7 +830,7 @@ export function Layout({ children }: LayoutProps) {
               style: { pointerEvents: 'none' }
             }}
           />
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={activePage}>
             {/* Every page but a flow's shares one frame: 1120px, centred, so
                 their titles and tables start at the same edge. Pages used to
                 set their own width, or none, and no two lined up. */}

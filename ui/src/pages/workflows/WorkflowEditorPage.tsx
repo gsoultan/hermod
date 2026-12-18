@@ -1,5 +1,6 @@
+import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { 
-  useEffect, useMemo, useRef, useState 
+  useCallback, useEffect, useMemo, useRef, useState 
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { 
@@ -56,6 +57,13 @@ const API_BASE = '/api';
 function EditorInner() {
   const { id } = useParams({ strict: false }) as any;
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  // The canvas element as state too, for the spotlight's actions: they are
+  // built during render, so they may not read the ref; state they may.
+  const [canvasEl, setCanvasEl] = useState<HTMLDivElement | null>(null);
+  const canvasRef = useCallback((el: HTMLDivElement | null) => {
+    reactFlowWrapper.current = el;
+    setCanvasEl(el);
+  }, []);
   const { screenToFlowPosition, zoomIn, zoomOut, fitView: rfFitView } = useReactFlow();
   const zoom = useStore((s) => s.transform[2]);
   const { onLayout } = useWorkflowLayout();
@@ -151,25 +159,31 @@ function EditorInner() {
     retry: false,
   });
 
+  // Keyed on the selected node's identity fields, not the node object, which
+  // changes on every edit of its config: a fresh result each keystroke would
+  // reinitialise the forms that read it.
+  const selId = selectedNode?.id;
+  const selKind = selectedNode?.type;
+  const selRefId = selectedNode?.data?.ref_id;
+  const selSubType = selectedNode?.data?.type;
   const selectedNodeData = useMemo(() => {
-    if (!selectedNode) return null;
-    if (selectedNode.data.ref_id === 'new') {
-       const type = selectedNode.data.type;
-       if (type && type !== 'new') {
-           return { type, vhost: vhost };
+    if (!selId) return null;
+    if (selRefId === 'new') {
+       if (selSubType && selSubType !== 'new') {
+           return { type: selSubType, vhost: vhost };
        }
        return { vhost: vhost };
     }
-    if (selectedNode.type === 'source') {
-      return (sources?.data as Source[])?.find((s: Source) => s.id === selectedNode?.data.ref_id)
-        ?? (otherVHostConnection?.id === selectedNode?.data.ref_id ? otherVHostConnection : undefined);
+    if (selKind === 'source') {
+      return (sources?.data as Source[])?.find((s: Source) => s.id === selRefId)
+        ?? (otherVHostConnection?.id === selRefId ? otherVHostConnection : undefined);
     }
-    if (selectedNode.type === 'sink') {
-      return (sinks?.data as Sink[])?.find((s: Sink) => s.id === selectedNode?.data.ref_id)
-        ?? (otherVHostConnection?.id === selectedNode?.data.ref_id ? otherVHostConnection : undefined);
+    if (selKind === 'sink') {
+      return (sinks?.data as Sink[])?.find((s: Sink) => s.id === selRefId)
+        ?? (otherVHostConnection?.id === selRefId ? otherVHostConnection : undefined);
     }
     return null;
-  }, [selectedNode?.id, selectedNode?.data?.ref_id, sources, sinks, vhost, otherVHostConnection]);
+  }, [selId, selKind, selRefId, selSubType, sources, sinks, vhost, otherVHostConnection]);
 
   const { data: vhosts } = useQuery({ 
     queryKey: ['vhosts'], 
@@ -271,6 +285,24 @@ function EditorInner() {
     capture: captureSample,
   });
 
+  // Adds the picked node at the centre of the canvas. A callback of its own,
+  // so the canvas ref is read only when an action runs, never while rendering.
+  const addFromSpotlight = useCallback((item: (typeof NODE_CATEGORIES)[number]['items'][number]) => {
+      const bounds = canvasEl?.getBoundingClientRect();
+      const pos = screenToFlowPosition({ 
+        x: (bounds?.width || 400) / 2, 
+        y: (bounds?.height || 400) / 2 
+      });
+      const node = addNodeAtPosition(item.type, item.refId, item.label, item.subType, pos, paletteItemData(item));
+      setSelectedNode(node);
+      if (item.type === 'source' || item.type === 'sink' || item.type === 'transformation' || item.type === 'validator') {
+        setConfigModalOpen(true);
+      } else {
+        setDrawerOpened(false);
+        setSettingsOpened(true);
+      }
+  }, [canvasEl, addNodeAtPosition, screenToFlowPosition, setConfigModalOpen, setDrawerOpened, setSelectedNode, setSettingsOpened]);
+
   const spotlightActions = useMemo(() => {
     const actions: any[] = [];
     NODE_CATEGORIES.forEach(cat => {
@@ -280,26 +312,12 @@ function EditorInner() {
           label: item.label,
           description: item.description,
           leftSection: <item.icon size="1.2rem" color={`var(--mantine-color-${item.color}-6)`} />,
-          onClick: () => {
-            const bounds = reactFlowWrapper.current?.getBoundingClientRect();
-            const pos = screenToFlowPosition({ 
-              x: (bounds?.width || 400) / 2, 
-              y: (bounds?.height || 400) / 2 
-            });
-            const node = addNodeAtPosition(item.type, item.refId, item.label, item.subType, pos, paletteItemData(item));
-            setSelectedNode(node);
-            if (item.type === 'source' || item.type === 'sink' || item.type === 'transformation' || item.type === 'validator') {
-              setConfigModalOpen(true);
-            } else {
-              setDrawerOpened(false);
-              setSettingsOpened(true);
-            }
-          }
+          onClick: () => addFromSpotlight(item),
         });
       });
     });
     return actions;
-  }, [addNodeAtPosition, screenToFlowPosition, setConfigModalOpen, setDrawerOpened, setSelectedNode, setSettingsOpened]);
+  }, [addFromSpotlight]);
 
   if (isLoading && !isNew) return <Box p="xl" ta="center"><Text>Loading...</Text></Box>;
 
@@ -380,7 +398,7 @@ function EditorInner() {
             consuming its width and height as inline siblings. */}
         <Flex className="hermod-flow-canvas" gap={0} data-logs-open={logsOpened || undefined}>
           <Box style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
-            <Box style={{ flex: 1, position: 'relative' }} ref={reactFlowWrapper}>
+            <Box style={{ flex: 1, position: 'relative' }} ref={canvasRef}>
               <FlowCanvas 
                 onNodeClick={onNodeClick}
                 onEdgeClick={onEdgeClick}
@@ -431,97 +449,109 @@ function EditorInner() {
             </Box>
 
             {/* Node Config Drawer (enhanced right-side configuration) */}
-            <NodeConfigDrawer 
-              opened={configModalOpen} 
-              onClose={() => setConfigModalOpen(false)} 
-              selectedNode={selectedNode}
-              updateNodeConfig={updateNodeConfig}
-              onSave={handleInlineSave}
-              vhost={vhost}
-              workerID={workerID}
-              testResults={testResults}
-              sources={sources?.data || []}
-              sinks={sinks?.data || []}
-              onRefreshFields={handleRefreshFields}
-              isRefreshing={isRefreshing || testMutation.isPending}
-            />
+            <PanelBoundary name="Step settings" resetKey={selectedNode?.id}>
+              <NodeConfigDrawer 
+                opened={configModalOpen} 
+                onClose={() => setConfigModalOpen(false)} 
+                selectedNode={selectedNode}
+                updateNodeConfig={updateNodeConfig}
+                onSave={handleInlineSave}
+                vhost={vhost}
+                workerID={workerID}
+                testResults={testResults}
+                sources={sources?.data || []}
+                sinks={sinks?.data || []}
+                onRefreshFields={handleRefreshFields}
+                isRefreshing={isRefreshing || testMutation.isPending}
+              />
+            </PanelBoundary>
 
             {/* Live Log Panel */}
-            <LiveLogPanel 
-              workflowId={id} 
-              active={active} 
-              onTraceClick={(msgId) => {
-                setTraceMessageID(msgId);
-                setTraceInspectorOpened(true);
-              }}
-              onErrorClick={(log) => {
-                setAIFixModalData({ 
-                  workflow_id: id, 
-                  node_id: log.node_id, 
-                  error: log.message 
-                });
-              }}
-            />
+            <PanelBoundary name="Live logs">
+              <LiveLogPanel 
+                workflowId={id} 
+                active={active} 
+                onTraceClick={(msgId) => {
+                  setTraceMessageID(msgId);
+                  setTraceInspectorOpened(true);
+                }}
+                onErrorClick={(log) => {
+                  setAIFixModalData({ 
+                    workflow_id: id, 
+                    node_id: log.node_id, 
+                    error: log.message 
+                  });
+                }}
+              />
+            </PanelBoundary>
           </Box>
 
-          <SidebarDrawer 
-            onDragStart={onDragStart}
-            // The drawer passes the item's icon and colour before its extra
-            // data; taking extraData fifth spread the icon component into the
-            // new node's data and dropped a plugin's id.
-            onAddItem={(type, refId, label, subType, _icon, _color, extraData) => addStep(type, refId, label, subType, extraData)}
-            sources={sources?.data || []}
-            workflowId={isNew ? undefined : id}
-            sinks={sinks?.data || []}
-          />
+          <PanelBoundary name="Steps">
+            <SidebarDrawer 
+              onDragStart={onDragStart}
+              // The drawer passes the item's icon and colour before its extra
+              // data; taking extraData fifth spread the icon component into the
+              // new node's data and dropped a plugin's id.
+              onAddItem={(type, refId, label, subType, _icon, _color, extraData) => addStep(type, refId, label, subType, extraData)}
+              sources={sources?.data || []}
+              workflowId={isNew ? undefined : id}
+              sinks={sinks?.data || []}
+            />
+          </PanelBoundary>
         </Flex>
 
-        <AddStepPicker
-          opened={pickerOpened}
-          onClose={() => setPickerOpened(false)}
-          onPick={(item: StepItem) => addStep(item.type, item.refId, item.label, item.subType, item.pluginID || item.defaults ? { ...(item.pluginID ? { pluginID: item.pluginID } : {}), ...(item.defaults ?? {}) } : undefined)}
-          onOpenPalette={openPalette}
-          hasSource={hasSource}
-          sources={sources?.data || []}
-          sinks={sinks?.data || []}
-          plugins={installedPlugins || []}
-        />
+        <PanelBoundary name="Add a step">
+          <AddStepPicker
+            opened={pickerOpened}
+            onClose={() => setPickerOpened(false)}
+            onPick={(item: StepItem) => addStep(item.type, item.refId, item.label, item.subType, item.pluginID || item.defaults ? { ...(item.pluginID ? { pluginID: item.pluginID } : {}), ...(item.defaults ?? {}) } : undefined)}
+            onOpenPalette={openPalette}
+            hasSource={hasSource}
+            sources={sources?.data || []}
+            sinks={sinks?.data || []}
+            plugins={installedPlugins || []}
+          />
+        </PanelBoundary>
 
-        <WorkflowNodeSettingsModal 
-          opened={settingsOpened}
-          onClose={() => {
-            setSettingsOpened(false);
-            setSelectedNode(null);
-          }}
-          selectedNode={selectedNode}
-          selectedNodeData={selectedNodeData}
-          handleInlineSave={handleInlineSave}
-          handleTest={handleTest}
-          handleRefreshFields={handleRefreshFields}
-          isRefreshing={isRefreshing || testMutation.isPending}
-          vhost={vhost}
-          workerID={workerID}
-          availableFields={availableFields}
-          incomingPayload={incomingPayload}
-          inputSkipped={inputSkipped}
-          sources={sources?.data || []}
-          sinks={sinks?.data || []}
-          upstreamSource={upstreamSource}
-          setSettingsOpened={setSettingsOpened}
-          updateNodeConfig={updateNodeConfig}
-          deleteNode={deleteNode}
-          sinkSchema={sinkSchema}
-        />
+        <PanelBoundary name="Step settings" resetKey={selectedNode?.id}>
+          <WorkflowNodeSettingsModal 
+            opened={settingsOpened}
+            onClose={() => {
+              setSettingsOpened(false);
+              setSelectedNode(null);
+            }}
+            selectedNode={selectedNode}
+            selectedNodeData={selectedNodeData}
+            handleInlineSave={handleInlineSave}
+            handleTest={handleTest}
+            handleRefreshFields={handleRefreshFields}
+            isRefreshing={isRefreshing || testMutation.isPending}
+            vhost={vhost}
+            workerID={workerID}
+            availableFields={availableFields}
+            incomingPayload={incomingPayload}
+            inputSkipped={inputSkipped}
+            sources={sources?.data || []}
+            sinks={sinks?.data || []}
+            upstreamSource={upstreamSource}
+            setSettingsOpened={setSettingsOpened}
+            updateNodeConfig={updateNodeConfig}
+            deleteNode={deleteNode}
+            sinkSchema={sinkSchema}
+          />
+        </PanelBoundary>
 
-        <WorkflowModals 
-          id={id}
-          testMutation={testMutation}
-          saveMutation={saveMutation}
-          aiFixModalData={aiFixModalData}
-          setAIFixModalData={setAIFixModalData}
-          saveConfirmOpened={saveConfirmOpened}
-          setSaveConfirmOpened={setSaveConfirmOpened}
-        />
+        <PanelBoundary name="Flow dialogs">
+          <WorkflowModals 
+            id={id}
+            testMutation={testMutation}
+            saveMutation={saveMutation}
+            aiFixModalData={aiFixModalData}
+            setAIFixModalData={setAIFixModalData}
+            saveConfirmOpened={saveConfirmOpened}
+            setSaveConfirmOpened={setSaveConfirmOpened}
+          />
+        </PanelBoundary>
 
         <UnsavedChangesGuard
           onSave={() => saveMutation.mutateAsync({ leaving: true })}

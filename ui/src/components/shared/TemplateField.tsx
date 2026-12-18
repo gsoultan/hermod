@@ -7,6 +7,8 @@ import { FunctionPicker } from './FunctionPicker'
 import { ESCAPE_STOPS_HERE } from './escapeStopsHere'
 
 // Module scope, and only loaded when opened: it carries the function catalog.
+const NO_SECRETS: string[] = []
+
 const ValueBuilder = lazy(() => import('./ValueBuilder'))
 
 /**
@@ -126,7 +128,7 @@ export function TemplateField({
   }, [q, availableFields, secretsOnly])
 
   const vhostSecrets = useContext(SecretNamesContext)
-  const secretNames = noSecrets ? [] : vhostSecrets
+  const secretNames = noSecrets ? NO_SECRETS : vhostSecrets
   const filteredSecrets = useMemo(() => {
     const query = q.trim().toLowerCase()
     return secretNames.filter((name) => !query || name.toLowerCase().includes(query))

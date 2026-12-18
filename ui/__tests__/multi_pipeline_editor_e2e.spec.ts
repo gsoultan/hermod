@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 
 /**
  * Workflow editor end-to-end coverage: building a multi-source ->
@@ -18,22 +18,6 @@ async function login(page: Page) {
   await page.getByPlaceholder('Your password').fill(PASS);
   await page.click('button:has-text("Sign In")');
   await expect(page).not.toHaveURL(/login/, { timeout: 30000 });
-}
-
-/** Create an entity through the API so editor tests start from a known state. */
-async function apiCreate(page: Page, path: string, body: unknown) {
-  return page.evaluate(
-    async ([p, b]) => {
-      const res = await fetch(p as string, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(b),
-      });
-      return { status: res.status, body: await res.text() };
-    },
-    [path, body] as const
-  );
 }
 
 test.describe('workflow editor: multi-source pipeline', () => {

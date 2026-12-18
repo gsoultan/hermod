@@ -17,7 +17,7 @@
  * FM5  The builder previews the real page at phone width and saves the
  *      form's style, which the public page then wears.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../fixtures';
 import { apiBaseURL } from '../../../scripts/dev-ports';
 import { api, Cleanup, createSink, createSource, createWorkflow, login, Receiver, stamp, startWorkflow } from './helpers';
 
