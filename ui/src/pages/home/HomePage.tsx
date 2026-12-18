@@ -21,6 +21,7 @@ import { cdcAttention, cdcWatchList, inVHost } from '@/lib/cdcWatch';
 import { attentionItems, greeting, isFirstRun, statusLine, topProblems, type AttentionItem } from './homeModel';
 import { useWorkflowErrors, type WorkflowError } from '@/lib/workflowErrors';
 import { PlatformPanel } from './PlatformPanel';
+import { homePoll, useHomeLiveRefresh } from './liveRefresh';
 import { AtAGlance } from './AtAGlance';
 
 const FLOWS_ON_HOME = 4;
@@ -44,14 +45,17 @@ export function HomePage({ now: nowProp }: HomePageProps) {
   const role = getSessionRole();
   const canEdit = role === 'Administrator' || role === 'Editor';
   const { selectedVHost } = useVHost();
-  const { stats, series, error } = useDashboardStream(selectedVHost);
+  const { stats, series, error, connection } = useDashboardStream(selectedVHost);
+  // A frame that says a flow or an error changed refetches that list now; the
+  // timers below are a safety net, slow while the socket is live.
+  useHomeLiveRefresh(selectedVHost, stats);
   const mps = series.length > 0 ? series[series.length - 1] : stats.throughput;
 
   const vh = encodeURIComponent(selectedVHost);
   // Shared with the route, which prefetches it when a link here is hovered.
   const { data: workflowsData, isLoading: flowsLoading } = useQuery({
     ...homeWorkflowsQuery(selectedVHost),
-    refetchInterval: 30_000,
+    refetchInterval: homePoll(connection, 30_000),
   });
   const waiting = useWaitingApprovals();
   const { data: deadLetters } = useQuery({
@@ -60,7 +64,7 @@ export function HomePage({ now: nowProp }: HomePageProps) {
       const res = await apiFetch(`/api/dead-letters/stats?vhost=${vh}`, { silent: true });
       return (await res.json()) as { queued?: number; last_24h?: number };
     },
-    refetchInterval: 60_000,
+    refetchInterval: homePoll(connection, 60_000),
   });
 
   // What the change capture watch found on the source databases. The server
@@ -141,7 +145,7 @@ export function HomePage({ now: nowProp }: HomePageProps) {
 
       <Box mt="xl">
         <PanelBoundary name="Platform">
-          <PlatformPanel stats={stats} series={series} error={error} />
+          <PlatformPanel stats={stats} series={series} error={error} connection={connection} />
         </PanelBoundary>
       </Box>
       <PanelBoundary name="Lineage">
