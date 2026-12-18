@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
+import { useNow } from '@/hooks/useNow'
 import { useSessionStore } from '@/auth/session'
 import type { Diagnosis } from '@/lib/diagnosis'
 import type { Tone } from '@/components/rows'
@@ -162,5 +163,6 @@ export function useWorkflowErrors(vhost: string, status: 'open' | 'all' = 'open'
 /** How many problems need fixing now, for the sidebar and the tab. */
 export function useErrorsNeedingYou(vhost: string): number {
   const { data } = useWorkflowErrors(vhost, 'open')
-  return errorsSummary(data?.data ?? [], new Date()).needsYou
+  const now = useNow(true, 30_000)
+  return errorsSummary(data?.data ?? [], new Date(now)).needsYou
 }

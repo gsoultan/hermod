@@ -1,6 +1,7 @@
 import { homeWorkflowsQuery } from '@/lib/pageQueries';
 import { PanelBoundary } from '@/components/common/PanelBoundary';
 import { useState } from 'react';
+import { useNow } from '@/hooks/useNow';
 import { Box, Button, Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { Link } from '@tanstack/react-router';
@@ -34,7 +35,11 @@ interface HomePageProps {
  * your flows, and the platform metrics underneath. On an empty install it
  * becomes the three steps to a first flow instead.
  */
-export function HomePage({ now = new Date() }: HomePageProps) {
+export function HomePage({ now: nowProp }: HomePageProps) {
+  // A ticking clock rather than new Date() in render, which a memoizing
+  // compiler would freeze at the first render.
+  const tick = useNow(true, 30_000);
+  const now = nowProp ?? new Date(tick);
   const user = getSessionUser();
   const role = getSessionRole();
   const canEdit = role === 'Administrator' || role === 'Editor';
@@ -64,7 +69,7 @@ export function HomePage({ now = new Date() }: HomePageProps) {
 
   const { data: errorsData } = useWorkflowErrors(selectedVHost, 'open');
   // Errors age by the real clock; `now` is only the greeting's.
-  const clock = new Date();
+  const clock = new Date(tick);
   const errors = errorsData?.data ?? [];
 
   const workflows = workflowsData?.data ?? [];

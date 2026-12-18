@@ -43,8 +43,12 @@ const dist = path.resolve(here, '..', 'dist');
  *
  *  Raised to 884,000 for the notice shown when a page's code cannot load after
  *  an update (ChunkLoadFailed): 861.7 kB with it. It must not be lazy, because
- *  it is what shows when the lazy chunks fail to load. */
-const BUDGET_RAW = 884_000;
+ *  it is what shows when the lazy chunks fail to load.
+ *
+ *  Raised to 888,000 for the React Compiler (vite.config.ts), whose memo
+ *  caches are compiled into every component, the shell's included: 862.1 kB
+ *  without it and 863.6 kB with it, same source. */
+const BUDGET_RAW = 888_000;
 
 const report = process.argv.includes('--report');
 

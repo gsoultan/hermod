@@ -2,6 +2,7 @@ import { Card, Stack, Group, Badge, Divider, Loader, Text, Button, JsonInput, To
 import { notifications } from '@mantine/notifications';
 import type { Source } from '@/types';
 import type { FC } from 'react';
+import { useNow } from '@/hooks/useNow';
 import {
   IconAlertCircle,
   IconCircleCheck,
@@ -31,8 +32,8 @@ interface SamplePanelProps {
 }
 
 /** formatRelativeTime renders a compact, human-friendly "time ago" label. */
-function formatRelativeTime(ts: number): string {
-  const diffMs = Date.now() - ts;
+function formatRelativeTime(ts: number, now: number): string {
+  const diffMs = now - ts;
   const sec = Math.max(0, Math.round(diffMs / 1000));
   if (sec < 5) return 'just now';
   if (sec < 60) return `${sec}s ago`;
@@ -85,6 +86,8 @@ export const SamplePanel: FC<SamplePanelProps> = ({
   testOk,
   saved,
 }) => {
+  // "Last previewed 5s ago" keeps moving while the panel is open.
+  const now = useNow(Boolean(lastSampledAt), 5_000);
   const validation = validateSourceForSampling(source);
   const canSample = validation.valid && !isFetchingSample;
   const nonDestructive = isNonDestructiveSample(source.type);
@@ -169,7 +172,7 @@ export const SamplePanel: FC<SamplePanelProps> = ({
               <Stack gap={0}>
                 <Text size="sm" fw={500}>Sample Output (JSON)</Text>
                 {lastSampledAt ? (
-                  <Text size="xs" c="dimmed">Last previewed {formatRelativeTime(lastSampledAt)}</Text>
+                  <Text size="xs" c="dimmed">Last previewed {formatRelativeTime(lastSampledAt, now)}</Text>
                 ) : null}
               </Stack>
               <Group gap="xs">

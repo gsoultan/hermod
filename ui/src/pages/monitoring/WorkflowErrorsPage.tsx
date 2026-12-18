@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNow } from '@/hooks/useNow'
 import { Alert, Box, Button, Code, Group, Paper, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -131,7 +132,7 @@ export function WorkflowErrorsPage() {
 
   const openQuery = useWorkflowErrors(selectedVHost, 'open')
   const allQuery = useWorkflowErrors(selectedVHost, 'all', 7)
-  const now = new Date()
+  const now = new Date(useNow(true, 30_000))
 
   const summary = errorsSummary(openQuery.data?.data ?? [], now)
   const source = show === 'all' ? allQuery.data?.data : openQuery.data?.data

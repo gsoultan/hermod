@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
 import { VitePWA } from 'vite-plugin-pwa'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { brotliCompressSync } from 'node:zlib'
@@ -36,6 +37,11 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     react(),
+    // React Compiler: memoizes components and hooks at build time, so a parent
+    // re-render no longer re-renders every child that did not change. It only
+    // decides when a component re-renders, never what it renders. Pinned to an
+    // exact version in package.json; HERMOD_REACT_COMPILER=0 builds without it.
+    ...(process.env.HERMOD_REACT_COMPILER === '0' ? [] : [babel({ presets: [reactCompilerPreset()] })]),
     {
       name: 'hermod-build-id',
       apply: 'build',
