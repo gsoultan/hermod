@@ -7,6 +7,21 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Changed — a faster web UI that reports its own errors
+
+- **Hovering a link loads the page before the click.** The page's code was never preloaded,
+  although the router was set to; it is now, and Home, Flows, a flow and the editor also fetch
+  their main data on hover.
+- **The React Compiler is on**, so a change re-renders only the parts of a page it affects.
+  `HERMOD_REACT_COMPILER=0` builds the UI without it.
+- **A crash in one card, tab or drawer no longer blanks the page.** It shows "… could not be
+  shown" with Try again, and the rest of the page keeps working.
+- **Browser errors reach the server**: `POST /api/ui-errors` logs them and counts
+  `hermod_ui_errors_total`. Unit and browser tests now fail on any error the page logs.
+- Fixed along the way: the email layout builder lost focus on every keystroke and its blocks
+  could not be selected; the setup wizard switched "Use raw connection string" back to the
+  builder on the first keystroke; the login page's background icons moved on every keystroke.
+
 ### Changed — completed form submissions are deleted after 30 days
 
 - **Form submissions used to be kept forever.** Every answer a form receives, uploaded files
