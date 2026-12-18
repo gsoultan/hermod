@@ -47,8 +47,13 @@ const dist = path.resolve(here, '..', 'dist');
  *
  *  Raised to 888,000 for the React Compiler (vite.config.ts), whose memo
  *  caches are compiled into every component, the shell's included: 862.1 kB
- *  without it and 863.6 kB with it, same source. */
-const BUDGET_RAW = 888_000;
+ *  without it and 863.6 kB with it, same source.
+ *
+ *  Lowered to 694,000 when the sign-in pages stopped loading Mantine's whole
+ *  stylesheet (src/styles/mantinePublic.css; the rest loads with the app,
+ *  src/lib/appStyles.ts): 863.6 kB before, 672.2 kB after, CSS 304.7 kB to
+ *  112.5 kB. A component added to the sign-in pages adds its own styles. */
+const BUDGET_RAW = 694_000;
 
 const report = process.argv.includes('--report');
 

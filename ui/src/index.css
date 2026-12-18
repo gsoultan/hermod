@@ -11,7 +11,8 @@
 
 @import 'tailwindcss/theme.css' layer(tailwind-theme);
 @import 'tailwindcss/utilities.css' layer(tailwind-utilities);
-@import '@mantine/core/styles.layer.css';
+/* The sign-in pages' share of Mantine; the rest loads with the app (src/lib/appStyles.ts). */
+@import './styles/mantinePublic.css';
 
 /*
  * Tailwind names for the Mantine tokens, so a utility such as border-line or

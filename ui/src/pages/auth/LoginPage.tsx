@@ -5,8 +5,12 @@ import { useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch, Link } from '@tanstack/react-router'
 import { apiFetch } from '@/api'
 import { refreshSession } from '../../auth/session'
+import { preloadAppStylesWhenIdle } from '@/lib/appStyles'
 
 export function LoginPage() {
+  // The rest of Mantine's styles, which every page after this one needs:
+  // fetched while the visitor types, so signing in does not wait for them.
+  useEffect(() => preloadAppStylesWhenIdle(), [])
   // Where the background icons float. Drawn once per visit: computed in render,
   // the positions were re-rolled on every keystroke and the icons jumped.
   const [floaters] = useState(() => Array.from({ length: 6 }, () => ({

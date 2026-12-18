@@ -40,6 +40,8 @@ import { ensureSession, getSessionRole } from './auth/session'
 import { legacyRedirect } from './components/layout/nav'
 import { Suspense } from "react"
 import { lazyPage } from './lib/lazyPage'
+import { loadAppStyles, rendersWithoutAppStyles } from './lib/appStyles'
+import { WithAppStyles } from './components/layout/WithAppStyles'
 import { queryClient as appQueryClient } from './lib/queryClient'
 import type { QueryClient } from '@tanstack/react-query'
 import { homeWorkflowsQuery, selectedVHostNow, workflowQuery, workflowsListQuery } from './lib/pageQueries'
@@ -114,6 +116,68 @@ const retired = (pathname: string) => ({ search }: { search: Record<string, unkn
 /** Hubs carry their open tab in the query string and pass everything else through. */
 const hubSearch = (search: Record<string, unknown>): Record<string, unknown> & { tab?: string } => search as any
 
+/** Who may see the page, and whether setup is done: the root route's checks. */
+async function rootGate(location: any) {
+  // Skip checks on public/setup pages to avoid loops
+  if (location.pathname === '/setup' || location.pathname === '/login' || location.pathname === '/forgot-password') {
+    return
+  }
+
+  try {
+    // Resolve who is logged in before anything renders. This is the only
+    // place the session is hydrated, which is what lets getSessionRole() stay
+    // synchronous at its call sites.
+    //
+    // It replaces a localStorage check. That was cheaper — no network — but
+    // it only worked because a copy of the session token was sitting in
+    // storage for JavaScript to find, which is exactly what had to go. The
+    // request is made once and shared; /api/me answers from the cookie.
+    //
+    // Start both gates together, but decide in order.
+    //
+    // Awaited one after the other these made a cold navigation two serial
+    // round-trips with nothing painted in between. Awaiting them *together* is
+    // wrong in the other direction: a logged-out user would wait on a config
+    // answer the redirect below is about to discard, and a failing config
+    // request would reach the error boundary before the login redirect fired.
+    //
+    // So issue both, then await only what each decision actually needs.
+    const sessionPromise = ensureSession()
+    const configPromise = getCachedConfigStatus()
+    // Mark the rejection handled up front: if the session gate redirects, this
+    // promise is never awaited and would otherwise surface as an unhandled
+    // rejection. Awaiting it below still rethrows.
+    configPromise.catch(() => {})
+
+    const user = await sessionPromise
+    if (!user) {
+      throw redirect({
+        to: '/login',
+        search: {
+          redirect: location.pathname,
+        },
+      })
+    }
+
+    const data = await configPromise
+    if (!data.configured || !data.user_setup) {
+      throw redirect({
+        to: '/setup',
+        search: {
+          isConfigured: data.configured,
+        }
+      })
+    }
+
+    return { configStatus: data }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Failed to fetch config status') {
+      // Allow error boundary to handle; nothing special here
+    }
+    throw error
+  }
+}
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => (
     <Suspense fallback={<Center h="100vh"><Loader /></Center>}>
@@ -131,71 +195,22 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
     
     return (
       <Suspense fallback={<Center h="100vh"><Loader /></Center>}>
-        <Layout>
-          <ErrorPage error={error} reset={reset} />
-        </Layout>
+        <WithAppStyles>
+          <Layout>
+            <ErrorPage error={error} reset={reset} />
+          </Layout>
+        </WithAppStyles>
       </Suspense>
     );
   },
   beforeLoad: async ({ location }: { location: any }) => {
-    // Skip checks on public/setup pages to avoid loops
-    if (location.pathname === '/setup' || location.pathname === '/login' || location.pathname === '/forgot-password') {
-      return
-    }
-
-    try {
-      // Resolve who is logged in before anything renders. This is the only
-      // place the session is hydrated, which is what lets getSessionRole() stay
-      // synchronous at its call sites.
-      //
-      // It replaces a localStorage check. That was cheaper — no network — but
-      // it only worked because a copy of the session token was sitting in
-      // storage for JavaScript to find, which is exactly what had to go. The
-      // request is made once and shared; /api/me answers from the cookie.
-      //
-      // Start both gates together, but decide in order.
-      //
-      // Awaited one after the other these made a cold navigation two serial
-      // round-trips with nothing painted in between. Awaiting them *together* is
-      // wrong in the other direction: a logged-out user would wait on a config
-      // answer the redirect below is about to discard, and a failing config
-      // request would reach the error boundary before the login redirect fired.
-      //
-      // So issue both, then await only what each decision actually needs.
-      const sessionPromise = ensureSession()
-      const configPromise = getCachedConfigStatus()
-      // Mark the rejection handled up front: if the session gate redirects, this
-      // promise is never awaited and would otherwise surface as an unhandled
-      // rejection. Awaiting it below still rethrows.
-      configPromise.catch(() => {})
-
-      const user = await sessionPromise
-      if (!user) {
-        throw redirect({
-          to: '/login',
-          search: {
-            redirect: location.pathname,
-          },
-        })
-      }
-
-      const data = await configPromise
-      if (!data.configured || !data.user_setup) {
-        throw redirect({
-          to: '/setup',
-          search: {
-            isConfigured: data.configured,
-          }
-        })
-      }
-
-      return { configStatus: data }
-    } catch (error) {
-      if (error instanceof Error && error.message === 'Failed to fetch config status') {
-        // Allow error boundary to handle; nothing special here
-      }
-      throw error
-    }
+    // Every page but the sign-in ones renders with Mantine's whole stylesheet,
+    // so it loads alongside the checks and the page waits for both.
+    const styles = rendersWithoutAppStyles(location.pathname) ? null : loadAppStyles()
+    styles?.catch(() => {})
+    const result = await rootGate(location)
+    if (styles) await styles
+    return result
   },
 })
 
