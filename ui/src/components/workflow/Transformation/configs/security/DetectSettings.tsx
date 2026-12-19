@@ -2,6 +2,7 @@ import { Alert, Badge, Button, Card, Code, Group, Stack, Text, Textarea, ThemeIc
 import { useState } from 'react'
 import { IconAlertTriangle, IconCheck, IconWand } from '@tabler/icons-react'
 import { apiJson } from '@/api'
+import { errorMessage } from '@/lib/errorFields';
 
 interface Candidate {
   config: Record<string, any>
@@ -54,8 +55,8 @@ export function DetectSettings({ encryptionKey, onApply }: DetectSettingsProps) 
         body: JSON.stringify({ sample, key: encryptionKey }),
       })
       setResult(res)
-    } catch (e: any) {
-      setError(e?.message || 'Detection failed')
+    } catch (e) {
+      setError(errorMessage(e) || 'Detection failed')
     } finally {
       setBusy(false)
     }

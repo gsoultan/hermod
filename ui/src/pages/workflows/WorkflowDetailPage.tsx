@@ -69,6 +69,27 @@ import { useProposals } from '@/lib/proposals';
 import { connectWithReconnect } from '@/lib/reconnectingSocket';
 import { useFlowSchedule } from '@/lib/flowSchedule';
 import { FillScrollArea } from '@/components/common/FillScrollArea';
+
+/** One message's trace, as the traces list returns it. */
+interface TraceSummary {
+  message_id: string;
+  created_at: string;
+  error_count?: number;
+}
+
+/** A trace with its per-node steps. */
+interface TraceDetail {
+  steps?: TraceStep[];
+}
+
+/** A saved definition of the flow, as the history tab lists it. */
+interface WorkflowVersion {
+  id: string;
+  version: number;
+  created_at: string;
+  created_by?: string;
+  message?: string;
+}
 // A step's settings pull in every node form, which the page does not need until a
 // step is opened, so they load then.
 const NodeDetailsModal = lazy(() =>
@@ -81,7 +102,7 @@ export function WorkflowDetailPage() {
   const confirm = useConfirm();
   // Ages ("5m ago") read this clock rather than Date.now() in render.
   const now = useNow(true, 30_000);
-  const { id } = useParams({ from: '/workflows/$id' }) as any;
+  const { id } = useParams({ from: '/workflows/$id' });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const urlSearch = useSearch({ strict: false }) as { tab?: string; run?: string } | undefined;
@@ -90,7 +111,7 @@ export function WorkflowDetailPage() {
   const openTab = useCallback((value: string | null) => {
     const tab = flowTab(value);
     setActiveTab(tab);
-    navigate({ to: '/workflows/$id', params: { id }, search: { tab }, replace: true } as any);
+    navigate({ to: '/workflows/$id', params: { id }, search: { tab }, replace: true });
   }, [id, navigate]);
   const [complianceOpened, setComplianceOpened] = useState(false);
   const [selectedTraceID, setSelectedTraceID] = useState<string | null>(null);
@@ -132,7 +153,7 @@ export function WorkflowDetailPage() {
       if (traceCursor) params.set('before', traceCursor);
       const res = await apiFetch(`/api/workflows/${id}/traces?${params.toString()}`);
       if (!res.ok) throw new Error('Failed to fetch traces');
-      return res.json();
+      return (await res.json()) as TraceSummary[] | null;
     },
     enabled: activeTab === 'traces',
   });
@@ -145,7 +166,7 @@ export function WorkflowDetailPage() {
     queryFn: async () => {
       const res = await apiFetch(`/api/workflows/${id}/versions`);
       if (!res.ok) throw new Error('Failed to fetch versions');
-      return res.json();
+      return (await res.json()) as WorkflowVersion[] | null;
     },
     enabled: activeTab === 'history',
   });
@@ -190,7 +211,7 @@ export function WorkflowDetailPage() {
       // Use query parameter for message_id to avoid issues with slashes in IDs (e.g. Postgres LSNs)
       const res = await apiFetch(`/api/workflows/${id}/traces/?message_id=${encodeURIComponent(selectedTraceID || '')}`);
       if (!res.ok) throw new Error('Failed to fetch trace detail');
-      return res.json();
+      return (await res.json()) as TraceDetail | null;
     },
     enabled: !!selectedTraceID,
   });
@@ -232,7 +253,7 @@ export function WorkflowDetailPage() {
     // A flow paused on a failed message is waiting for someone: read it
     // often enough that the card appears, and goes once it is answered.
     refetchInterval: (q) => {
-      const wf = q.state.data as any;
+      const wf = q.state.data;
       return wf?.halt || String(wf?.status ?? '').startsWith('paused') ? 5_000 : 30_000;
     },
   });
@@ -241,7 +262,7 @@ export function WorkflowDetailPage() {
   // Test runs the editor's simulation on the flow as saved. The connections
   // are read for their saved samples, which feed a source that has none of its
   // own. Every role may simulate a saved flow: it changes nothing.
-  const flowVHost = (workflow as any)?.vhost;
+  const flowVHost = workflow?.vhost;
   const { data: sources } = useQuery({
     queryKey: ['sources', flowVHost],
     queryFn: async () => {
@@ -351,20 +372,20 @@ export function WorkflowDetailPage() {
   // can display the node's label instead of the confusing internal UUID.
   const nodeNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const node of ((workflow as any)?.nodes || []) as any[]) {
+    for (const node of workflow?.nodes || []) {
       const label = node?.config?.label || node?.name;
       if (node?.id && label) map.set(node.id, label);
     }
     return map;
   }, [workflow]);
 
-  const sinkNodes = useMemo<SinkNode[]>(() => (((workflow as any)?.nodes || []) as any[])
+  const sinkNodes = useMemo<SinkNode[]>(() => (workflow?.nodes || [])
     .filter((n) => n?.type === 'sink' && n?.id)
     .map((n) => ({ id: n.id, refId: n.ref_id || '', name: n?.config?.label || n?.name || n.id })), [workflow]);
 
   const selectedOutcome = useMemo(() => {
-    const steps = (selectedTrace as any)?.steps;
-    return Array.isArray(steps) && steps.length > 0 ? traceOutcome(steps as TraceStep[], sinkNodes) : null;
+    const steps = selectedTrace?.steps;
+    return Array.isArray(steps) && steps.length > 0 ? traceOutcome(steps, sinkNodes) : null;
   }, [selectedTrace, sinkNodes]);
 
   const lastInitializedId = useRef<string | null>(null);
@@ -372,7 +393,7 @@ export function WorkflowDetailPage() {
   useEffect(() => {
     if (workflow && lastInitializedId.current !== workflow.id) {
       lastInitializedId.current = workflow.id;
-      const initialNodes = (workflow.nodes || []).map((node: any) => ({
+      const initialNodes = (workflow.nodes || []).map((node) => ({
         id: node.id,
         type: node.type,
         position: { x: node.x || 0, y: node.y || 0 },
@@ -420,12 +441,12 @@ export function WorkflowDetailPage() {
     open();
   };
 
-  const connectionNames = useConnectionNames((workflow as any)?.vhost, Boolean(workflow));
+  const connectionNames = useConnectionNames(workflow?.vhost, Boolean(workflow));
   // The step a paused flow is held at: the failed step, or the sink node
   // writing to the sink that refused the message.
-  const halt = (workflow as any)?.halt;
+  const halt = workflow?.halt;
   const pausedNodeId = halt
-    ? (halt.node_id || (workflow as any)?.nodes?.find((n: any) => n.type === 'sink' && n.ref_id === halt.sink_id)?.id)
+    ? (halt.node_id || workflow?.nodes?.find((n) => n.type === 'sink' && n.ref_id === halt.sink_id)?.id)
     : undefined;
 
   if (isWorkflowLoading) {
@@ -555,7 +576,7 @@ export function WorkflowDetailPage() {
 
           <PausedOnFailureCard
             workflowId={id}
-            halt={(workflow as any)?.halt}
+            halt={workflow?.halt}
             canOperate={canOperate}
             nameOf={(ref) => connectionNames?.[ref]}
           />
@@ -627,7 +648,7 @@ export function WorkflowDetailPage() {
                   connectionNames={connectionNames}
                   schedule={schedule}
                   // A run can be opened only when its trace was kept.
-                  onOpenRun={(workflow as any)?.trace_sample_rate > 0 ? openRun : undefined}
+                  onOpenRun={(workflow?.trace_sample_rate ?? 0) > 0 ? openRun : undefined}
                   onOpenNode={(node) => setOpenNodeId(node.id)}
                   pausedNodeId={pausedNodeId}
                   nodes={nodes}
@@ -679,9 +700,9 @@ export function WorkflowDetailPage() {
                     <FillScrollArea>
                       {isTracesLoading ? (
                         <Group justify="center" p="xl"><Loader size="sm" /></Group>
-                      ) : (traces as any)?.length === 0 ? (
+                      ) : traces?.length === 0 ? (
                         <Text p="md" size="sm" c="dimmed" ta="center">No traces yet. Each message this flow handles leaves one.</Text>
-                      ) : (Array.isArray(traces) ? (traces as any[]).map((t: any) => (
+                      ) : (Array.isArray(traces) ? traces.map((t) => (
                         <UnstyledButton
                           key={t.message_id}
                           className="hermod-trace-row"
@@ -714,9 +735,9 @@ export function WorkflowDetailPage() {
                         variant="subtle"
                         color="gray"
                         rightSection={<IconChevronRight size="0.9rem" />}
-                        disabled={!Array.isArray(traces) || (traces as any[]).length < TRACES_PER_PAGE || isTracesLoading}
+                        disabled={!Array.isArray(traces) || traces.length < TRACES_PER_PAGE || isTracesLoading}
                         onClick={() => {
-                          const page = traces as any[];
+                          const page = traces ?? [];
                           const last = page[page.length - 1]?.created_at;
                           if (last) setTraceCursors((c) => [...c, last]);
                         }}
@@ -761,7 +782,7 @@ export function WorkflowDetailPage() {
                         {/* Inset by half a dot: each step's dot hangs left of
                             its line and the scroll area would clip it. */}
                         <Stack gap={0} pl={4}>
-                          {Array.isArray((selectedTrace as any)?.steps) && ((selectedTrace as any).steps as TraceStep[]).map((step, idx) => (
+                          {Array.isArray(selectedTrace?.steps) && selectedTrace.steps.map((step, idx) => (
                             <JourneyStep key={idx} step={step} nodeName={nodeNameById.get(step.node_id)} compact={!!phone} editorHref={`/workflows/${encodeURIComponent(id)}/edit`} />
                           ))}
                         </Stack>
@@ -786,7 +807,7 @@ export function WorkflowDetailPage() {
 
                   {isVersionsLoading ? (
                     <Group justify="center" p="xl"><Loader size="md" /></Group>
-                  ) : (versions as any)?.length === 0 ? (
+                  ) : versions?.length === 0 ? (
                     <Alert color="gray" icon={<IconInfoCircle size="1rem" />}>
                       No history found for this workflow. Versions are created automatically when you save changes.
                     </Alert>
@@ -803,7 +824,7 @@ export function WorkflowDetailPage() {
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
-                        {(Array.isArray(versions) ? versions : []).map((v: any) => (
+                        {(Array.isArray(versions) ? versions : []).map((v) => (
                           <Table.Tr key={v.id}>
                             <Table.Td><Badge size="md">v{v.version}</Badge></Table.Td>
                             <Table.Td><Text size="sm">{formatDateTime(v.created_at)}</Text></Table.Td>

@@ -6,6 +6,7 @@ import { apiFetch } from '@/api';
 import { humanizeError } from '@/api/errors';
 import type { Sink, Workflow } from '@/types';
 import { missingNewSinkDefaults } from '@/lib/newSinkDefaults';
+import { errorMessage, errorName } from '@/lib/errorFields';
 
 const API_BASE = '/api';
 
@@ -85,9 +86,9 @@ export function useSinkForm({ initialData, isEditing = false, embedded = false, 
       const dbs = await res.json();
       if (!res.ok) throw new Error(dbs.error || 'Failed to discover databases');
       setDiscoveredDatabases(dbs || []);
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        setTestResult({ status: 'error', message: err.message });
+    } catch (err) {
+      if (errorName(err) !== 'AbortError') {
+        setTestResult({ status: 'error', message: errorMessage(err) ?? '' });
       }
     } finally {
       setIsFetchingDBs(false);
@@ -126,9 +127,9 @@ export function useSinkForm({ initialData, isEditing = false, embedded = false, 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to discover tables');
       setTables(data || []);
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        setTablesError(err.message);
+    } catch (err) {
+      if (errorName(err) !== 'AbortError') {
+        setTablesError(errorMessage(err) ?? null);
       } else if (tablesAbortRef.current === controller) {
         // Aborted without a newer request taking over — by an edit to another
         // field re-running the effect. Forget these parameters, or the retry

@@ -48,6 +48,10 @@ export interface Workflow {
   total_errors?: number;
   /** Messages waiting at the source when its engine last reported. */
   total_lag?: number;
+  /** Share of messages traced, 0 to 1; 0 or absent records no traces. */
+  trace_sample_rate?: number;
+  /** Cron expression for scheduled workflows. */
+  cron?: string;
 }
 
 export interface Worker {

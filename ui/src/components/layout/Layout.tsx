@@ -19,12 +19,16 @@ import { ThemeToggle } from './ThemeToggle';
 import { useWaitingApprovals } from '@/lib/approvals';
 import { useErrorsNeedingYou } from '@/lib/workflowErrors';
 import { BOTTOM_TABS_HEIGHT, FLOW_ACTIONS_HEIGHT, PRIMARY_NAV, activeSubNav, collapsesSidebar, subNav, isCanvasRoute as canvasRoute, isFlowPage as flowPage, sectionOf, type Section } from './nav';
+import { errorMessage, errorStatus } from '@/lib/errorFields';
 
 interface LayoutProps {
   children: ReactNode;
 }
 
-const NAV_ICONS: Record<Section, React.FC<any>> = {
+/** A Tabler icon, as the nav draws it. */
+type NavIcon = React.ComponentType<{ size?: string | number; stroke?: number }>;
+
+const NAV_ICONS: Record<Section, NavIcon> = {
   home: IconHome,
   approvals: IconInbox,
   flows: IconGitBranch,
@@ -36,7 +40,7 @@ const NAV_ICONS: Record<Section, React.FC<any>> = {
 interface SideLinkProps {
   to: string;
   label: string;
-  icon: React.FC<any>;
+  icon: NavIcon;
   badge?: React.ReactNode;
   /** Shown as a dot on the icon when the rail is folded and the badge has no room. */
   dot?: boolean;
@@ -227,9 +231,9 @@ export function Layout({ children }: LayoutProps) {
         const res = await apiFetch('/api/vhosts', { signal, silent: true });
         const body = await res.json();
         const list = body && Array.isArray(body.data) ? body.data : [];
-        return list.map((v: any) => String(v.name)).sort();
-      } catch (err: any) {
-        if (signal.aborted || err?.status === undefined || err.status === 401) throw err;
+        return list.map((v: { name?: unknown }) => String(v.name)).sort();
+      } catch (err) {
+        if (signal.aborted || errorStatus(err) === undefined || errorStatus(err) === 401) throw err;
       }
       // Not permitted to list vhosts: derive them from what this user can see.
       // Either list may be refused too; one that is contributes nothing.
@@ -237,8 +241,8 @@ export function Layout({ children }: LayoutProps) {
         try {
           const res = await apiFetch(url, { signal, silent: true });
           return (await res.json())?.data || [];
-        } catch (err: any) {
-          if (signal.aborted || err?.status === 401) throw err;
+        } catch (err) {
+          if (signal.aborted || errorStatus(err) === 401) throw err;
           return [];
         }
       };
@@ -315,7 +319,7 @@ export function Layout({ children }: LayoutProps) {
       id: `wf-${wf.id}`,
       label: `Flow: ${wf.name}`,
       description: `Virtual host ${wf.vhost} · ${wf.active ? 'On' : 'Off'}`,
-      onClick: () => navigate({ to: `/workflows/$id`, params: { id: wf.id } as any }),
+      onClick: () => navigate({ to: `/workflows/$id`, params: { id: wf.id } }),
       leftSection: <IconGitBranch size="1.2rem" color={wf.active ? 'var(--mantine-color-green-6)' : 'var(--mantine-color-gray-6)'} />,
     })),
     {
@@ -339,15 +343,15 @@ export function Layout({ children }: LayoutProps) {
         try {
           const res = await apiFetch(`/api/workflows?vhost=${encodeURIComponent(selectedVHost)}`, { silent: true });
           const data = await res.json();
-          const ids = (data.data || []).map((w: any) => w.id);
+          const ids = (data.data || []).map((w: { id: string }) => w.id);
           if (ids.length === 0) {
             notifications.show({ id: 'start-all-no-workflows', title: 'No flows', message: `Virtual host ${selectedVHost} has no flows.`, color: 'gray' });
             return;
           }
           await apiFetch('/api/workflows/batch/toggle', { method: 'POST', body: JSON.stringify({ ids, active: true }), silent: true });
           notifications.show({ id: 'start-all-success', title: 'Started', message: `Asked ${ids.length} flows in ${selectedVHost} to start.`, color: 'green' });
-        } catch (e: any) {
-          notifications.show({ id: 'start-all-error', title: 'Error', message: e.message || 'The flows did not start', color: 'red' });
+        } catch (e) {
+          notifications.show({ id: 'start-all-error', title: 'Error', message: errorMessage(e) || 'The flows did not start', color: 'red' });
         }
       },
       leftSection: <IconRocket size="1.2rem" />,
@@ -365,15 +369,15 @@ export function Layout({ children }: LayoutProps) {
         try {
           const res = await apiFetch(`/api/workflows?vhost=${encodeURIComponent(selectedVHost)}`, { silent: true });
           const data = await res.json();
-          const ids = (data.data || []).map((w: any) => w.id);
+          const ids = (data.data || []).map((w: { id: string }) => w.id);
           if (ids.length === 0) {
             notifications.show({ id: 'stop-all-no-workflows', title: 'No flows', message: `Virtual host ${selectedVHost} has no flows.`, color: 'gray' });
             return;
           }
           await apiFetch('/api/workflows/batch/toggle', { method: 'POST', body: JSON.stringify({ ids, active: false }), silent: true });
           notifications.show({ id: 'stop-all-success', title: 'Stopped', message: `Asked ${ids.length} flows in ${selectedVHost} to stop.`, color: 'green' });
-        } catch (e: any) {
-          notifications.show({ id: 'stop-all-error', title: 'Error', message: e.message || 'The flows did not stop', color: 'red' });
+        } catch (e) {
+          notifications.show({ id: 'stop-all-error', title: 'Error', message: errorMessage(e) || 'The flows did not stop', color: 'red' });
         }
       },
       leftSection: <IconActivity size="1.2rem" />,
@@ -388,8 +392,8 @@ export function Layout({ children }: LayoutProps) {
           try {
             await apiFetch(`/api/workflows/${wf.id}/toggle`, { method: 'POST', silent: true });
             notifications.show({ id: `wf-start-${wf.id}`, title: 'Flow', message: `Asked "${wf.name}" to start`, color: 'green' });
-          } catch (e: any) {
-            notifications.show({ id: `wf-start-error-${wf.id}`, title: 'Error', message: e.message || 'The flow did not start', color: 'red' });
+          } catch (e) {
+            notifications.show({ id: `wf-start-error-${wf.id}`, title: 'Error', message: errorMessage(e) || 'The flow did not start', color: 'red' });
           }
         },
         leftSection: <IconRocket size="1.2rem" />,
@@ -403,8 +407,8 @@ export function Layout({ children }: LayoutProps) {
           try {
             await apiFetch(`/api/workflows/${wf.id}/toggle`, { method: 'POST', silent: true });
             notifications.show({ id: `wf-stop-${wf.id}`, title: 'Flow', message: `Asked "${wf.name}" to stop`, color: 'green' });
-          } catch (e: any) {
-            notifications.show({ id: `wf-stop-error-${wf.id}`, title: 'Error', message: e.message || 'The flow did not stop', color: 'red' });
+          } catch (e) {
+            notifications.show({ id: `wf-stop-error-${wf.id}`, title: 'Error', message: errorMessage(e) || 'The flow did not stop', color: 'red' });
           }
         },
         leftSection: <IconActivity size="1.2rem" />,
@@ -418,8 +422,8 @@ export function Layout({ children }: LayoutProps) {
           try {
             await apiFetch(`/api/workflows/${wf.id}/drain`, { method: 'POST', silent: true });
             notifications.show({ id: `wf-drain-${wf.id}`, title: 'Dead letters', message: `Replaying the dead letters waiting for "${wf.name}"`, color: 'blue' });
-          } catch (e: any) {
-            notifications.show({ id: `wf-drain-error-${wf.id}`, title: 'Error', message: e.message || 'Could not replay the dead letters', color: 'red' });
+          } catch (e) {
+            notifications.show({ id: `wf-drain-error-${wf.id}`, title: 'Error', message: errorMessage(e) || 'Could not replay the dead letters', color: 'red' });
           }
         },
         leftSection: <IconHistory size="1.2rem" />,
@@ -443,21 +447,21 @@ export function Layout({ children }: LayoutProps) {
       id: 'sources',
       label: 'Sources',
       description: 'Manage data sources',
-      onClick: () => navigate({ to: '/connections', search: { tab: 'sources' } as any }),
+      onClick: () => navigate({ to: '/connections', search: { tab: 'sources' } }),
       leftSection: <IconDatabase size="1.2rem" />,
     },
     {
       id: 'sinks',
       label: 'Sinks',
       description: 'Manage data destinations',
-      onClick: () => navigate({ to: '/connections', search: { tab: 'sinks' } as any }),
+      onClick: () => navigate({ to: '/connections', search: { tab: 'sinks' } }),
       leftSection: <IconCloudUpload size="1.2rem" />,
     },
     {
       id: 'logs',
       label: 'Logs',
       description: 'View system logs',
-      onClick: () => navigate({ to: '/activity', search: { tab: 'logs' } as any }),
+      onClick: () => navigate({ to: '/activity', search: { tab: 'logs' } }),
       leftSection: <IconList size="1.2rem" />,
     },
     {
@@ -471,28 +475,28 @@ export function Layout({ children }: LayoutProps) {
       id: 'lineage',
       label: 'Data Lineage',
       description: 'Data flow per vhost, and what breaks if a source changes',
-      onClick: () => navigate({ to: '/activity', search: { tab: 'lineage' } as any }),
+      onClick: () => navigate({ to: '/activity', search: { tab: 'lineage' } }),
       leftSection: <IconGitMerge size="1.2rem" />,
     },
     {
       id: 'compliance',
       label: 'Compliance',
       description: 'Security and governance reports',
-      onClick: () => navigate({ to: '/activity', search: { tab: 'compliance' } as any }),
+      onClick: () => navigate({ to: '/activity', search: { tab: 'compliance' } }),
       leftSection: <IconShieldLock size="1.2rem" />,
     },
     {
       id: 'marketplace',
       label: 'Marketplace',
       description: 'Install community plugins',
-      onClick: () => navigate({ to: '/connections', search: { tab: 'community' } as any }),
+      onClick: () => navigate({ to: '/connections', search: { tab: 'community' } }),
       leftSection: <IconPuzzle size="1.2rem" />,
     },
     {
       id: 'health',
       label: 'Mesh Health',
       description: 'Global cluster status',
-      onClick: () => navigate({ to: '/activity', search: { tab: 'health' } as any }),
+      onClick: () => navigate({ to: '/activity', search: { tab: 'health' } }),
       leftSection: <IconActivity size="1.2rem" />,
     },
     {
@@ -543,7 +547,7 @@ export function Layout({ children }: LayoutProps) {
         <li key={l.value}>
           <Link
             to={l.to}
-            search={l.search as any}
+            search={l.search}
             className="hermod-subnav-link"
             aria-current={l.value === activeSub ? 'page' : undefined}
           >
@@ -589,7 +593,7 @@ export function Layout({ children }: LayoutProps) {
                 </Menu.Target>
                 <Menu.Dropdown>
                   {subLinks.map((l) => (
-                    <Menu.Item key={l.value} onClick={() => navigate({ to: l.to, search: l.search as any })} fw={l.value === activeSub ? 600 : undefined}>
+                    <Menu.Item key={l.value} onClick={() => navigate({ to: l.to, search: l.search })} fw={l.value === activeSub ? 600 : undefined}>
                       {l.label}
                     </Menu.Item>
                   ))}

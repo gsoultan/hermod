@@ -13,6 +13,7 @@ import type { Source, Sink } from '@/types';
 import { resolveSampleSource, sampleTableFor, simulationInputs } from '../sampleCapture';
 import { savedNodeConfig } from '../store/savedNode';
 import { persistedSnapshot } from '../store/persistedSnapshot';
+import { errorMessage } from '@/lib/errorFields';
 
 const API_BASE = '/api';
 
@@ -357,8 +358,8 @@ export function useWorkflowMutations(
       if (sourceData) {
         try {
           fresh = { sourceId: sourceData.id, sample: await captureSample(sourceData, { silent: true }) };
-        } catch (e: any) {
-          captureError = e?.message || 'the source did not answer';
+        } catch (e) {
+          captureError = errorMessage(e) || 'the source did not answer';
         }
       }
 
@@ -402,11 +403,11 @@ export function useWorkflowMutations(
           failures: previewFailures(steps, current),
         });
         report(outcome.color, outcome.title, outcome.message, outcome.autoClose);
-      } catch (e: any) {
+      } catch (e) {
         report(
           'orange',
           fresh ? 'Sample refreshed, but the workflow preview failed' : 'The workflow preview failed',
-          e?.message || 'The preview did not run.',
+          errorMessage(e) || 'The preview did not run.',
           8000,
         );
       }

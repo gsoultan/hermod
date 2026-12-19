@@ -19,6 +19,7 @@ import { AUTO_CHECK_DELAY_MS, checkSpeed, suggestionCount, type SpeedCheck } fro
 import { ResultsTable } from './sqlBuilder/ResultsTable';
 import { extractVariables, formatSQL } from './sqlBuilder/sqlText';
 import { buildTemplates, keywordsFor, type SqlColumn, type SqlIntent } from './sqlBuilder/templates';
+import { errorMessage, errorName } from '@/lib/errorFields';
 
 interface SQLQueryBuilderProps {
   type: 'source' | 'sink';
@@ -180,13 +181,13 @@ export function SQLQueryBuilder({
 
       const data = await response.json();
       setResults(normalizeRows(data));
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return; // superseded by a newer run / unmounted
-      setError(err.message);
+    } catch (err) {
+      if (errorName(err) === 'AbortError') return; // superseded by a newer run / unmounted
+      setError(errorMessage(err) ?? null);
       notifications.show({
-        id: `sql-query-error-${err.message}`,
+        id: `sql-query-error-${errorMessage(err)}`,
         title: 'Query Error',
-        message: err.message,
+        message: errorMessage(err),
         color: 'red',
       });
     } finally {
@@ -216,8 +217,8 @@ export function SQLQueryBuilder({
       } else {
         setSchemaError(await extractError(response, 'Failed to fetch tables'));
       }
-    } catch (e: any) {
-      setSchemaError(e?.message || 'Failed to fetch tables');
+    } catch (e) {
+      setSchemaError(errorMessage(e) || 'Failed to fetch tables');
     } finally {
       setFetchingTables(false);
     }
@@ -240,8 +241,8 @@ export function SQLQueryBuilder({
       } else {
         setSchemaError(await extractError(response, `Failed to fetch the columns of ${tableName}`));
       }
-    } catch (e: any) {
-      setSchemaError(e?.message || `Failed to fetch the columns of ${tableName}`);
+    } catch (e) {
+      setSchemaError(errorMessage(e) || `Failed to fetch the columns of ${tableName}`);
     } finally {
       setFetchingColumns(false);
     }
@@ -314,11 +315,11 @@ export function SQLQueryBuilder({
       const result = await checkSpeed({ config: buildConfigPayload(), query: checked }, controller.signal);
       setSpeed({ result, query: checked, connection: on });
       setSpeedError(null);
-    } catch (e: any) {
-      if (e?.name === 'AbortError') return;
+    } catch (e) {
+      if (errorName(e) === 'AbortError') return;
       if (auto) return;
       setSpeed(null);
-      setSpeedError(e?.message || 'The statement could not be checked');
+      setSpeedError(errorMessage(e) || 'The statement could not be checked');
     } finally {
       if (speedAbort.current === controller) {
         setCheckingSpeed(false);

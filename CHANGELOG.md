@@ -18,6 +18,12 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   shown" with Try again, and the rest of the page keeps working.
 - **Browser errors reach the server**: `POST /api/ui-errors` logs them and counts
   `hermod_ui_errors_total`. Unit and browser tests now fail on any error the page logs.
+- **The login page loads faster.** It now loads only its share of the component stylesheet
+  (113 kB instead of 305 kB); the rest loads in the background while you sign in. Nothing
+  looks different.
+- **Home updates as soon as something changes.** Its flow, error, dead-letter and event lists
+  refresh when the live status connection reports a change, and poll every 5 minutes instead
+  of every 30–60 seconds while that connection is up.
 - Fixed along the way: the email layout builder lost focus on every keystroke and its blocks
   could not be selected; the setup wizard switched "Use raw connection string" back to the
   builder on the first keystroke; the login page's background icons moved on every keystroke.

@@ -1,5 +1,6 @@
 import { apiFetch } from '@/api'
 import { ApiRequestError } from '@/lib/executions'
+import { errorMessage, errorStatus } from '@/lib/errorFields';
 
 /** A workflow paused on a message that failed for good. */
 export interface WorkflowHalt {
@@ -33,8 +34,8 @@ export async function resolveHalt(workflowId: string, haltId: string, action: Ha
       headers: { 'Content-Type': 'application/json' },
       silent: true,
     })
-  } catch (err: any) {
-    throw new ApiRequestError(err?.message || 'The answer was not taken.', typeof err?.status === 'number' ? err.status : 0)
+  } catch (err) {
+    throw new ApiRequestError(errorMessage(err) || 'The answer was not taken.', errorStatus(err) ?? 0)
   }
 }
 
@@ -70,7 +71,7 @@ export function payloadError(text: string): string | null {
   try {
     JSON.parse(text)
     return null
-  } catch (e: any) {
-    return `Not valid JSON: ${e?.message ?? 'parse error'}`
+  } catch (e) {
+    return `Not valid JSON: ${errorMessage(e) ?? 'parse error'}`
   }
 }

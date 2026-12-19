@@ -1,0 +1,40 @@
+/*
+ * The Mantine styles the sign-in pages need, and nothing else.
+ *
+ * Every page used to wait for Mantine's whole stylesheet (about 317 kB, the
+ * largest file on the sign-in route) although the sign-in and forgotten
+ * password pages use a few dozen components. This is those components, in the
+ * order @mantine/core/styles.layer.css lists them, because two rules of equal
+ * weight are settled by which comes later. Every other page loads the whole
+ * stylesheet before it renders (src/lib/appStyles.ts), which repeats these
+ * rules in the same order, so nothing an app page shows changes.
+ *
+ * A component added to the sign-in pages needs its file added here, in that
+ * order: appStyles.test.ts checks that every component they import has one.
+ */
+@import '@mantine/core/styles/baseline.layer.css';
+@import '@mantine/core/styles/default-css-variables.layer.css';
+@import '@mantine/core/styles/global.layer.css';
+@import '@mantine/core/styles/UnstyledButton.layer.css';
+@import '@mantine/core/styles/VisuallyHidden.layer.css';
+@import '@mantine/core/styles/Paper.layer.css';
+@import '@mantine/core/styles/Loader.layer.css';
+@import '@mantine/core/styles/ActionIcon.layer.css';
+@import '@mantine/core/styles/CloseButton.layer.css';
+@import '@mantine/core/styles/Group.layer.css';
+@import '@mantine/core/styles/Input.layer.css';
+@import '@mantine/core/styles/Alert.layer.css';
+@import '@mantine/core/styles/Text.layer.css';
+@import '@mantine/core/styles/Anchor.layer.css';
+@import '@mantine/core/styles/Badge.layer.css';
+@import '@mantine/core/styles/Button.layer.css';
+@import '@mantine/core/styles/Center.layer.css';
+@import '@mantine/core/styles/Container.layer.css';
+@import '@mantine/core/styles/Divider.layer.css';
+@import '@mantine/core/styles/Image.layer.css';
+@import '@mantine/core/styles/Notification.layer.css';
+@import '@mantine/core/styles/PasswordInput.layer.css';
+@import '@mantine/core/styles/SimpleGrid.layer.css';
+@import '@mantine/core/styles/Stack.layer.css';
+@import '@mantine/core/styles/ThemeIcon.layer.css';
+@import '@mantine/core/styles/Title.layer.css';

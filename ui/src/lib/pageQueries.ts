@@ -27,7 +27,7 @@ export const workflowQuery = (id: string) => queryOptions({
   queryFn: async ({ signal }) => {
     const res = await apiFetch(`${API_BASE}/workflows/${id}`, { signal })
     if (!res.ok) throw new Error('Failed to fetch workflow')
-    return res.json()
+    return (await res.json()) as Workflow
   },
 })
 

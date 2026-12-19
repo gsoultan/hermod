@@ -6,6 +6,7 @@ import { notifications } from '@mantine/notifications';
 import { useDisclosure } from '@mantine/hooks';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import type { Workspace } from '@/types';
+import { errorMessage } from '@/lib/errorFields';
 
 
 /**
@@ -554,8 +555,8 @@ export function useSettingsController() {
       } else {
         throw new Error('Failed to generate SDK');
       }
-    } catch (err: any) {
-      notifications.show({ title: 'Error', message: err.message, color: 'red' });
+    } catch (err) {
+      notifications.show({ title: 'Error', message: errorMessage(err), color: 'red' });
     }
   }
 
