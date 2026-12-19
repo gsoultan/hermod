@@ -109,17 +109,23 @@ const turnstileOrigin = "https://challenges.cloudflare.com"
 // configured text from becoming markup; this keeps markup that slipped through
 // from doing anything. The one exception is the captcha, when the form uses
 // one: its script and frame, from its own origin and nowhere else.
-func setPageSecurityHeaders(w http.ResponseWriter, captcha bool) {
-	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; script-src 'self'; frame-ancestors *"
+// ancestors is who may frame the page (frameAncestors): never X-Frame-Options,
+// which cannot name another website.
+func setPageSecurityHeaders(w http.ResponseWriter, captcha bool, ancestors string) {
+	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; script-src 'self'; frame-ancestors " + ancestors
 	if captcha {
 		csp = strings.Replace(csp, "script-src 'self'", "script-src "+turnstileOrigin+" 'self'", 1)
 		csp += "; frame-src " + turnstileOrigin + "; connect-src " + turnstileOrigin
 	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", csp)
-	// The embed script frames this page on the form owner's own site; the
-	// app-wide DENY would draw it as a refused, blank frame.
+	// A website the owner listed frames this page; the app-wide DENY would
+	// draw it as a refused, blank frame. frame-ancestors decides instead, and
+	// when it names only Hermod a browser too old to read it is told the same.
 	h.Del("X-Frame-Options")
+	if ancestors == "'self'" {
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+	}
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 }

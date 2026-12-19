@@ -13,7 +13,8 @@ A **Form** source publishes a web form and feeds each submission into its workfl
   field's settings on the right, in four tabs: **Field**, **Rules**, **Style** and **Form**.
   **Preview** draws the real public page in the builder, on a desktop or a phone width, without
   saving; a preview page cannot be submitted.
-- Embed it with an iframe of `/forms/<path>`, or post JSON to `/api/forms/<path>` from your own code.
+- Show it on your own website with **Embed on your website** (below), or post JSON to
+  `/api/forms/<path>` from your own server once you allow direct posts.
 
 ## Choices from an API or a database
 
@@ -132,13 +133,50 @@ completed submissions older than **Settings › Platform › Form Submission Ret
 (default 30; `0` keeps them forever), oldest first, at most 50,000 a sweep. A submission not yet
 completed is never deleted, whatever its age.
 
+## Embed on your website
+
+Turn on **Let other websites show this form**, list each website under **Allowed websites**
+(`https://www.example.com`, or `https://*.example.com` for every subdomain), and paste the
+snippet where the form should appear:
+
+```html
+<div data-hermod-form="contact-us" data-hermod-title="Contact us"></div>
+<script src="https://hermod.example.com/forms/_hermod/embed.js"
+  integrity="sha384-…" crossorigin="anonymous" async></script>
+```
+
+- The form runs in an iframe on Hermod's origin. The website's own scripts cannot read or change
+  what a visitor types, and the frame's `sandbox` stops it from moving the page around it.
+- The page sends `Content-Security-Policy: frame-ancestors 'self' <your websites>`, so browsers
+  refuse to show it anywhere else. With embedding off, or no website listed, only Hermod may frame
+  it (`frame-ancestors 'self'`, `X-Frame-Options: SAMEORIGIN`). Entries are checked against a
+  strict pattern (https, a host, an optional port); anything else is dropped, so an entry can
+  never add to or change the page's policy. Plain `http://` is accepted only for `localhost`.
+- `data-hermod-mode="button"` shows a button (`data-hermod-button` sets its text) that opens the
+  form over the page; Escape or the close button closes it.
+- `/forms/_hermod/embed.js` is the same file for every form. The snippet pins it with its
+  `integrity` hash, so a changed copy will not run on your site; copy the snippet again after you
+  update Hermod. It is served with `Access-Control-Allow-Origin: *`, which a browser needs to
+  check that hash, and no credentials.
+- The loader acts only on a message from Hermod's origin and from the frame it created. It resizes
+  the frame and, after a send, fires a `hermod:submitted` event on the form's element. The frame's
+  messages carry only its height and the thank-you address, never an answer.
+- **Thank-you page opens**: *in the whole page* (default) sends the visitor's browser to
+  **Or go to this page**, checked to be an `http(s)` address; *inside the frame* keeps it in the
+  frame. With no address the frame shows the thank-you message.
+- **iframe only**: `<iframe src="https://hermod.example.com/forms/contact-us" …>` for site builders
+  that remove scripts. It keeps a fixed height, and the thank-you page opens in the frame.
+- **WordPress**: paste the Script snippet into a *Custom HTML* block.
+
 ## Spam protection
 
 - **Page token**: the form page carries a token signed with the server's session secret, naming the
   form and when the page was served. A browser post (urlencoded or multipart) without a valid token,
   older than a day, or sent sooner than **Fastest a person can fill it in** (default 2 s) is refused
   with `403`. The token lives in the form, not a cookie, so it works in an iframe on another site.
-  JSON posts from your own code skip this check but not the others.
+  A JSON post needs the token too, unless **Only accept sends from the form itself** is turned off
+  (`allow_direct_posts`), which lets your own server post JSON straight to the form; it is still
+  checked by every other rule.
 - **Trap field**: an off-screen text box people never reach; a post that fills it is refused.
 - **Rate limit**: sends per visitor per hour (default 60).
 - **Captcha**: set a Cloudflare Turnstile site key and secret key to draw the widget and verify it.

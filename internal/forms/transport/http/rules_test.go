@@ -15,8 +15,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/gsoultan/hermod/internal/api/handlers"
 )
 
 const ruledFields = `[
@@ -128,26 +126,5 @@ func TestAHiddenUploadIsNotRequired(t *testing.T) {
 	h, _ = uploadForm(`{"name":"cv","label":"CV","type":"file","required":true,"dependsOn":"name","operator":"eq","value":"Ada"}`)
 	if rec := multipartPost(t, h, nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("a post with the upload shown and empty answered %d", rec.Code)
-	}
-}
-
-// TestTheFormPageCanBeEmbedded: the embed script puts the form page in an
-// iframe, but every response carried X-Frame-Options: DENY from the app's
-// middleware, so an embedded form drew as a blank, refused frame.
-func TestTheFormPageCanBeEmbedded(t *testing.T) {
-	h, _ := handlerFor(map[string]string{"path": "contact"})
-	mux := http.NewServeMux()
-	h.RegisterFormRoutes(mux)
-	app := (&handlers.Handler{}).SecurityHeadersMiddleware(mux)
-	rec := httptest.NewRecorder()
-	app.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/forms/contact", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("answered %d", rec.Code)
-	}
-	if xfo := rec.Header().Get("X-Frame-Options"); xfo != "" {
-		t.Errorf("the page forbids framing: X-Frame-Options %q", xfo)
-	}
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors *") {
-		t.Errorf("the page's policy does not allow framing: %q", csp)
 	}
 }

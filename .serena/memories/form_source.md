@@ -8,15 +8,27 @@
   FormSource, Register/Dispatch all go through it. Compare stored paths only through it.
 - Submission pipeline (HandleForm): POST only → find source → rate limit → `readSubmission`
   (MaxBytesReader, `UseNumber`, ≤1000 keys) → honeypot/Turnstile (`BotProtectionCheck` with minMs 0)
-  → signed page token for non-JSON posts (token.go, HMAC of source id + issued + nonce, key from
+  → signed page token (JSON posts too, unless `allow_direct_posts`) (token.go, HMAC of source id + issued + nonce, key from
   JWTSecret, else per-process) → `checkAnswers` (per-type rules, drops unknown keys) → `checkUploads`
   → `checkEmailDomains` → extra params → store → `WakeUpWorkflow`.
 - Numbers: JSON number unless a float64 would change the digits, then the text (answers.go `number`).
 - Uploads are inline base64 `Upload{name,type,size,sha256,data}`; type by `http.DetectContentType`
   plus a markup sniff; SVG/HTML/XML/JS never accepted.
-- Form page: CSP `default-src 'none'; script-src 'self'`, frame-ancestors *, no X-Frame-Options;
+- Form page: CSP `default-src 'none'; script-src 'self'; frame-ancestors <frameAncestors(cfg)>`;
   Turnstile origin added only when both keys are set. The one script is assets/form.js (go:embed,
   served at /forms/_hermod/form.js): rules, pages, groups, calc, signature, iframe resize.
+- Embedding (embed.go): config `embed` ("true") + `embed_origins` (comma list) → frame-ancestors
+  `'self' <origins>`; off or empty → `'self'` plus X-Frame-Options SAMEORIGIN. `embedOrigins`
+  drops anything not matching `embedOrigin` (https host/`*.`host[:port]; http only localhost):
+  the list is written into a header, so the regex is the injection guard. UI mirrors it in
+  FormEmbedSettings.tsx (`embedOrigin`). The preview keeps frame-ancestors *.
+- Loader assets/embed.js at /forms/_hermod/embed.js (ACAO *, SRI `embedScriptIntegrity`, the UI
+  computes the same hash by fetching it). Frame src `/forms/<slug>?embed=1` with sandbox (no
+  allow-top-navigation); messages trusted only if e.origin is Hermod's and e.source the frame.
+  `?embed=1` adds hidden `hf_embed`; an embedded HTML post is answered by `writeEmbeddedDone`
+  (data-redirect/data-target, never a 302); form.js posts hermod-submitted, embed.js fires the
+  `hermod:submitted` DOM event and navigates the top page (`embed_redirect` page|frame).
+- JSON posts need the signed token too unless `allow_direct_posts` = "true" (when bot protection is on).
 - Rules (`dependsOn`/`operator`/`value`) are evaluated in rules.go and mirrored in form.js; the
   server drops answers of hidden fields and skips their required check (`hiddenFields` fixpoint).
 - Calculated fields: calc.go is a small recursive-descent evaluator (no eval), mirrored in form.js;
