@@ -30,6 +30,7 @@ import { useVHost } from '@/context/VHostContext';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { DashboardStats, StreamState } from '@/hooks/useDashboardStream';
 import { formatCount, formatPercent, formatUptime } from '@/utils/metricFormat';
+import { homePoll } from './liveRefresh';
 
 function ThroughputChart({ data }: { data: number[] }) {
   // One point cannot be drawn as a line, and dividing by (length - 1) to place
@@ -127,6 +128,8 @@ interface PlatformPanelProps {
   stats: DashboardStats;
   series: number[];
   error: string | null;
+  /** The status socket's state: recent events poll slowly while it is live. */
+  connection?: StreamState;
 }
 
 /**
@@ -135,7 +138,7 @@ interface PlatformPanelProps {
  * counts, recent events and the lineage view. Everything the old dashboard
  * showed, below what needs you rather than instead of it.
  */
-export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
+export function PlatformPanel({ stats, series, error, connection = 'offline' }: PlatformPanelProps) {
   const navigate = useNavigate();
   const { selectedVHost } = useVHost();
 
@@ -147,7 +150,7 @@ export function PlatformPanel({ stats, series, error }: PlatformPanelProps) {
       const res = await apiFetch(`/api/logs?limit=10&vhost=${encodeURIComponent(selectedVHost)}`, { silent: true });
       return res.json();
     },
-    refetchInterval: 30_000,
+    refetchInterval: homePoll(connection, 30_000),
   });
   const recentLogs: any[] = logsData?.data || [];
   // Surfaced rather than logged to the console: an empty events panel and a

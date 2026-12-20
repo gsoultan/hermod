@@ -26,6 +26,7 @@ import {
   IconSend,
 } from '@tabler/icons-react';
 import { apiFetch } from '@/api';
+import { errorBodyText, errorMessage } from '@/lib/errorFields';
 
 /** What POST /api/sinks/fcm/preview answers with. */
 interface FcmPreview {
@@ -154,13 +155,12 @@ function TestSend({
       });
       const data = await res.json();
       setAnswer({ ok: true, ...data });
-    } catch (err: any) {
-      const data = err?.data ?? {};
+    } catch (err) {
       setAnswer({
         ok: false,
-        error: String(data.error || err?.message || 'The test send failed.').replace(/^fcm sink: /, ''),
-        field: data.field,
-        fix: data.fix,
+        error: (errorBodyText(err, 'error') || errorMessage(err) || 'The test send failed.').replace(/^fcm sink: /, ''),
+        field: errorBodyText(err, 'field'),
+        fix: errorBodyText(err, 'fix'),
       });
     } finally {
       setSending(false);
@@ -366,10 +366,10 @@ export function FcmMessagePreview({
         if (id !== latest.current) return;
         setAnswer(data);
         setAnswerError(null);
-      } catch (err: any) {
+      } catch (err) {
         if (id !== latest.current) return;
         setAnswer(null);
-        setAnswerError(err?.data?.error || err?.message || 'The preview failed.');
+        setAnswerError(errorBodyText(err, 'error') || errorMessage(err) || 'The preview failed.');
       } finally {
         if (id === latest.current) setAnswering(false);
       }

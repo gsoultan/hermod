@@ -23,6 +23,7 @@ import { EmptyState, FilterBar, PageHeader } from '@/components/rows';
 import { FlowsTable } from '@/components/flows/FlowsTable';
 import { useFlowActivity } from '@/components/flows/useFlowActivity';
 import { FLOW_FILTERS, matchesFilter, type FlowFilter } from './flowsModel';
+import { errorMessage } from '@/lib/errorFields';
 const API_BASE = '/api';
 
 const TemplatesModal = lazy(() => import('./WorkflowsPage_TemplatesModal'))
@@ -176,8 +177,8 @@ export default function WorkflowsPage() {
       } else {
         notifications.show({ title: 'Exported', message: `${wf.name} was exported`, color: 'green' });
       }
-    } catch (err: any) {
-      notifications.show({ title: 'Export failed', message: err.message, color: 'red' });
+    } catch (err) {
+      notifications.show({ title: 'Export failed', message: errorMessage(err), color: 'red' });
     }
   };
 

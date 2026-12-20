@@ -7,6 +7,7 @@ import { ColumnMappingEditor, type ColumnMapping } from './ColumnMappingEditor';
 import { apiFetch } from '@/api';
 import { notifications } from '@mantine/notifications';
 import { useConfirm } from '@/components/common/ConfirmProvider';
+import { errorMessage } from '@/lib/errorFields';
 
 interface SnowflakeSinkConfigProps {
   config: any;
@@ -229,8 +230,8 @@ export const SnowflakeSinkConfig: FC<SnowflakeSinkConfigProps> = ({
               const body = JSON.stringify({ sink: { type: 'snowflake', config }, table: config.table });
               await apiFetch('/api/sinks/truncate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
               notifications.show({ title: 'Table truncated', message: `${config.table} has been truncated.`, color: 'green' });
-            } catch (e: any) {
-              notifications.show({ title: 'Truncate failed', message: e?.message || 'Unknown error', color: 'red' });
+            } catch (e) {
+              notifications.show({ title: 'Truncate failed', message: errorMessage(e) || 'Unknown error', color: 'red' });
             }
           }}
         >

@@ -69,15 +69,19 @@ function restoreWithheld({ withheld, ...r }: ImportResource): ImportResource {
   return { ...r, config }
 }
 
+/** One credential the server says the import left out. */
+interface MissingCredential { kind?: string; name?: string; id?: string; field?: string }
+
 /**
  * The message for a refused import. When the file left out credentials this
  * instance has none of, the server names each one, and so does the message,
  * so the person knows which field to fill.
  */
-export function importErrorMessage(message: string, data?: { missing_credentials?: unknown }): string {
-  const missing = Array.isArray(data?.missing_credentials) ? data.missing_credentials : []
+export function importErrorMessage(message: string, data?: unknown): string {
+  const list = typeof data === 'object' && data !== null ? (data as { missing_credentials?: unknown }).missing_credentials : undefined
+  const missing: MissingCredential[] = Array.isArray(list) ? list : []
   const named = missing
-    .map((m: any) => `${m?.kind} ${m?.name || m?.id}: ${m?.field}`)
+    .map((m) => `${m?.kind} ${m?.name || m?.id}: ${m?.field}`)
     .join('; ')
   return named ? `${message} Missing: ${named}.` : message
 }

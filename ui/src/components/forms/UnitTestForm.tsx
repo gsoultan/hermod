@@ -2,6 +2,7 @@ import { IconAlertCircle, IconCheck, IconChevronDown, IconChevronUp, IconPlayerP
 import { useState } from 'react'
 import { Stack, Group, Text, Button, ActionIcon, Paper, TextInput, JsonInput, Badge, Alert, Loader, Collapse, Code } from '@mantine/core'
 import { apiFetch } from '@/api'
+import { errorMessage } from '@/lib/errorFields';
 
 interface UnitTest {
   name: string
@@ -61,8 +62,8 @@ export function UnitTestForm({ workflowId, nodeId, tests = [], onChange }: UnitT
       }
       const data = await res.json()
       setResults(data)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e) ?? null)
     } finally {
       setRunning(false)
     }

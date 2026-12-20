@@ -4,6 +4,7 @@ import { notifications } from '@mantine/notifications';
 import { apiFetch } from '@/api';
 import { downloadWorkflowExport } from '@/utils/workflowExport';
 import { useConfirm } from '@/components/common/ConfirmProvider';
+import { errorMessage } from '@/lib/errorFields';
 
 /**
  * Export JSON, Clone and Delete for one flow. The list, the read-only view
@@ -26,8 +27,8 @@ export function useFlowActions(id: string | undefined, name: string | undefined)
       } else {
         notifications.show({ title: 'Exported', message: `${label} was saved as JSON.`, color: 'green' });
       }
-    } catch (err: any) {
-      notifications.show({ title: 'Export failed', message: err.message, color: 'red' });
+    } catch (err) {
+      notifications.show({ title: 'Export failed', message: errorMessage(err), color: 'red' });
     }
   };
 

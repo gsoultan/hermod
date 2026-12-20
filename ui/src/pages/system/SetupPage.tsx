@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { IconDatabase, IconUser, IconSettings, IconPlug, IconCheck, IconCopy, IconRefresh, IconSearch, IconEye, IconEyeOff } from '@tabler/icons-react'
 import { apiFetch } from '@/api'
 import { copyToClipboard, generateStrongPassword } from '@/utils/cryptoUtils'
+import { errorMessage } from '@/lib/errorFields';
 
 interface SetupPageProps {
   onConfigured: () => void
@@ -467,9 +468,9 @@ export function SetupPage({ onConfigured }: SetupPageProps) {
       }
       const list = Array.isArray(json?.databases) ? (json.databases as string[]) : []
       setAvailableDBs(list)
-    } catch (e: any) {
+    } catch (e) {
       setAvailableDBs([])
-      setFetchDBsError(e?.message || 'Failed to fetch databases')
+      setFetchDBsError(errorMessage(e) || 'Failed to fetch databases')
     } finally {
       setFetchingDBs(false)
     }

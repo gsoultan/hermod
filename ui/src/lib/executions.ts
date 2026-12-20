@@ -1,5 +1,6 @@
 import { apiFetch } from '@/api'
 import type { Diagnosis, DiagnosisFinding } from '@/lib/diagnosis'
+import { errorMessage, errorStatus } from '@/lib/errorFields';
 
 /**
  * A workflow's run history, read from internal/executions/transport/http.
@@ -126,8 +127,8 @@ export async function requestJson<T>(url: string, init: RequestInit = {}): Promi
       headers: init.body ? { 'Content-Type': 'application/json', ...(init.headers || {}) } : init.headers,
       silent: true,
     })
-  } catch (err: any) {
-    throw new ApiRequestError(err?.message || 'The request failed.', typeof err?.status === 'number' ? err.status : 0)
+  } catch (err) {
+    throw new ApiRequestError(errorMessage(err) || 'The request failed.', errorStatus(err) ?? 0)
   }
   return (await res.json()) as T
 }

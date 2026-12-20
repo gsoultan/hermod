@@ -29,6 +29,7 @@ import {
   IconList,
   IconCode,
 } from '@tabler/icons-react';
+import { errorMessage } from '@/lib/errorFields';
 
 interface MappingEditorProps {
   selectedNode: any;
@@ -222,8 +223,8 @@ export function MappingEditor({
         message: 'Suggested mappings merged. Review and adjust as needed.',
         color: 'green',
       });
-    } catch (e: any) {
-      notifications.show({ title: 'Error', message: e.message, color: 'red' });
+    } catch (e) {
+      notifications.show({ title: 'Error', message: errorMessage(e), color: 'red' });
     }
   };
 

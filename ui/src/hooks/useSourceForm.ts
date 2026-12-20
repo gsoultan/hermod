@@ -10,6 +10,7 @@ import { humanizeError } from '@/api/errors';
 import type { Source, Workflow } from '@/types';
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
 import { humanizeSampleError } from '@/components/workflow/Source/sourceSampling';
+import { errorMessage } from '@/lib/errorFields';
 
 const API_BASE = '/api';
 
@@ -226,9 +227,9 @@ export function useSourceForm({
         const data = await res.json();
         await onSampleReady(data);
       }
-    } catch (e: any) {
+    } catch (e) {
       setSampleData(null);
-      setSampleError(humanizeSampleError(e?.message, s?.type));
+      setSampleError(humanizeSampleError(errorMessage(e), s?.type));
     } finally {
       setIsFetchingSample(false);
     }

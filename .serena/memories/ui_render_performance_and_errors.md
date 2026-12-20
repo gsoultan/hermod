@@ -38,4 +38,22 @@
   Home's sections, each flow tab and the editor's drawers and modals, so one
   crash shows "X could not be shown" with Try again instead of blanking the page.
   The page-level `ErrorBoundary` resets when the page changes.
-- **Bundle budget** is 888,000 bytes after the compiler (862.1 kB → 863.6 kB).
+- **Bundle budget** is 694,000 bytes (critical path 672.2 kB after the login
+  CSS split; it was 888,000 with the full Mantine stylesheet up front).
+- **Sign-in pages load a subset of Mantine's CSS.** `src/index.css` imports
+  `src/styles/mantinePublic.css` (only the per-component `styles/*.layer.css`
+  files the sign-in pages use, in Mantine's canonical order). The full
+  `@mantine/core/styles.layer.css` loads through `loadAppStyles()`
+  (`src/lib/appStyles.ts`): the root `beforeLoad` awaits it for every page but
+  `/login` and `/forgot-password`, the error component waits for it in
+  `WithAppStyles`, and the login page preloads it when idle. A component newly
+  used on a sign-in page needs its file added to `mantinePublic.css` in
+  canonical order; `appStyles.test.ts` fails until it is.
+- **Home refreshes from the status socket.** `useHomeLiveRefresh`
+  (`src/pages/home/liveRefresh.ts`) invalidates Home's flow, error, dead-letter
+  and event lists when a dashboard frame's counts change; their timers run every
+  5 minutes while the socket is live (`homePoll`) and at the old rates when not.
+- **No `any` for caught errors.** Read a thrown value with `errorMessage`,
+  `errorStatus`, `errorData`, `errorName`, `errorBodyText` from
+  `src/lib/errorFields.ts`. `anyRatchet.test.ts` caps type-position `any` in
+  production code; lower `ANY_CEILING` when you remove some.

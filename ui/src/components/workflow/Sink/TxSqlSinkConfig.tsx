@@ -40,6 +40,7 @@ import {
   type TxStatement,
   type TxStep,
 } from '@/utils/txsql';
+import { errorBodyText, errorMessage } from '@/lib/errorFields';
 
 export type TxSqlSinkConfigProps = {
   config: any;
@@ -75,8 +76,8 @@ async function postJSON(url: string, body: unknown): Promise<any> {
   try {
     const res = await apiFetch(url, { method: 'POST', body: JSON.stringify(body), silent: true });
     return await res.json();
-  } catch (e: any) {
-    throw new Error(e?.data?.error || e?.message || 'The request failed');
+  } catch (e) {
+    throw new Error(errorBodyText(e, 'error') || errorMessage(e) || 'The request failed');
   }
 }
 
@@ -387,8 +388,8 @@ const GuidedSteps: FC<{
     try {
       const got = await postJSON('/api/sinks/discover/tables', sink);
       setTables(Array.isArray(got) ? got : []);
-    } catch (e: any) {
-      setDiscoveryError(e.message);
+    } catch (e) {
+      setDiscoveryError(errorMessage(e) ?? '');
     }
   };
 
@@ -399,8 +400,8 @@ const GuidedSteps: FC<{
       const list = Array.isArray(got) ? (got as ColumnInfo[]) : [];
       setColumns((c) => ({ ...c, [table]: list }));
       return list;
-    } catch (e: any) {
-      setDiscoveryError(e.message);
+    } catch (e) {
+      setDiscoveryError(errorMessage(e) ?? '');
       return [];
     }
   };
@@ -431,8 +432,8 @@ const GuidedSteps: FC<{
       const list = (got?.statements ?? []) as TxStatement[];
       setCompiled(list);
       return list;
-    } catch (e: any) {
-      setCompileError(e.message);
+    } catch (e) {
+      setCompileError(errorMessage(e) ?? '');
       return null;
     }
   };
@@ -687,8 +688,8 @@ const TestPanel: FC<{ config: any; vhost?: string; incomingPayload?: any }> = ({
     try {
       const got = await postJSON('/api/sinks/txsql/test', { vhost, config, sample: parsed });
       setResult(got.simulation as Simulation);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(errorMessage(e) ?? '');
     } finally {
       setRunning(false);
     }
