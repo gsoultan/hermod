@@ -7,8 +7,8 @@ import { FormRow } from '@/components/common/FormRow';
 import { formSlug } from './FormSourceSettings';
 
 interface FormEmbedSettingsProps {
-  config: Record<string, any>;
-  updateConfig: (key: string, value: any) => void;
+  config: Record<string, unknown>;
+  updateConfig: (key: string, value: unknown) => void;
 }
 
 /** Where the loader is served; internal/forms/transport/http embedScriptPath. */
