@@ -115,7 +115,8 @@ test('FM2: the saved fields show again when the source is opened', async ({ page
 
 test('FM3: what a script posts straight to the form is checked', async ({ page }) => {
   await login(page);
-  const { r, name } = await formFlow(page);
+  // A script may post JSON straight to a form only when its owner allows it.
+  const { r, name } = await formFlow(page, FIELDS, { allow_direct_posts: 'true' });
   const url = `${apiBaseURL()}/api/forms/${name}`;
 
   const noPage = await page.request.post(url, { form: { name: 'bot', email: 'bot@example.com' } });
@@ -137,6 +138,8 @@ test('FM3: what a script posts straight to the form is checked', async ({ page }
 
   const pageRes = await page.request.get(`${apiBaseURL()}/forms/${name}`);
   expect(pageRes.headers()['content-security-policy']).toContain("default-src 'none'");
+  // No other website may frame a form until its owner lists one.
+  expect(pageRes.headers()['content-security-policy']).toContain("frame-ancestors 'self'");
   expect(await api(page, 'GET', '/api/sources?limit=1')).toBeTruthy();
 });
 

@@ -162,6 +162,7 @@ GET /api/ws/live
 GET /api/ws/logs
 GET /api/ws/out/{workflowID}
 GET /api/ws/status
+GET /forms/_hermod/embed.js
 GET /forms/_hermod/form.js
 GET /forms/_preview/{id}
 GET /forms/{path...}

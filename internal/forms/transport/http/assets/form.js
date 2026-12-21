@@ -3,6 +3,32 @@
 // works without it: every field shows and the server checks every rule.
 (function () {
   'use strict';
+  // The page an embedded post is answered with: tell the website around the
+  // frame that the form was sent, and where to go next. Nothing a visitor
+  // typed is in the message, so it may go to whichever page framed this one.
+  // The page's own height. documentElement.scrollHeight is never less than
+  // the frame, so a frame sized too tall for the form could never shrink.
+  function contentHeight() {
+    var b = document.body, cs = window.getComputedStyle(b);
+    return Math.ceil(b.getBoundingClientRect().height + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom));
+  }
+
+  var done = document.querySelector('[data-hermod-done]');
+  if (done) {
+    var to = '';
+    try {
+      var u = new URL(done.getAttribute('data-redirect') || '', window.location.href);
+      if (done.getAttribute('data-redirect') && (u.protocol === 'https:' || u.protocol === 'http:')) to = u.href;
+    } catch (e) { to = ''; }
+    var target = done.getAttribute('data-target') === 'frame' ? 'frame' : 'page';
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: 'hermod-resize', height: contentHeight() }, '*');
+      window.parent.postMessage({ type: 'hermod-submitted', redirect: to, target: target }, '*');
+    }
+    if (to && (target === 'frame' || window.parent === window)) window.location.assign(to);
+    return;
+  }
+
   var form = document.querySelector('form[data-hermod]');
   if (!form) return;
 
@@ -302,13 +328,15 @@
 
   function resize() {
     if (window.parent !== window) {
-      window.parent.postMessage({ type: 'hermod-resize', height: document.documentElement.scrollHeight }, '*');
+      window.parent.postMessage({ type: 'hermod-resize', height: contentHeight() }, '*');
     }
   }
 
   form.addEventListener('input', function () { applyRules(); recalc(); });
   form.addEventListener('change', function () { applyRules(); recalc(); });
   window.addEventListener('resize', resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(document.body);
   applyRules();
   recalc();
+  resize();
 })();

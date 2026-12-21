@@ -77,7 +77,7 @@ test('L1: a form submission flows to an HTTP endpoint', async ({ page }) => {
   await login(page);
   const { r, base } = await receiver();
   const path = `/api/forms/cov-form-${stamp()}`;
-  await liveFlow(page, { type: 'form', config: { path } }, httpSink(base, '/l1'));
+  await liveFlow(page, { type: 'form', config: { path, allow_direct_posts: 'true' } }, httpSink(base, '/l1'));
   const res = await page.request.post(path, { data: { email: 'ada@example.com', plan: 'pro' }, headers: { Cookie: '' } });
   expect(res.status(), await res.text()).toBeLessThan(300);
   const got = await r.waitFor('/l1');

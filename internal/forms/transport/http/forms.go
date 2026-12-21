@@ -88,7 +88,8 @@ func (h *FormHandler) RegisterFormRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/forms/{path...}", h.HandleForm)
 	// Public generated form page
 	mux.HandleFunc("GET /forms/{path...}", h.ServeFormPage)
-	mux.HandleFunc("GET /forms/_hermod/form.js", serveFormScript) // formScriptPath
+	mux.HandleFunc("GET /forms/_hermod/form.js", serveFormScript)   // formScriptPath
+	mux.HandleFunc("GET /forms/_hermod/embed.js", serveEmbedScript) // embedScriptPath
 	// The builder's preview: created by someone who may edit forms, shown by
 	// an unguessable link the builder frames.
 	mux.Handle("POST /api/form-preview", h.EditorOnly(h.CreatePreview))
@@ -154,7 +155,12 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 		sendErr(err.Error(), http.StatusForbidden)
 		return
 	}
-	if enableBot && !strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+	// A post from a script (JSON) needs the page's token as well, unless the
+	// owner lets their own server post straight to the form: otherwise a bot
+	// that never loaded the page skipped the token and the time check by
+	// sending JSON, and had only the trap field to leave empty.
+	direct := strings.Contains(r.Header.Get("Content-Type"), "application/json") && srcCfg["allow_direct_posts"] == "true"
+	if enableBot && !direct {
 		minMs := 2000 // default 2 seconds
 		if m, err := strconv.Atoi(srcCfg["min_submit_time"]); err == nil && m >= 0 {
 			minMs = m
@@ -237,6 +243,10 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 
 	h.RecordAuditLog(r, "INFO", "Form submitted: "+path, "form_submit", "", sourceID, "", answers)
 
+	if h.WantsHTML(r) && embedded(payload) {
+		h.writeEmbeddedDone(w, srcCfg)
+		return
+	}
 	if h.WantsHTML(r) {
 		if redirect, ok := safeRedirect(srcCfg["redirect_url"]); ok {
 			// The address is the source's saved setting, checked by safeRedirect
@@ -244,7 +254,7 @@ func (h *FormHandler) HandleForm(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, redirect, http.StatusFound) //nolint:gosec // G710: an admin-saved address, limited to http(s) or a local path.
 			return
 		}
-		setPageSecurityHeaders(w, false)
+		setPageSecurityHeaders(w, false, frameAncestors(srcCfg))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		msg := cmp.Or(srcCfg["success_message"], "Your submission has been received.")
 		_, _ = w.Write([]byte("<!DOCTYPE html><meta charset=\"utf-8\"><title>Thank you</title><h1>Thank you!</h1><p>" + h.HtmlEscape(msg) + "</p>")) //nolint:gosec // G705: msg is HTML-escaped and the page's CSP allows no script.
@@ -339,6 +349,11 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 		sb.WriteString("<input type=\"hidden\" data-preview>")
 	} else {
 		sb.WriteString("<input type=\"hidden\" name=\"hf_token\" value=\"" + h.HtmlEscape(token) + "\">")
+		// Shown by the embed script: the post is answered so the website
+		// around the frame learns it was sent (writeEmbeddedDone).
+		if r.URL.Query().Get("embed") == "1" {
+			sb.WriteString("<input type=\"hidden\" name=\"hf_embed\" value=\"1\">")
+		}
 	}
 	// Honeypot: a text box people never see or reach, which form-filling bots
 	// fill in. A hidden input is skipped by most of them.
@@ -364,61 +379,18 @@ func (h *FormHandler) renderPage(w http.ResponseWriter, r *http.Request, sourceI
 	writeFormScript(&sb, preview)
 	sb.WriteString("</body></html>")
 
-	setPageSecurityHeaders(w, captcha)
+	// A preview is framed by the builder, wherever the app is served from; it
+	// cannot be sent, and its link is unguessable.
+	ancestors := frameAncestors(cfg)
+	if preview {
+		ancestors = "*"
+	}
+	setPageSecurityHeaders(w, captcha, ancestors)
 	if preview {
 		allowInlineFormScript(w)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(sb.String()))
-}
-
-// ServeFormScript returns a small JS snippet to embed a form.
-func (h *FormHandler) ServeFormScript(w http.ResponseWriter, r *http.Request) {
-	path := r.PathValue("path")
-	if !handlers.IsValidFormPath(path) {
-		http.Error(w, "Invalid form path", http.StatusBadRequest)
-		return
-	}
-
-	// JSON-encode the validated path so it is safely embedded as a JS string
-	// literal, preventing any breakout even if the allow-list changes.
-	encodedPath, err := json.Marshal(path)
-	if err != nil {
-		http.Error(w, "Invalid form path", http.StatusBadRequest)
-		return
-	}
-	pathLiteral := string(encodedPath)
-
-	script := `(function() {
-    function init() {
-        const formPath = ` + pathLiteral + `;
-        const containers = document.querySelectorAll('[data-hermod-form="' + formPath + '"]');
-        containers.forEach(container => {
-            const iframe = document.createElement('iframe');
-            iframe.src = window.location.origin + '/forms/' + formPath;
-            iframe.style.width = '100%';
-            iframe.style.border = 'none';
-            iframe.style.overflow = 'hidden';
-            iframe.style.minHeight = '500px';
-            container.appendChild(iframe);
-
-            window.addEventListener('message', function(e) {
-                if (e.data.type === 'hermod-resize') {
-                    iframe.style.height = e.data.height + 'px';
-                }
-            });
-        });
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
-})();`
-
-	w.Header().Set("Content-Type", "application/javascript")
-	_, _ = w.Write([]byte(script))
 }
 
 func (h *FormHandler) RenderField(f FormField) string {

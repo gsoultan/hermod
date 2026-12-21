@@ -1,5 +1,6 @@
 import { Code, Fieldset, NumberInput, PasswordInput, Stack, Switch, Text, TextInput, Textarea } from '@mantine/core';
 import { FormRow } from '@/components/common/FormRow';
+import { FormEmbedSettings } from './FormEmbedSettings';
 
 interface FormSourceSettingsProps {
   config: Record<string, any>;
@@ -29,6 +30,8 @@ export function FormSourceSettings({ config, updateConfig }: FormSourceSettingsP
       <Text size="sm">
         Public link: <Code>{link}</Code>
       </Text>
+
+      <FormEmbedSettings config={config} updateConfig={updateConfig} />
 
       <Fieldset radius="md" legend="After sending">
         <Stack gap="sm">
@@ -60,9 +63,16 @@ export function FormSourceSettings({ config, updateConfig }: FormSourceSettingsP
         <Stack gap="sm">
           <Switch
             label="Hidden trap field and time check"
-            description="Refuses a form a bot filled in, or one sent faster than a person could. Posts from a script (JSON) skip the time check but not the rest."
+            description="Refuses a form a bot filled in, or one sent faster than a person could."
             checked={protectionOn}
             onChange={(e) => updateConfig('bot_protection', e.currentTarget.checked ? 'true' : 'false')}
+          />
+          <Switch
+            label="Only accept sends from the form itself"
+            description="Refuses posts a script makes straight to the form's address, which skip the time check. Turn off only if your own server posts to this form."
+            disabled={!protectionOn}
+            checked={protectionOn && config.allow_direct_posts !== 'true'}
+            onChange={(e) => updateConfig('allow_direct_posts', e.currentTarget.checked ? '' : 'true')}
           />
           <FormRow>
             <NumberInput
