@@ -7,6 +7,17 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — MongoDB and Oracle flows say when changes are missing
+
+- **A MongoDB flow stopped for longer than the oplog reaches back** failed every read with error 286
+  and retried for ever, shown as a source that would not reconnect. **An Oracle LogMiner flow whose
+  archived redo was deleted first** did the same, connected to a pluggable database with an
+  unrelated-looking `ORA-65040`. Both now stop with *Changes missing*, as SQL Server, PostgreSQL and
+  MySQL do: the flow page, Home and the alert channels say what is gone and since when, and an Editor
+  chooses to re-read and continue or to continue with the gap.
+- Continuing starts from the oldest change the database still has. On MongoDB that needs read access
+  to `local.oplog.rs`; without it, and through `mongos`, it starts from now, and the message says so.
+
 ### Changed — a faster web UI that reports its own errors
 
 - **Hovering a link loads the page before the click.** The page's code was never preloaded,

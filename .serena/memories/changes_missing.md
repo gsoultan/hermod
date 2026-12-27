@@ -13,6 +13,20 @@ a person chooses, on the flow page.
   - PostgreSQL (`pkg/comm/source/postgres/slot_lost.go`): slot `wal_status = 'lost'`,
     `invalidation_reason` (17) or `conflicting` (16) via `to_jsonb`. PG16 marks every
     invalidated logical slot conflicting, so `lost` wins when naming the cause.
+  - MongoDB (`pkg/comm/source/mongodb/gap.go`): error 286 (ChangeStreamHistoryLost) when the
+    stream is opened from a token or start time. Keyed on the lost position's cluster time,
+    decoded from the resume token (`_data` = 0x82, seconds, counter). Continuing starts at the
+    oldest `local.oplog.rs` entry, or from now when it cannot be read (no grant, mongos), and
+    replaces the token with `stream_start_time`; a source that had a token is marked
+    `initial_load: done` first, or losing the token would start a backfill. The server cuts the
+    oplog about once a minute in a burst during which the oldest entry is gone again in
+    milliseconds, so opening there retries for 5s.
+  - Oracle LogMiner (`pkg/comm/source/oracle/gap.go`): checked only after Oracle reports a missing
+    log (ORA-01291/01292), because without explicit files that error is also normal in CDB$ROOT and
+    19c. `oldestMinable` walks each redo thread back from the newest log to the first hole. Inside a
+    PDB an online log whose archived copy was deleted cannot be mined, though it is still on disk,
+    so only unarchived online logs count there; the real gap used to surface as ORA-65040.
+    Polling sources have no gap: they hold no log position.
   - Failover (`pkg/comm/source/{mysql,postgres}/failover.go`): the source saves
     the server it reads in its state. MySQL: `@@server_uuid`, or `server_id N` on
     MariaDB (no uuid; error 1193); a resumed position on another server is a gap,
@@ -58,7 +72,8 @@ a person chooses, on the flow page.
   and retries `TriggerSnapshot` for the table.
 - UI: `ChangesMissingCard` on the flow page; Home row "stopped: changes are
   missing"; status label "Changes missing".
-- Tests on real servers: `gap_integration_test.go` (MySQL/MariaDB, purge),
+- Tests on real servers: `gap_integration_test.go` (MySQL/MariaDB, purge; MongoDB, needs
+  mongod `--oplogSize 1`; Oracle, needs `ORACLE_PURGE_CMD`, a SYSDBA delete of archived logs),
   `slot_lost_integration_test.go` (needs `max_slot_wal_keep_size` small), and
   `failover_integration_test.go` in both packages (a saved state naming another
   server, a dropped persistent slot).

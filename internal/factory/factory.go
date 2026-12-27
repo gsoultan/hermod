@@ -224,6 +224,8 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		default:
 			return nil, fmt.Errorf("oracle: unknown cdc_method %q (want %q or %q)", method, oracle.CDCMethodIncremental, oracle.CDCMethodLogMiner)
 		}
+		// After SetLogMiner: only the LogMiner reader has a place to lose.
+		oraSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		src = oraSrc
 	case "db2":
 		src = db2.NewDB2Source(connString, tables, idField, pollInterval, useCDC)
@@ -259,6 +261,7 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 			}
 		}
 		mgSrc := sourcemongodb.NewMongoDBSource(uri, cfg.Config["database"], cfg.Config["collection"], useCDC)
+		mgSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		// Off unless asked for, for the same reason as PostgreSQL above.
 		mgSrc.SetInitialLoad(cfg.Config["initial_load"] == "true")
 		src = mgSrc

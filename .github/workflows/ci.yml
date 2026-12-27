@@ -1350,8 +1350,10 @@ jobs:
       # it is for every other MongoDB test.
       - name: Start a MongoDB replica set for change streams
         run: |
+          # A 1 MB oplog, so the missing-changes test can make it drop a
+          # position. The default is 5% of the disk, which it could not fill.
           docker run -d --name mongo-rs -p 27018:27017 mongo:7 \
-            mongod --replSet rs0 --bind_ip_all
+            mongod --replSet rs0 --bind_ip_all --oplogSize 1
           for i in $(seq 1 30); do
             docker exec mongo-rs mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1 && break
             sleep 2
