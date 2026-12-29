@@ -39,6 +39,14 @@ finds the pool busy waits for a connection.
   server-side prepared statements, which transaction pooling breaks. The **PgBouncer**
   choice on the form defaults to **Detect automatically**; choosing **Used** or **Not
   used** (`pgbouncer=true` or `false`) turns detection off.
+- **Connections that were dropped are replaced.** PgBouncer (`client_idle_timeout`), a firewall
+  or NAT can drop an idle connection without telling Hermod, and the next query on it is answered
+  with `connection reset by peer`. A DB Lookup that only reads reconnects and runs once more by
+  itself. The pool DB Lookup and Execute SQL use closes a connection unused for 30 seconds and
+  replaces any connection after 30 minutes. If something on the way has a shorter limit, set
+  **Close idle connections after** (`pool_max_conn_idle_time`) below it; **Replace connections
+  after** is `pool_max_conn_lifetime`. An Execute SQL step is never run again by itself, because
+  it may write.
 - **CDC through PgBouncer** works with PgBouncer 1.23 and later, which passes a
   replication connection to the server unpooled. An older PgBouncer refuses it, and
   Hermod says so: upgrade it, or give the CDC source a direct connection string.

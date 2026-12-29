@@ -546,15 +546,9 @@ func (t *DBLookupTransformer) lookupSQL(ctx context.Context, registry interface 
 
 	use := poolUseOf(ctx, pool, query)
 	defer use.track(ctx)()
-	rows, err := db.QueryContext(ctx, query, args...)
+	rowsOut, err := use.queryRows(ctx, db, driver, query, args)
 	if err != nil {
-		return nil, fmt.Errorf("failed to execute lookup query: %w", use.explain(sqlutil.MarkBusy(err)))
-	}
-	defer rows.Close()
-
-	rowsOut, err := sqlutil.ScanRows(rows)
-	if err != nil {
-		return nil, fmt.Errorf("failed to scan lookup results: %w", err)
+		return nil, err
 	}
 
 	if len(rowsOut) == 0 {
@@ -780,15 +774,9 @@ func (t *DBLookupTransformer) lookupSQLWithTemplate(ctx context.Context, registr
 	// We always use rows.Scan with dynamic columns because queryTemplate is user-provided.
 	use := poolUseOf(ctx, pool, sqlText)
 	defer use.track(ctx)()
-	rows, err := db.QueryContext(ctx, sqlText, args...)
+	rowsOut, err := use.queryRows(ctx, db, driver, sqlText, args)
 	if err != nil {
-		return nil, fmt.Errorf("failed to execute lookup query: %w", use.explain(sqlutil.MarkBusy(err)))
-	}
-	defer rows.Close()
-
-	rowsOut, err := sqlutil.ScanRows(rows)
-	if err != nil {
-		return nil, fmt.Errorf("failed to scan lookup results: %w", err)
+		return nil, err
 	}
 
 	if len(rowsOut) == 0 {

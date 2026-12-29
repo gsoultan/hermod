@@ -1682,6 +1682,13 @@ func BuildConnectionString(cfg map[string]string, sourceType string) string {
 			if n, err := strconv.Atoi(strings.TrimSpace(cfg["pool_max_conns"])); err == nil && n > 0 {
 				q.Set("pool_max_conns", strconv.Itoa(n))
 			}
+			// How long the pool keeps a connection. Anything but a positive
+			// duration keeps Hermod's default.
+			for _, key := range []string{"pool_max_conn_idle_time", "pool_max_conn_lifetime"} {
+				if d, err := time.ParseDuration(strings.TrimSpace(cfg[key])); err == nil && d > 0 {
+					q.Set(key, d.String())
+				}
+			}
 			u.RawQuery = q.Encode()
 		}
 

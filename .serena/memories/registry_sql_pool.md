@@ -31,3 +31,20 @@ PgBouncer detection and Max connections field reached only the pgxpool until the
 - Tests: `sql_pool_size_test.go`; `sql_pool_pgbouncer_integration_test.go`
   (`-tags integration`, `PGBOUNCER_DSN` in transaction mode with no marker; set
   `pgbouncer=false` in it to watch the 42P05 failure come back).
+
+## Dropped connections ("connection reset by peer", Dec 2026)
+
+- The driver's `ResetSession` (`CheckConn`) only sees a close that has *arrived*. A firewall/NAT
+  drop answers the next query with a RST, so the query is what finds out, and its neighbours in
+  the pool are dead too: a plain retry on the pool gets another dead one.
+- Limits: `poolLimits` in `sql_pool.go`, idle 30s (`pool_max_conn_idle_time`), lifetime 30m
+  (`pool_max_conn_lifetime`). Same keys caduceus's `ParsePoolConfig` reads for the shared pool;
+  source form fields write them; `BuildConnectionString` drops a value that is not a duration.
+- `sqlutil.ConnectionLost(err)` classifies by type/SQLSTATE (never dial errors, timeouts, 08P01);
+  `sqlutil.LiveConn(ctx, db)` pings connections until one answers, closing the dead.
+- DB Lookup (`lookup/conn_lost.go`, `poolUse.queryRows`): retries once on a LiveConn unless
+  `sqlutil.StatementMayWrite`, or in a preview (its transaction died with the connection).
+  Failure is `hermod.Diagnosed` kind `connection_lost`. Execute SQL does not retry: it writes.
+- Prepared statements needed no change: off already behind a detected or declared pooler.
+- Tests: `db_lookup_reset_test.go`, `connlost_test.go`, registry
+  `lookup_dropped_connection_integration_test.go` (`PGBOUNCER_DSN`; a proxy that resets).

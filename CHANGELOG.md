@@ -7,6 +7,21 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — DB Lookup failed with "connection reset by peer" behind PgBouncer
+
+- **A lookup now reconnects by itself.** When PgBouncer or a firewall drops an idle connection
+  without telling Hermod, the next lookup sent on it got `read: connection reset by peer` and its
+  message failed. A lookup that only reads now runs once more on a connection that has just
+  answered, after closing the other dead ones in the pool. One whose SQL can change data is not
+  run twice.
+- **When reconnecting fails too, the error says what happened and what to do**, on the Runs tab
+  and the dead letters page: "The connection to the database was cut", with the steps to fix it.
+- **Idle connections close after 30 seconds instead of 60, and any connection is replaced after
+  30 minutes**, in the pool DB Lookup and Execute SQL use. A PostgreSQL source sets both with
+  **Close idle connections after** and **Replace connections after**
+  (`pool_max_conn_idle_time` and `pool_max_conn_lifetime` in a connection string), which also
+  apply to the pool its sources and sinks share.
+
 ### Changed — a faster web UI that reports its own errors
 
 - **Hovering a link loads the page before the click.** The page's code was never preloaded,

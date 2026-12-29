@@ -49,6 +49,9 @@ const (
 	DiagnosisLockWait = "lock_wait"
 	// DiagnosisNoAnswer: the database did not answer a ping either.
 	DiagnosisNoAnswer = "no_answer"
+	// DiagnosisConnectionLost: the connection was closed under the query, and
+	// a new one did not help or could not safely be tried.
+	DiagnosisConnectionLost = "connection_lost"
 )
 
 // Fact states.

@@ -3,6 +3,10 @@ import { Stack, Group, Divider, Checkbox, NumberInput, Fieldset, Switch, Text, R
 import { PasswordInput, TextInput } from '@/components/shared/ReferenceInputs';
 import { PostgresReplicationConfig } from './PostgresReplicationConfig';
 import { ConnectionUrlPaste } from '../../shared/ConnectionUrlPaste';
+import { durationError } from '@/utils/duration';
+
+/** What is wrong with an optional duration; blank keeps the default. The pool reads no "d". */
+const poolDurationError = (text?: string) => (text?.trim() ? durationError(text, false) : null);
 
 interface DatabaseSourceConfigProps {
   type: string;
@@ -208,6 +212,32 @@ export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, 
               value={config.pool_max_conns ? Number(config.pool_max_conns) : ''}
               onChange={(v) => updateConfig('pool_max_conns', v === '' ? '' : String(v))}
             />
+          )}
+
+          {/* PgBouncer and firewalls drop idle connections, and a lookup sent on a
+              dropped one is answered with "connection reset by peer". The lost
+              connection diagnosis names the first field, so keep its label. */}
+          {type === 'postgres' && (
+            <FormRow>
+              <TextInput
+                label="Close idle connections after"
+                description="Set it below the idle limit of PgBouncer or a firewall"
+                placeholder="30s"
+                value={config.pool_max_conn_idle_time || ''}
+                onChange={(e) => updateConfig('pool_max_conn_idle_time', e.target.value.trim())}
+                error={poolDurationError(config.pool_max_conn_idle_time)}
+                mih={80}
+              />
+              <TextInput
+                label="Replace connections after"
+                description="Even ones in use, once their query is done"
+                placeholder="30m"
+                value={config.pool_max_conn_lifetime || ''}
+                onChange={(e) => updateConfig('pool_max_conn_lifetime', e.target.value.trim())}
+                error={poolDurationError(config.pool_max_conn_lifetime)}
+                mih={80}
+              />
+            </FormRow>
           )}
         </Stack>
       </Fieldset>

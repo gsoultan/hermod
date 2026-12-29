@@ -46,6 +46,32 @@ const sqlStepsApplicationName = "hermod-sql-steps"
 // sqlPoolMaxIdleConns caps the idle connections a pool keeps between bursts.
 const sqlPoolMaxIdleConns = 10
 
+// sqlPoolIdleTime is how long a connection may sit unused before the pool
+// closes it, when the connection string sets no pool_max_conn_idle_time (the
+// source form's Close idle connections after). Firewalls, NAT and PgBouncer's
+// client_idle_timeout drop idle connections, some without telling this end, and
+// the next statement on one is answered with "connection reset by peer". A
+// pool that closes them first never sends anything on a dead one.
+const sqlPoolIdleTime = 30 * time.Second
+
+// sqlPoolLifetime is how old a connection may get before the pool replaces it,
+// when the connection string sets no pool_max_conn_lifetime. A pool that is
+// never idle would otherwise keep its connections for good, through a failover
+// or a DNS change, and past any age limit in between.
+const sqlPoolLifetime = 30 * time.Minute
+
+// poolLimits is how many connections a source's pool may open and how long it
+// keeps them.
+type poolLimits struct {
+	maxConns int
+	idleTime time.Duration
+	lifetime time.Duration
+}
+
+func defaultPoolLimits() poolLimits {
+	return poolLimits{maxConns: defaultSQLPoolMaxConns, idleTime: sqlPoolIdleTime, lifetime: sqlPoolLifetime}
+}
+
 // poolCheckInterval is how long a pool that answered a ping, or was too busy to
 // answer one, is handed out without being pinged again. A variable so tests
 // can shorten it.
@@ -91,38 +117,53 @@ func (e pooledDB) markChecked() {
 	}
 }
 
-// sizeSQLPool applies a source's connection limit to its pool.
-func sizeSQLPool(db *sql.DB, maxConns int) {
-	db.SetMaxOpenConns(maxConns)
-	db.SetMaxIdleConns(min(sqlPoolMaxIdleConns, maxConns))
-	db.SetConnMaxIdleTime(60 * time.Second)
+// sizeSQLPool applies a source's connection limits to its pool.
+func sizeSQLPool(db *sql.DB, limits poolLimits) {
+	db.SetMaxOpenConns(limits.maxConns)
+	db.SetMaxIdleConns(min(sqlPoolMaxIdleConns, limits.maxConns))
+	db.SetConnMaxIdleTime(limits.idleTime)
+	db.SetConnMaxLifetime(limits.lifetime)
 }
 
 // pgPoolConnConfig is the config openSQLDB opens a Postgres pool with, the
-// pool size the connection string asks for, and whether the string declares
-// a pooler.
+// pool limits the connection string asks for.
 //
 // pool_max_conns and the other pool_ keys are pgxpool's, not libpq's.
 // PostgreSQL refuses them as startup parameters ("unrecognized configuration
 // parameter") and so does PgBouncer ("unsupported startup parameter").
-// wire.ParseConfig never sends them; pool_max_conns is read here to size the
-// pool, and the rest describe a pgxpool this is not.
-func pgPoolConnConfig(connStr string) (*wire.Config, int, error) {
+// wire.ParseConfig never sends them; pool_max_conns, pool_max_conn_idle_time
+// and pool_max_conn_lifetime are read here for the pool, and the rest describe
+// a pgxpool this is not.
+func pgPoolConnConfig(connStr string) (*wire.Config, poolLimits, error) {
+	limits := defaultPoolLimits()
 	cfg, _, err := pgxutil.ParseWireConfig(connStr, sqlStepsApplicationName)
 	if err != nil {
-		return nil, 0, fmt.Errorf("parse postgres connection config: %w", err)
+		return nil, limits, fmt.Errorf("parse postgres connection config: %w", err)
 	}
 	settings, err := wire.Settings(connStr)
 	if err != nil {
-		return nil, 0, fmt.Errorf("parse postgres connection config: %w", err)
+		return nil, limits, fmt.Errorf("parse postgres connection config: %w", err)
 	}
-	maxConns := defaultSQLPoolMaxConns
 	if s, ok := settings["pool_max_conns"]; ok {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil || n <= 0 {
-			return nil, 0, fmt.Errorf("parse postgres connection config: pool_max_conns %q is not a positive number", s)
+			return nil, limits, fmt.Errorf("parse postgres connection config: pool_max_conns %q is not a positive number", s)
 		}
-		maxConns = n
+		limits.maxConns = n
+	}
+	for key, limit := range map[string]*time.Duration{
+		"pool_max_conn_idle_time": &limits.idleTime,
+		"pool_max_conn_lifetime":  &limits.lifetime,
+	} {
+		s, ok := settings[key]
+		if !ok {
+			continue
+		}
+		d, err := time.ParseDuration(strings.TrimSpace(s))
+		if err != nil || d <= 0 {
+			return nil, limits, fmt.Errorf("parse postgres connection config: %s %q is not a positive duration such as 30s", key, s)
+		}
+		*limit = d
 	}
 	// Without connect_timeout in the DSN, nothing bounds the dial or the
 	// startup exchange after it except the caller's context, which for the
@@ -131,7 +172,7 @@ func pgPoolConnConfig(connStr string) (*wire.Config, int, error) {
 	if cfg.ConnectTimeout == 0 {
 		cfg.ConnectTimeout = pgConnectTimeout
 	}
-	return cfg, maxConns, nil
+	return cfg, limits, nil
 }
 
 // openSQLDB builds a *sql.DB for the given canonical driver. For Postgres
@@ -139,17 +180,18 @@ func pgPoolConnConfig(connStr string) (*wire.Config, int, error) {
 // the custom pgbouncer/pool_mode markers are stripped and, when a pooler is
 // declared, no prepared statement is kept on the server (mandatory for
 // PgBouncer transaction/statement pooling). All other drivers fall back to the standard sql.Open behaviour.
-// The pool is sized from pool_max_conns, or defaultSQLPoolMaxConns.
+// The pool's limits come from the string's pool_max_conns,
+// pool_max_conn_idle_time and pool_max_conn_lifetime, or defaultPoolLimits.
 func openSQLDB(driverName, connStr string) (*sql.DB, error) {
 	if driverName != "pgx" {
 		db, err := sql.Open(driverName, connStr)
 		if err != nil {
 			return nil, err
 		}
-		sizeSQLPool(db, defaultSQLPoolMaxConns)
+		sizeSQLPool(db, defaultPoolLimits())
 		return db, nil
 	}
-	cfg, maxConns, err := pgPoolConnConfig(connStr)
+	cfg, limits, err := pgPoolConnConfig(connStr)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +200,7 @@ func openSQLDB(driverName, connStr string) (*sql.DB, error) {
 		return nil, err
 	}
 	db := stdlib.OpenDB(cfg, options)
-	sizeSQLPool(db, maxConns)
+	sizeSQLPool(db, limits)
 	return db, nil
 }
 
@@ -180,12 +222,12 @@ func openPostgresPool(ctx context.Context, connStr string) (*sql.DB, error) {
 		return db, nil
 	}
 	_ = db.Close()
-	cfg, maxConns, err := pgPoolConnConfig(connStr)
+	cfg, limits, err := pgPoolConnConfig(connStr)
 	if err != nil {
 		return nil, err
 	}
 	safe := stdlib.OpenDB(cfg, pgxutil.ConnOptions(true))
-	sizeSQLPool(safe, maxConns)
+	sizeSQLPool(safe, limits)
 	return safe, nil
 }
 
