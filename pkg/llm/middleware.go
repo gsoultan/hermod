@@ -110,14 +110,32 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// Slots is a concurrency limit that several providers can share: as many
+// calls run at once as it has slots.
+type Slots chan struct{}
+
+// NewSlots returns n slots, or nil, which limits nothing, when n is not
+// positive.
+func NewSlots(n int) Slots {
+	if n <= 0 {
+		return nil
+	}
+	return make(Slots, n)
+}
+
 // WithConcurrencyLimit allows at most n calls in flight; others wait until a
 // slot frees or their context ends.
 func WithConcurrencyLimit(n int) Middleware {
+	return WithSlots(NewSlots(n))
+}
+
+// WithSlots holds one of slots for the length of each call; a call waits
+// until one frees or its context ends.
+func WithSlots(slots Slots) Middleware {
 	return func(p Provider) Provider {
-		if n <= 0 {
+		if slots == nil {
 			return p
 		}
-		slots := make(chan struct{}, n)
 		return &chatFunc{inner: p, chat: func(ctx context.Context, req ChatRequest) (ChatResponse, error) {
 			select {
 			case slots <- struct{}{}:

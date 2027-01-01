@@ -4,6 +4,7 @@ import { TextInput } from '@/components/shared/ReferenceInputs'
 import { TemplateField } from '@/components/shared/TemplateField'
 import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react'
 import { AIConnectionSection, type AISectionProps } from './AIConnectionSection'
+import { useStepProvider } from '@/lib/aiConnections'
 import { canEmbed, providerLabel } from './aiProviders'
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -30,7 +31,7 @@ export function AIEmbedConfig({ config, nodeId, updateNodeConfig, availableField
   const text = str(config.text)
   const [mode, setMode] = useState<'field' | 'template'>(!inputField && text ? 'template' : 'field')
   const nothing = inputField.trim() === '' && text.trim() === ''
-  const provider: string | undefined = config.provider || undefined
+  const provider = useStepProvider(config)
 
   const chooseMode = (m: string) => {
     setMode(m as 'field' | 'template')

@@ -2,7 +2,7 @@
 
 Everything a vhost holds is keyed by the vhost's **name**, never its `id`:
 `workflows`, `sources`, `sinks`, `users.vhosts` (a JSON array), `dead_letters`,
-`dashboard_history`, every `ml_*` table, `ai_budgets`, `ai_usage` and
+`dashboard_history`, every `ml_*` table, `ai_settings`, `ai_budgets`, `ai_usage` and
 `vhost_secrets`. Several of those also build their primary key from the name:
 `vhost_secrets`, `ml_models`, `ml_scripts`, `ml_blobs`, `ml_schedules`
 (`<vhost>/...`), `ai_usage` (`storage.AIUsageID`), and `ml_quotas` /

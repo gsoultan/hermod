@@ -21,22 +21,36 @@ import (
 
 	"github.com/gsoultan/hermod/pkg/llm"
 	"github.com/gsoultan/hermod/pkg/llm/anthropic"
+	"github.com/gsoultan/hermod/pkg/llm/bedrock"
 	"github.com/gsoultan/hermod/pkg/llm/gemini"
 	"github.com/gsoultan/hermod/pkg/llm/openai"
+	"github.com/gsoultan/hermod/pkg/llm/vertex"
 )
 
 // Spec describes one AI connection.
 type Spec struct {
 	// Kind is anthropic (claude), openai (chatgpt), gemini (google), one of
 	// the OpenAI-compatible presets (deepseek, ollama, mistral, groq,
-	// openrouter, together, xai), openai_compatible with a BaseURL, or
+	// openrouter, together, xai), openai_compatible with a BaseURL,
 	// mimir: a mimir-server's OpenAI-compatible API, with the server's
-	// address as BaseURL and a mimir_ API key.
+	// address as BaseURL and a mimir_ API key, or a cloud platform: bedrock
+	// (Amazon Bedrock) or vertex (Google Vertex AI).
 	Kind string
 	// Name labels an openai_compatible connection; presets name themselves.
 	Name    string
 	BaseURL string
-	APIKey  string
+	// APIKey is the provider's key. For bedrock it is a Bedrock API key, or,
+	// with AccessKeyID, that access key's secret; for vertex, a service
+	// account's JSON key.
+	APIKey string
+	// Region is where a cloud platform runs the call: bedrock's AWS region,
+	// vertex's location.
+	Region string
+	// Project is vertex's Google Cloud project; empty means the service
+	// account's own.
+	Project string
+	// AccessKeyID is bedrock's AWS access key id.
+	AccessKeyID string
 	// AuthHeader and JSONMode tune openai_compatible endpoints.
 	AuthHeader string
 	JSONMode   string
@@ -46,6 +60,9 @@ type Spec struct {
 	Model string
 	// MaxConcurrency caps calls in flight on this connection (0 = no cap).
 	MaxConcurrency int
+	// Slots, when set, is used in place of MaxConcurrency: a limit this
+	// connection shares with others built from the same Slots.
+	Slots llm.Slots
 	// Retry overrides llm.DefaultRetryPolicy.
 	Retry     *llm.RetryPolicy
 	Fallbacks []Spec
@@ -53,7 +70,7 @@ type Spec struct {
 
 // Kinds lists the accepted Kind values (without aliases).
 func Kinds() []string {
-	return append([]string{"anthropic", "openai", "gemini", "openai_compatible", "mimir"}, compatiblePresets()...)
+	return append([]string{"anthropic", "openai", "gemini", "openai_compatible", "mimir", "bedrock", "vertex"}, compatiblePresets()...)
 }
 
 func compatiblePresets() []string {
@@ -69,7 +86,8 @@ func compatiblePresets() []string {
 // keyless are kinds that normally run without an API key.
 var keyless = map[string]bool{"ollama": true, "openai_compatible": true}
 
-func normalise(kind string) string {
+// Normalise returns the Kind an accepted name or alias stands for.
+func Normalise(kind string) string {
 	switch k := strings.ToLower(strings.TrimSpace(kind)); k {
 	case "claude":
 		return "anthropic"
@@ -77,6 +95,10 @@ func normalise(kind string) string {
 		return "openai"
 	case "google":
 		return "gemini"
+	case "aws_bedrock":
+		return "bedrock"
+	case "vertex_ai":
+		return "vertex"
 	default:
 		return k
 	}
@@ -106,7 +128,7 @@ func Build(s Spec) (llm.Provider, error) {
 }
 
 func buildOne(s Spec, isFallback bool) (llm.Provider, error) {
-	kind := normalise(s.Kind)
+	kind := Normalise(s.Kind)
 	if s.APIKey == "" && !keyless[kind] {
 		return nil, fmt.Errorf("%s: an API key is required", kind)
 	}
@@ -117,6 +139,18 @@ func buildOne(s Spec, isFallback bool) (llm.Provider, error) {
 		p = anthropic.New(anthropic.Config{BaseURL: s.BaseURL, APIKey: s.APIKey})
 	case "gemini":
 		p = gemini.New(gemini.Config{BaseURL: s.BaseURL, APIKey: s.APIKey})
+	case "bedrock":
+		b, err := bedrock.New(bedrock.Config{Region: s.Region, BaseURL: s.BaseURL, APIKey: s.APIKey, AccessKeyID: s.AccessKeyID})
+		if err != nil {
+			return nil, err
+		}
+		p = b
+	case "vertex":
+		v, err := vertex.New(vertex.Config{Project: s.Project, Location: s.Region, ServiceAccountKey: s.APIKey, BaseURL: s.BaseURL})
+		if err != nil {
+			return nil, err
+		}
+		p = v
 	case "mimir":
 		// A mimir-server speaks the OpenAI API under /v1 of its one port
 		// (mimirsdk.Client.OpenAIBaseURL), so the server's address is enough.
@@ -163,10 +197,14 @@ func buildOne(s Spec, isFallback bool) (llm.Provider, error) {
 	if s.Retry != nil {
 		policy = *s.Retry
 	}
+	slots := s.Slots
+	if slots == nil {
+		slots = llm.NewSlots(s.MaxConcurrency)
+	}
 	return llm.Chain(p,
 		withModel(s.Model, isFallback),
 		llm.WithRetry(policy),
-		llm.WithConcurrencyLimit(s.MaxConcurrency),
+		llm.WithSlots(slots),
 	), nil
 }
 

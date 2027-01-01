@@ -11,12 +11,15 @@
 package http
 
 import (
+	"context"
 	"maps"
 	"strings"
 	"testing"
 
+	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/workflow/redact"
+	"github.com/gsoultan/hermod/pkg/llm/connections"
 )
 
 func aiIssues(nodes ...storage.WorkflowNode) []ValidationIssue {
@@ -266,5 +269,45 @@ func TestAINodeIssues_MemoryConfig(t *testing.T) {
 	}})
 	if len(bad) != 1 || bad[0].Severity != "error" || !strings.Contains(bad[0].Message, "maxTurns") {
 		t.Fatalf("invalid memory: %+v", bad)
+	}
+}
+
+// A step on a saved connection has no provider or key of its own, and a key
+// left over from before it used one is not read, so neither is reported.
+func TestAINodeIssues_ASavedConnectionIsAProvider(t *testing.T) {
+	issues := aiIssues(storage.WorkflowNode{ID: "n1", Type: "transformation", Config: map[string]any{
+		"transType": "ai_prompt", "connection": "main", "prompt": "x", "provider": "openai", "apiKey": "sk-old",
+	}})
+	if len(issues) != 0 {
+		t.Fatalf("issues = %+v", issues)
+	}
+}
+
+// settingsStore is a storage that holds AI settings and nothing else.
+type settingsStore struct {
+	storage.Storage
+	storage.AISettingsStore
+	settings connections.Settings
+}
+
+func (s settingsStore) GetAISettings(_ context.Context, vhost string) (storage.AISettings, error) {
+	return storage.AISettings{VHost: vhost, Settings: s.settings}, nil
+}
+
+func TestAIConnectionIssuesComeFromTheVHostsSettings(t *testing.T) {
+	h := &WorkflowHandler{Handler: &handlers.Handler{Storage: settingsStore{settings: connections.Settings{
+		Residency: connections.Policy{Restricted: true}, Connections: []connections.Connection{{Name: "house", Provider: "ollama"}},
+	}}}}
+	step := func(id string, config map[string]any) storage.WorkflowNode {
+		config["transType"] = "ai_prompt"
+		return storage.WorkflowNode{ID: id, Type: "transformation", Config: config}
+	}
+	issues := h.aiConnectionIssues(t.Context(), storage.Workflow{VHost: "v", Nodes: []storage.WorkflowNode{
+		step("fine", map[string]any{"connection": "house"}),
+		step("gone", map[string]any{"connection": "nope"}),
+		step("out", map[string]any{"provider": "openai"}),
+	}})
+	if len(issues) != 2 || issues[0].NodeID != "gone" || issues[1].NodeID != "out" || issues[0].Severity != "error" {
+		t.Fatalf("issues = %+v", issues)
 	}
 }

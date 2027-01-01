@@ -33,6 +33,11 @@ type Config struct {
 	APIKey           string
 	DefaultMaxTokens int
 	HTTPClient       *http.Client
+	// Name labels the provider in errors and usage; empty means "gemini".
+	Name string
+	// Endpoint, when set, is the URL of a model's method, for a platform that
+	// serves the same API elsewhere (Vertex AI). BaseURL is then not used.
+	Endpoint func(model, method string) string
 }
 
 // Provider is safe for concurrent use.
@@ -48,6 +53,9 @@ func New(cfg Config) *Provider {
 	if cfg.DefaultMaxTokens == 0 {
 		cfg.DefaultMaxTokens = 8192
 	}
+	if cfg.Name == "" {
+		cfg.Name = name
+	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	return &Provider{cfg: cfg}
 }
@@ -55,7 +63,7 @@ func New(cfg Config) *Provider {
 const name = "gemini"
 
 // Name implements llm.Provider.
-func (p *Provider) Name() string { return name }
+func (p *Provider) Name() string { return p.cfg.Name }
 
 type part struct {
 	Text             string            `json:"text,omitempty"`
@@ -94,6 +102,9 @@ type generateReply struct {
 }
 
 func (p *Provider) endpoint(model, method string) string {
+	if p.cfg.Endpoint != nil {
+		return p.cfg.Endpoint(model, method)
+	}
 	return fmt.Sprintf("%s/v1beta/models/%s:%s", p.cfg.BaseURL, url.PathEscape(model), method)
 }
 
@@ -107,7 +118,7 @@ func (p *Provider) headers() map[string]string {
 // Chat implements llm.Provider.
 func (p *Provider) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
 	if req.Model == "" {
-		return llm.ChatResponse{}, llm.ErrRequiresModel(name)
+		return llm.ChatResponse{}, llm.ErrRequiresModel(p.cfg.Name)
 	}
 	if len(req.Messages) == 0 {
 		return llm.ChatResponse{}, llm.ErrEmptyRequest
@@ -117,10 +128,11 @@ func (p *Provider) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatRespo
 
 	start := time.Now()
 	var reply generateReply
-	if _, err := llm.PostJSON(ctx, p.cfg.HTTPClient, name, p.endpoint(req.Model, "generateContent"), p.headers(), body, &reply); err != nil {
+	if _, err := llm.PostJSON(ctx, p.cfg.HTTPClient, p.cfg.Name, p.endpoint(req.Model, "generateContent"), p.headers(), body, &reply); err != nil {
 		return llm.ChatResponse{}, err
 	}
 	out := fromReply(reply, req.Model)
+	out.Provider = p.cfg.Name
 	out.Latency = time.Since(start)
 	return out, nil
 }
@@ -165,7 +177,6 @@ func fromReply(reply generateReply, model string) llm.ChatResponse {
 	out := llm.ChatResponse{
 		Usage:     llm.Usage{InputTokens: reply.UsageMetadata.PromptTokenCount, OutputTokens: reply.UsageMetadata.CandidatesTokenCount},
 		Model:     reply.ModelVersion,
-		Provider:  name,
 		RequestID: reply.ResponseID,
 	}
 	if out.Model == "" {
@@ -242,7 +253,7 @@ func stopReason(finish string) llm.StopReason {
 // Embed implements llm.Embedder using batchEmbedContents.
 func (p *Provider) Embed(ctx context.Context, req llm.EmbedRequest) (llm.EmbedResponse, error) {
 	if req.Model == "" {
-		return llm.EmbedResponse{}, llm.ErrRequiresModel(name)
+		return llm.EmbedResponse{}, llm.ErrRequiresModel(p.cfg.Name)
 	}
 	requests := make([]map[string]any, 0, len(req.Inputs))
 	for _, in := range req.Inputs {
@@ -256,11 +267,11 @@ func (p *Provider) Embed(ctx context.Context, req llm.EmbedRequest) (llm.EmbedRe
 			Values []float32 `json:"values"`
 		} `json:"embeddings"`
 	}
-	if _, err := llm.PostJSON(ctx, p.cfg.HTTPClient, name, p.endpoint(req.Model, "batchEmbedContents"), p.headers(), map[string]any{"requests": requests}, &reply); err != nil {
+	if _, err := llm.PostJSON(ctx, p.cfg.HTTPClient, p.cfg.Name, p.endpoint(req.Model, "batchEmbedContents"), p.headers(), map[string]any{"requests": requests}, &reply); err != nil {
 		return llm.EmbedResponse{}, err
 	}
 	if len(reply.Embeddings) != len(req.Inputs) {
-		return llm.EmbedResponse{}, fmt.Errorf("%s: got %d embeddings for %d inputs", name, len(reply.Embeddings), len(req.Inputs))
+		return llm.EmbedResponse{}, fmt.Errorf("%s: got %d embeddings for %d inputs", p.cfg.Name, len(reply.Embeddings), len(req.Inputs))
 	}
 	vectors := make([][]float32, len(reply.Embeddings))
 	for i, e := range reply.Embeddings {

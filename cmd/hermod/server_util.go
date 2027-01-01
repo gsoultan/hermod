@@ -61,6 +61,9 @@ const (
 
 func startAPI(ctx context.Context, o *Options, reg *registry.Registry, store, logStore storage.Storage, cfg *config.Config, wrk *worker.Worker, startWorker workerStarter, logger hermod.Logger, configured, userSetup bool) error {
 	aiSvc := ai.NewSelfHealingService(logger)
+	if reg != nil {
+		aiSvc.SetProviderCheck(reg.CheckAIProvider)
+	}
 	server := api.NewServer(reg, store, cfg, o.configPath, aiSvc, logStore)
 	attachWorker(server, wrk, startWorker, logger)
 

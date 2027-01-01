@@ -26,8 +26,10 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/httpclient"
+	"github.com/gsoultan/hermod/pkg/llm/connect"
 	mimirsdk "github.com/gsoultan/mimir-server-sdk"
 )
 
@@ -115,6 +117,9 @@ func (t *Transformer) Transform(ctx context.Context, msg hermod.Message, config 
 	st, err := read(config, msg)
 	if err != nil {
 		return nil, err
+	}
+	if err := genai.CheckResidency(msg, connect.Spec{Kind: "mimir", BaseURL: st.url}); err != nil {
+		return nil, fmt.Errorf("mimir_ask: %w", err)
 	}
 	client, err := mimirsdk.New(st.url,
 		mimirsdk.WithAPIKey(st.key),

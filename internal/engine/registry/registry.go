@@ -34,6 +34,7 @@ import (
 	"github.com/gsoultan/hermod/internal/advisor"
 	"github.com/gsoultan/hermod/internal/ai"
 	"github.com/gsoultan/hermod/internal/aibudget"
+	"github.com/gsoultan/hermod/internal/aiconnection"
 	"github.com/gsoultan/hermod/internal/discovery/service"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/engine/registry/subflow"
@@ -183,6 +184,10 @@ type Registry struct {
 	// aiBudget is built on first use; see AIBudget.
 	aiBudget     *aibudget.Service
 	aiBudgetOnce sync.Once
+
+	// aiConnections is built on first use; see AIConnections.
+	aiConnections     *aiconnection.Service
+	aiConnectionsOnce sync.Once
 	// workerID names this worker in worker-level alerts; see SetWorkerID.
 	workerID string
 	// failures counts every failed message into Activity › Errors; see
@@ -483,7 +488,9 @@ func NewRegistry(s storage.Storage, ls ...storage.Storage) *Registry {
 		}
 	})
 
-	reg.optimizer = optimizer.NewOptimizer(reg.logger, optimizer.NewAIOptimizer(ai.NewSelfHealingService(reg.logger), reg.logger), func(wfID, title, msg string) {
+	assistant := ai.NewSelfHealingService(reg.logger)
+	assistant.SetProviderCheck(reg.CheckAIProvider)
+	reg.optimizer = optimizer.NewOptimizer(reg.logger, optimizer.NewAIOptimizer(assistant, reg.logger), func(wfID, title, msg string) {
 		ctx := context.Background()
 		if reg.storage != nil && reg.notificationService != nil {
 			wf, err := reg.storage.GetWorkflow(ctx, wfID)
@@ -2448,8 +2455,9 @@ func (r *Registry) ValidateWorkflow(ctx context.Context, wf storage.Workflow) er
 		return err
 	}
 
-	// 9. A step that reads a secret the vhost does not have.
-	return r.checkStepSecrets(ctx, wf)
+	// 9. A step that reads a secret the vhost does not have, or an AI step
+	// whose connection the vhost does not have or does not allow.
+	return r.CheckStepSecrets(ctx, wf)
 }
 
 // checkNodeRefs requires every source and sink node to name a record that

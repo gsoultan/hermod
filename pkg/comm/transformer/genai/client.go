@@ -142,30 +142,39 @@ var (
 	providers   = map[string]llm.Provider{}
 )
 
-// connection reads a node's connection settings. The base URL and the key
+// setting reads one of a node's connection settings, or its fallback's.
+func setting(config map[string]any, prefix, key string) string {
+	if prefix != "" {
+		key = prefix + strings.ToUpper(key[:1]) + key[1:]
+	}
+	return strings.TrimSpace(core.GetConfigString(config, key))
+}
+
+// resolveScoped resolves v for the message's vhost alone; see
+// evaluator.ResolveTemplateScoped.
+func resolveScoped(v string, msg hermod.Message) string {
+	if msg != nil {
+		return strings.TrimSpace(evaluator.ResolveTemplateScoped(v, msg))
+	}
+	return strings.TrimSpace(evaluator.ResolveTemplate(v, nil))
+}
+
+// connection reads the connection settings a node holds itself. The base URL and the key
 // decide where a credential is sent, so they are resolved for the message's
 // vhost only ({{secret("NAME")}} works; row fields render empty).
 func connection(config map[string]any, msg hermod.Message, prefix string) connect.Spec {
-	get := func(key string) string {
-		if prefix != "" {
-			key = prefix + strings.ToUpper(key[:1]) + key[1:]
-		}
-		return strings.TrimSpace(core.GetConfigString(config, key))
-	}
-	scoped := func(key string) string {
-		v := get(key)
-		if msg != nil {
-			return strings.TrimSpace(evaluator.ResolveTemplateScoped(v, msg))
-		}
-		return strings.TrimSpace(evaluator.ResolveTemplate(v, nil))
-	}
+	get := func(key string) string { return setting(config, prefix, key) }
+	scoped := func(key string) string { return resolveScoped(get(key), msg) }
 	s := connect.Spec{
-		Kind:       get("provider"),
-		BaseURL:    scoped("baseUrl"),
-		APIKey:     scoped("apiKey"),
-		AuthHeader: get("authHeader"),
-		JSONMode:   get("jsonMode"),
-		Model:      get("model"),
+		Kind:        get("provider"),
+		BaseURL:     scoped("baseUrl"),
+		APIKey:      scoped("apiKey"),
+		Region:      get("region"),
+		Project:     get("project"),
+		AccessKeyID: scoped("accessKeyId"),
+		AuthHeader:  get("authHeader"),
+		JSONMode:    get("jsonMode"),
+		Model:       get("model"),
 	}
 	if n, err := strconv.Atoi(get("maxConcurrency")); err == nil {
 		s.MaxConcurrency = n
@@ -176,6 +185,11 @@ func connection(config map[string]any, msg hermod.Message, prefix string) connec
 // ProviderFor returns the provider a node's config names, and the model to
 // ask for. A fallback connection is configured with the fallback* keys
 // (fallbackProvider, fallbackModel, fallbackApiKey, fallbackBaseUrl).
+//
+// A node that sets connection (or fallbackConnection) uses the vhost's saved
+// connection of that name instead of a provider of its own. Either way, a
+// provider the vhost's data residency rule does not allow is refused with a
+// *connections.ResidencyError.
 //
 // Every call through it is checked against, and counted in, the budget
 // SetBudget installed, in the scope of msg's vhost.
@@ -191,11 +205,22 @@ func ProviderFor(config map[string]any, msg hermod.Message) (llm.Provider, strin
 }
 
 func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, string, error) {
-	spec := connection(config, msg, "")
+	settings, err := vhostSettings(messageVHost(msg))
+	if err != nil {
+		return nil, "", err
+	}
+	spec, err := resolveSpec(config, msg, "", messageVHost(msg), settings)
+	if err != nil {
+		return nil, "", err
+	}
 	if spec.Kind == "" {
 		return nil, "", errors.New("no AI provider configured")
 	}
-	if fb := connection(config, msg, "fallback"); fb.Kind != "" {
+	fb, err := resolveSpec(config, msg, "fallback", messageVHost(msg), settings)
+	if err != nil {
+		return nil, "", fmt.Errorf("fallback: %w", err)
+	}
+	if fb.Kind != "" {
 		spec.Fallbacks = []connect.Spec{fb}
 	}
 
@@ -223,8 +248,9 @@ func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, st
 func cacheKey(s connect.Spec) string {
 	h := sha256.New()
 	write := func(spec connect.Spec) {
-		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00",
-			spec.Kind, spec.BaseURL, spec.APIKey, spec.AuthHeader, spec.JSONMode, spec.Model, spec.MaxConcurrency)
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%p\x00",
+			spec.Kind, spec.BaseURL, spec.APIKey, spec.Region, spec.Project, spec.AccessKeyID,
+			spec.AuthHeader, spec.JSONMode, spec.Model, spec.MaxConcurrency, spec.Slots)
 	}
 	write(s)
 	for _, f := range s.Fallbacks {

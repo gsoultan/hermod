@@ -124,6 +124,9 @@ type ChatResponse struct {
 type EmbedRequest struct {
 	Model  string
 	Inputs []string
+	// Query marks text that will be searched with, rather than stored to be
+	// found. Models that embed the two differently (Cohere, Gemini) are told.
+	Query bool
 }
 
 // EmbedResponse holds vectors in the order of EmbedRequest.Inputs.

@@ -30,6 +30,9 @@ const (
 	// for the vhost of the flow being explained.
 	EnvExplainAPIKey  = "HERMOD_ADVISOR_AI_API_KEY" //nolint:gosec // G101: the name of an environment variable, not a credential.
 	EnvExplainBaseURL = "HERMOD_ADVISOR_AI_BASE_URL"
+	// EnvExplainConnection names a saved AI connection instead of the four
+	// above: each flow's vhost answers with its own connection of that name.
+	EnvExplainConnection = "HERMOD_ADVISOR_AI_CONNECTION"
 )
 
 // ErrNothingToExplain is returned for a report with no findings.
@@ -72,7 +75,8 @@ func NewExplainer(connect Connect) *Explainer {
 // when it configures none. A plaintext key is refused.
 func ExplainerFromEnv(getenv func(string) string) (*Explainer, error) {
 	provider := strings.TrimSpace(getenv(EnvExplainProvider))
-	if provider == "" {
+	saved := strings.TrimSpace(getenv(EnvExplainConnection))
+	if provider == "" && saved == "" {
 		return nil, nil
 	}
 	key := strings.TrimSpace(getenv(EnvExplainAPIKey))
@@ -80,7 +84,8 @@ func ExplainerFromEnv(getenv func(string) string) (*Explainer, error) {
 		return nil, errors.New(EnvExplainAPIKey + ` must be a vhost secret reference such as {{secret("OPENAI_API_KEY")}}; AI explanations are off`)
 	}
 	conn := map[string]any{
-		"provider": provider, "model": getenv(EnvExplainModel), "apiKey": key, "baseUrl": getenv(EnvExplainBaseURL),
+		"connection": saved,
+		"provider":   provider, "model": getenv(EnvExplainModel), "apiKey": key, "baseUrl": getenv(EnvExplainBaseURL),
 	}
 	return NewExplainer(func(_ context.Context, vhost string) (llm.Provider, string, error) {
 		scope := message.AcquireMessage()

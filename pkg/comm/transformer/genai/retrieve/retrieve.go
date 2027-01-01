@@ -150,7 +150,7 @@ func embed(ctx context.Context, config map[string]any, msg hermod.Message, text 
 	if !ok {
 		return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
 	}
-	resp, err := e.Embed(ctx, llm.EmbedRequest{Model: model, Inputs: []string{text}})
+	resp, err := e.Embed(ctx, llm.EmbedRequest{Model: model, Inputs: []string{text}, Query: true})
 	if err != nil {
 		if errors.Is(err, llm.ErrUnsupported) {
 			return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
