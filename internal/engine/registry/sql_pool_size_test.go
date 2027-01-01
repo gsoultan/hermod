@@ -33,12 +33,12 @@ import (
 // alone kept every lookup on the source queued behind 20 connections.
 
 func TestPgPoolConnConfig_TakesThePoolSizeAndDoesNotSendItToTheServer(t *testing.T) {
-	cfg, maxConns, err := pgPoolConnConfig("postgres://u:p@127.0.0.1:5432/db?sslmode=disable&pool_max_conns=120&pool_min_conns=2")
+	cfg, limits, err := pgPoolConnConfig("postgres://u:p@127.0.0.1:5432/db?sslmode=disable&pool_max_conns=120&pool_min_conns=2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if maxConns != 120 {
-		t.Errorf("maxConns = %d, want the DSN's 120", maxConns)
+	if limits.maxConns != 120 {
+		t.Errorf("maxConns = %d, want the DSN's 120", limits.maxConns)
 	}
 	for k := range cfg.RuntimeParams {
 		if len(k) >= 5 && k[:5] == "pool_" {
@@ -48,12 +48,12 @@ func TestPgPoolConnConfig_TakesThePoolSizeAndDoesNotSendItToTheServer(t *testing
 }
 
 func TestPgPoolConnConfig_DefaultsThePoolSize(t *testing.T) {
-	_, maxConns, err := pgPoolConnConfig("postgres://u:p@127.0.0.1:5432/db?sslmode=disable")
+	_, limits, err := pgPoolConnConfig("postgres://u:p@127.0.0.1:5432/db?sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if maxConns != defaultSQLPoolMaxConns {
-		t.Errorf("maxConns = %d with none in the DSN, want %d", maxConns, defaultSQLPoolMaxConns)
+	if limits.maxConns != defaultSQLPoolMaxConns {
+		t.Errorf("maxConns = %d with none in the DSN, want %d", limits.maxConns, defaultSQLPoolMaxConns)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestSizeSQLPool_AppliesTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	sizeSQLPool(db, 120)
+	sizeSQLPool(db, poolLimits{maxConns: 120})
 	if got := db.Stats().MaxOpenConnections; got != 120 {
 		t.Errorf("MaxOpenConnections = %d, want 120", got)
 	}
@@ -167,7 +167,7 @@ func TestBindSQLPool_ABlankMaxConnectionsStillBoundsBulkQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sizeSQLPool(db, defaultSQLPoolMaxConns)
+	sizeSQLPool(db, defaultPoolLimits())
 	bindSQLPool(db, "pgx", connStr)
 	t.Cleanup(func() { closeSQLPool(db) })
 
@@ -177,5 +177,43 @@ func TestBindSQLPool_ABlankMaxConnectionsStillBoundsBulkQueries(t *testing.T) {
 	}
 	if got := d.Limit(); got != 15 {
 		t.Errorf("bulk limit = %d with Max connections blank (pool of 20), want 15", got)
+	}
+}
+
+// --- "connection reset by peer" on a lookup behind PgBouncer ---
+//
+// The pool kept an unused connection for 60 seconds and one in use for good,
+// whatever the source said, so anything in between with a shorter idle limit
+// (PgBouncer's client_idle_timeout, a firewall) had dropped it by the time the
+// next lookup used it. The limits are now shorter, and the connection string
+// sets them under the names the sources' and sinks' pool already reads.
+
+func TestPgPoolConnConfig_TakesHowLongConnectionsAreKept(t *testing.T) {
+	const dsn = "postgres://u:p@127.0.0.1:5432/db?sslmode=disable"
+	for _, c := range []struct {
+		params         string
+		idle, lifetime time.Duration
+	}{
+		{"", sqlPoolIdleTime, sqlPoolLifetime},
+		{"&pool_max_conn_idle_time=5s", 5 * time.Second, sqlPoolLifetime},
+		{"&pool_max_conn_lifetime=10m", sqlPoolIdleTime, 10 * time.Minute},
+	} {
+		cfg, limits, err := pgPoolConnConfig(dsn + c.params)
+		if err != nil {
+			t.Fatalf("%q: %v", c.params, err)
+		}
+		if limits.idleTime != c.idle || limits.lifetime != c.lifetime {
+			t.Errorf("%q: idle %s, lifetime %s; want %s, %s", c.params, limits.idleTime, limits.lifetime, c.idle, c.lifetime)
+		}
+		for k := range cfg.RuntimeParams {
+			if strings.HasPrefix(k, "pool_") {
+				t.Errorf("startup parameter %q would be sent to the server, which refuses it", k)
+			}
+		}
+	}
+	for _, bad := range []string{"&pool_max_conn_idle_time=soon", "&pool_max_conn_lifetime=0s"} {
+		if _, _, err := pgPoolConnConfig(dsn + bad); err == nil {
+			t.Errorf("%s accepted; a typo must not silently become the default", bad)
+		}
 	}
 }

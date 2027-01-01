@@ -153,6 +153,10 @@ func TestBuildConnectionStringCarriesThePostgresPoolSize(t *testing.T) {
 			"postgres://db:5432/?sslmode=disable"},
 		{"garbage is ignored", map[string]string{"host": "db", "port": "5432", "pool_max_conns": "lots"},
 			"postgres://db:5432/?sslmode=disable"},
+		{"how long connections are kept", map[string]string{"host": "db", "port": "5432", "pool_max_conn_idle_time": "20s", "pool_max_conn_lifetime": " 10m "},
+			"postgres://db:5432/?pool_max_conn_idle_time=20s&pool_max_conn_lifetime=10m0s&sslmode=disable"},
+		{"not a positive duration is ignored", map[string]string{"host": "db", "port": "5432", "pool_max_conn_idle_time": "soon", "pool_max_conn_lifetime": "0s"},
+			"postgres://db:5432/?sslmode=disable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
