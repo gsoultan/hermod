@@ -426,6 +426,7 @@ func (h *WorkflowHandler) ValidateWorkflow(ctx context.Context, wf storage.Workf
 	issues = append(issues, sinkOutputIssues(wf)...)
 	issues = append(issues, orphanIssues(wf)...)
 	issues = append(issues, aiNodeIssues(wf)...)
+	issues = append(issues, robotNodeIssues(wf)...)
 	issues = append(issues, retryIssues(wf)...)
 	issues = append(issues, h.commitTogetherIssues(ctx, wf)...)
 	issues = append(issues, h.kafkaExactlyOnceIssues(ctx, wf)...)

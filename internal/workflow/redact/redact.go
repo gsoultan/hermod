@@ -69,11 +69,12 @@ func StepCredentials(nodes []storage.WorkflowNode) []storage.WorkflowNode {
 
 // isAINode reports a node that calls a language model. The editor stores a
 // transformation's real type in transType; executors such as ai_classify use
-// the node type itself. Every AI node type is named ai_*.
+// the node type itself. Every AI node type is named ai_*, but for a browser
+// robot, which can have a model too.
 func isAINode(n storage.WorkflowNode) bool {
 	t, _ := n.Config["transType"].(string)
 	if t == "" {
 		t = n.Type
 	}
-	return strings.HasPrefix(t, "ai_")
+	return strings.HasPrefix(t, "ai_") || t == "browser_robot"
 }

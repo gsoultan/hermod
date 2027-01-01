@@ -83,6 +83,7 @@ func (m *manualRun) record(ctx context.Context, node *storage.WorkflowNode, star
 		After:     subflow.WithoutFrames(payload.ToMap()),
 		Lineage:   "manual_run",
 		Wait:      hermod.StepWaitFrom(ctx),
+		Pictures:  hermod.StepPicturesFrom(ctx),
 	}
 	if err != nil {
 		step.Error = err.Error()

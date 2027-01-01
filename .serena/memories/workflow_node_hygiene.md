@@ -15,7 +15,8 @@ written, best-effort with a log line). Pebble stores no workflows.
   `ref_id` lives on the node itself, not in config.
 - **Typed step credentials** (`credentialFields`: api_lookup username /
   password / token / sensitive headers, redis_lookup password, `ai_*` /
-  mimir_ask / panmail_providers apiKey, fallbackApiKey, storeApiKey) move to a
+  mimir_ask / panmail_providers / browser_robot apiKey, fallbackApiKey, storeApiKey, and the
+  password a browser_robot step types) move to a
   vhost secret `WF_<8 hex of wf id>_<LABEL|NODEID>_<FIELD|HEADER>` and the
   field becomes `{{secret.NAME}}`. A duplicated label falls back to the node
   id. `{{…}}` and `[REDACTED]` are never moved. Same value already there →

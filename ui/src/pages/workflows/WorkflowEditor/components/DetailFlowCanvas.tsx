@@ -191,6 +191,7 @@ export const detailNodeTypes = {
   ml_recommend_build: StepNode,
   ai_classify: StepNode,
   ai_agent: StepNode,
+  browser_robot: StepNode,
   // Without these React Flow drew a bare default box, with no handles, for
   // node types the editor draws. detailCanvasNodeTypes.test.tsx keeps the
   // two maps in step.

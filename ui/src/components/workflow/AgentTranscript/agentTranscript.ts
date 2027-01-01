@@ -1,3 +1,5 @@
+import { ROBOT_RUN_FIELD } from '../RobotRun/robotRun'
+
 /**
  * The ai_agent node's run record, as nodes/ai/agent/transcript.go writes it
  * onto the message (under the node's transcriptField, ai_agent_transcript by
@@ -47,11 +49,14 @@ export function isTranscript(v: unknown): v is AgentTranscript {
   return isObject(v) && STATUSES.has(v.status) && Array.isArray(v.entries)
 }
 
-/** Every transcript among a message's top-level fields. */
+/**
+ * Every transcript among a message's top-level fields. A browser robot's run
+ * has the same outline but its own view (RobotRun).
+ */
 export function findTranscripts(data: unknown): { field: string; transcript: AgentTranscript }[] {
   if (!isObject(data)) return []
   return Object.entries(data)
-    .filter(([, v]) => isTranscript(v))
+    .filter(([field, v]) => field !== ROBOT_RUN_FIELD && isTranscript(v))
     .map(([field, transcript]) => ({ field, transcript: transcript as AgentTranscript }))
 }
 

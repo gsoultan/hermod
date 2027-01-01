@@ -28,7 +28,7 @@ type Credential struct {
 	NodeID string // the node's id
 	Label  string // the node's label, for a readable secret name
 	Field  string // the config key holding it
-	Header string // for Field "headers", the header that holds it
+	Header string // for Field "headers", the header that holds it; for "steps", "step N password"
 	Value  string
 }
 
@@ -46,6 +46,8 @@ func credentialFields(kind string) []string {
 		return []string{"apiKey", "password"}
 	case strings.HasPrefix(kind, "ai_"), kind == "mimir_ask", kind == "panmail_providers":
 		return []string{"apiKey", "fallbackApiKey", "storeApiKey"}
+	case kind == "browser_robot":
+		return []string{"apiKey", "fallbackApiKey", "steps"}
 	}
 	return nil
 }
@@ -125,6 +127,12 @@ func rewriteNode(i int, n storage.WorkflowNode, replace func(Credential) string)
 			}
 			continue
 		}
+		if field == "steps" {
+			if s, ok := rewriteSteps(n.Config[field], base, replace); ok {
+				set(field, s)
+			}
+			continue
+		}
 		v, _ := n.Config[field].(string)
 		if !typed(v) {
 			continue
@@ -167,6 +175,61 @@ func rewriteHeaders(raw any, base Credential, replace func(Credential) string) (
 				next = maps.Clone(headers)
 			}
 			next[name] = r
+		}
+	}
+	if next == nil {
+		return nil, false
+	}
+	if !asText {
+		return next, true
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return nil, false
+	}
+	return string(b), true
+}
+
+// TypesPassword reports whether a browser robot's step fills in a password
+// field, judging by how the step finds it.
+func TypesPassword(step map[string]any) bool {
+	if a, _ := step["action"].(string); a != "fill" {
+		return false
+	}
+	sel, _ := step["selector"].(string)
+	text, _ := step["text"].(string)
+	find := strings.ToLower(sel + " " + text)
+	return slices.ContainsFunc([]string{"passw", "pwd", "passphrase", "otp"}, func(w string) bool { return strings.Contains(find, w) })
+}
+
+// rewriteSteps handles the passwords a browser robot's steps type, in a list
+// kept as it is or as JSON text. It returns the new value in the same shape,
+// and whether anything changed.
+func rewriteSteps(raw any, base Credential, replace func(Credential) string) (any, bool) {
+	steps, _ := raw.([]any)
+	asText := false
+	if text, ok := raw.(string); ok {
+		if strings.TrimSpace(text) == "" || json.Unmarshal([]byte(text), &steps) != nil {
+			return nil, false
+		}
+		asText = true
+	}
+	var next []any
+	for i, item := range steps {
+		step, _ := item.(map[string]any)
+		v, _ := step["value"].(string)
+		if !TypesPassword(step) || !typed(v) {
+			continue
+		}
+		c := base
+		c.Header, c.Value = fmt.Sprintf("step %d password", i+1), v
+		if r := replace(c); r != v {
+			if next == nil {
+				next = slices.Clone(steps)
+			}
+			changed := maps.Clone(step)
+			changed["value"] = r
+			next[i] = changed
 		}
 	}
 	if next == nil {

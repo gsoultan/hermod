@@ -7,6 +7,26 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — Browser Robot: work on a website that has no API
+
+- **A new Browser Robot step** (AI group) opens a website in its own browser for each record, signs in, fills in
+  forms and reads values or tables back into the record. Write the steps, or import a recording from Chrome's Recorder.
+- **Or give it a goal** and let an AI model decide each action, within the websites you list.
+- **It asks before it submits.** The record waits under Approvals with a picture of the page and the values
+  filled in; **Rejected** is a way out of its own. Nothing is sent twice by a retry.
+- **The Runs tab shows pictures** of what the robot saw at each step. Passwords are kept in the vhost's secrets and masked.
+- The worker needs Chrome, or a headless Chrome container at `HERMOD_BROWSER_URL`. See
+  [docs/browser-robots.md](docs/browser-robots.md).
+
+### Fixed — held messages were missing from the Approvals page
+
+- **Approvals → Held messages showed nothing** until more than a page was waiting, because the list skipped its first
+  page. The count beside it was right.
+- **Secrets were empty after an approval.** A flow that went on after an approval did not know its virtual host, so
+  `{{secret.NAME}}` in a later step found nothing.
+- **Runs after an approval are in the run history**, and a run an AI agent or a robot holds shows as Waiting.
+- **Run history worked only after a restart on a new install.** It is now kept from the moment setup ends.
+
 ### Added — Short Link: shorten an address in a workflow
 
 - **A new Short Link step** (Advanced Transformations) makes a short link on your own

@@ -315,3 +315,31 @@ func TestFromTraceEndsAtAStartStampedStepsFinish(t *testing.T) {
 		t.Errorf("duration %dms, want 500: the sink write ended 500ms after the run began", ex.DurationMs)
 	}
 }
+
+// A step that asks for approval part-way through its own work holds the run as
+// an approval step does, until it has gone on; and its pictures are on a
+// single run only.
+func TestARunHeldByAStepThatAsksIsWaiting(t *testing.T) {
+	t0 := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	report := func(status string) map[string]any { return map[string]any{"status": status, "entries": []any{}} }
+	held := hermod.TraceStep{NodeID: "robot", Timestamp: t0, After: map[string]any{"browser_robot_run": report("awaiting_approval")},
+		Pictures: []hermod.Picture{{Label: "1", Image: "data:image/jpeg;base64,AA"}}}
+	row := hermod.TraceStep{NodeID: "robot", Timestamp: t0, After: map[string]any{"after": held.After}}
+	gone := hermod.TraceStep{NodeID: "robot", Timestamp: t0.Add(time.Minute), After: map[string]any{"browser_robot_run": report("completed")}}
+	wf := storage.Workflow{ID: "wf", Nodes: []storage.WorkflowNode{{ID: "robot", Type: "browser_robot"}}}
+	for name, tc := range map[string]struct {
+		steps []hermod.TraceStep
+		want  string
+	}{
+		"held":         {[]hermod.TraceStep{held}, StatusWaiting},
+		"held, a row":  {[]hermod.TraceStep{row}, StatusWaiting},
+		"gone on with": {[]hermod.TraceStep{held, gone}, StatusSucceeded},
+	} {
+		if got := FromTrace(wf, storage.MessageTrace{Steps: tc.steps}, false); got.Status != tc.want || got.Steps[0].Pictures != nil {
+			t.Errorf("%s: status = %q, want %q; pictures in a list: %v", name, got.Status, tc.want, got.Steps[0].Pictures)
+		}
+	}
+	if got := FromTrace(wf, storage.MessageTrace{Steps: []hermod.TraceStep{held}}, true); len(got.Steps[0].Pictures) != 1 {
+		t.Error("a single run has no pictures")
+	}
+}

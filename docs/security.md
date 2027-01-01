@@ -66,6 +66,15 @@ Notes:
 - The `HERMOD_JWT_SECRET` must be set (or present in `~/.hermod/db_config.yaml`) for token issuance.
 - The pre-auth endpoints `/api/auth/2fa/login`, `/api/auth/2fa/setup/pending`, and `/api/auth/2fa/verify/pending` do **not** require a session cookie: they are authenticated solely by the short-lived signed `pending_token` issued by `/api/login`. They are intentionally exempt from the session-auth middleware so the OTP-challenge and first-time enrollment steps can complete before a session exists. The UI also avoids redirecting to `/login` on a `401` from these endpoints (e.g. a wrong code), so users can retry without being bounced out.
 
+## Browser robots
+
+A [Browser Robot](browser-robots.md) opens websites with saved logins, so it is limited by the workflow and not by the
+pages it reads: it reaches the listed websites only, a record cannot choose what it clicks, each run starts in
+a clean browser that is thrown away, secrets are masked in history, approvals and errors, and submitting waits for a
+person unless that is turned off. In goal mode, requests that would send data are stopped until then, and the
+model never sees the sign-in secrets. The browser program and the DevTools address come from the server's environment
+only, and Hermod's own environment variables are not passed to the browser.
+
 ## Security Headers and CORS
 
 Production defaults are secure by default:
