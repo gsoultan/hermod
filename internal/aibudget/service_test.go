@@ -316,6 +316,7 @@ type remoteStore struct {
 	checked []llm.Scope
 	usage   []llm.CallRecord
 	refuse  error
+	cost    llm.Cost
 }
 
 func (r *remoteStore) CheckAIBudget(_ context.Context, vhost, workflowID string) error {
@@ -325,11 +326,11 @@ func (r *remoteStore) CheckAIBudget(_ context.Context, vhost, workflowID string)
 	return r.refuse
 }
 
-func (r *remoteStore) RecordAIUsage(_ context.Context, _, _ string, rec llm.CallRecord) error {
+func (r *remoteStore) RecordAIUsage(_ context.Context, _, _ string, rec llm.CallRecord) (llm.Cost, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.usage = append(r.usage, rec)
-	return nil
+	return r.cost, nil
 }
 
 func TestWorkerDelegatesToTheControlPlane(t *testing.T) {
@@ -351,4 +352,50 @@ type brokenStore struct{ storage.AIBudgetStore }
 
 func (brokenStore) GetAIBudget(context.Context, string) (storage.AIBudget, error) {
 	return storage.AIBudget{}, errors.New("connection refused")
+}
+
+var usd = []storage.AIModelPrice{{Model: "m", InputPerMillion: 2, OutputPerMillion: 10}}
+
+// A call's cost comes back to whoever made it, so the run it belongs to can
+// show it; a model with no price has no cost, rather than a cost of nothing.
+func TestRecordReturnsTheCostOfTheCall(t *testing.T) {
+	st := newStore(t)
+	put(t, st, storage.AIBudget{VHost: "v", Currency: "USD", Prices: usd})
+	s := newService(t, st, nil)
+	total := telemetry.AICost.WithLabelValues("openai", "m", "USD")
+	before := testutil.ToFloat64(total)
+
+	u := llm.Usage{InputTokens: 1000, OutputTokens: 100}
+	got := s.Record(scoped(t, "v", "wf"), llm.CallRecord{Provider: "openai", Model: "m", Usage: u})
+	if got != (llm.Cost{Micros: 3000, Currency: "USD", Priced: true}) {
+		t.Fatalf("cost = %+v, want 0.003 USD", got)
+	}
+	if d := testutil.ToFloat64(total) - before; d < 0.00299 || d > 0.00301 {
+		t.Fatalf("hermod_ai_cost_total moved by %v, want 0.003", d)
+	}
+	if got := s.Record(scoped(t, "v", ""), llm.CallRecord{Model: "other", Usage: u}); got.Priced {
+		t.Fatalf("an unpriced model cost %+v", got)
+	}
+}
+
+func TestEstimatePricesWithoutCounting(t *testing.T) {
+	st := newStore(t)
+	put(t, st, storage.AIBudget{VHost: "v", Currency: "USD", Prices: usd})
+	s := newService(t, st, nil)
+	got, err := s.Estimate(t.Context(), "v", "m", llm.Usage{InputTokens: 500})
+	if err != nil || got != (llm.Cost{Micros: 1000, Currency: "USD", Priced: true}) {
+		t.Fatalf("estimate = %+v, %v", got, err)
+	}
+	r, err := s.Report(t.Context(), "v")
+	if err != nil || r.Usage.Calls != 0 {
+		t.Fatalf("an estimate was counted: %+v, %v", r.Usage, err)
+	}
+}
+
+func TestWorkerGetsTheCostFromTheControlPlane(t *testing.T) {
+	want := llm.Cost{Micros: 7, Currency: "EUR", Priced: true}
+	s := NewService(func() any { return &remoteStore{cost: want} }, nil, nil)
+	if got := s.Record(scoped(t, "v", "wf"), llm.CallRecord{Model: "m"}); got != want {
+		t.Fatalf("cost = %+v, want %+v", got, want)
+	}
 }

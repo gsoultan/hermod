@@ -1,5 +1,6 @@
 import { Alert, Badge, Group, Paper, Progress, Stack, Table, Text, Title } from '@mantine/core'
 import { IconAlertTriangle } from '@tabler/icons-react'
+import { formatMoney } from '@/lib/aiCost'
 import {
   costOf, level, share, usedTokens, WARN_RATIO, type AIBudget, type AIBudgetReport, type AIUsage,
 } from '@/lib/aiBudget'
@@ -7,7 +8,7 @@ import {
 const COLOR = { none: 'gray', ok: 'teal', warn: 'yellow', over: 'red' } as const
 
 const tokens = (n: number) => n.toLocaleString('en-US')
-const money = (n: number, currency?: string) => `${n.toFixed(2)}${currency ? ` ${currency}` : ''}`
+const money = formatMoney
 
 /** One limit: what was used of it, as words, a percentage and a bar. */
 function Meter({ label, used, limit, format, unit }: { label: string; used: number; limit?: number; format: (n: number) => string; unit?: string }) {

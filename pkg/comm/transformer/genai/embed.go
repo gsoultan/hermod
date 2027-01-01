@@ -11,6 +11,7 @@
 package genai
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,9 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/answers"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/estimate"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
@@ -49,34 +53,56 @@ func (t *EmbedTransformer) Transform(ctx context.Context, msg hermod.Message, co
 	if strings.TrimSpace(text) == "" || text == "<nil>" {
 		return nil, errors.New("ai_embed: nothing to embed (set inputField or text)")
 	}
-	p, model, err := ProviderFor(config, msg)
+	vector, err := EmbedText(ctx, config, msg, text)
 	if err != nil {
 		return nil, fmt.Errorf("ai_embed: %w", err)
-	}
-	e, ok := p.(llm.Embedder)
-	if !ok {
-		return nil, fmt.Errorf("ai_embed: %s cannot produce embeddings", p.Name())
-	}
-	_, _, timeout := callOptions(config)
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	resp, err := e.Embed(ctx, llm.EmbedRequest{Model: model, Inputs: []string{text}})
-	if !errors.Is(err, llm.ErrUnsupported) {
-		addUsage(msg, resp.Usage)
-	}
-	if err != nil {
-		if errors.Is(err, llm.ErrUnsupported) {
-			return nil, fmt.Errorf("ai_embed: %s cannot produce embeddings", p.Name())
-		}
-		return nil, fmt.Errorf("ai_embed: %w", err)
-	}
-	if len(resp.Vectors) != 1 || len(resp.Vectors[0]) == 0 {
-		return nil, errors.New("ai_embed: the provider returned no vector")
 	}
 	target := core.GetConfigString(config, "targetField")
 	if target == "" {
 		target = DefaultEmbeddingField
 	}
-	msg.SetData(target, resp.Vectors[0])
+	msg.SetData(target, vector)
 	return msg, nil
+}
+
+// EmbedText returns the vector of text from the connection config names, or
+// from the answer cache when the node keeps its answers. The call, or the hit,
+// is counted on msg.
+func EmbedText(ctx context.Context, config map[string]any, msg hermod.Message, text string) ([]float32, error) {
+	p, model, err := ProviderFor(config, msg)
+	if err != nil {
+		return nil, err
+	}
+	req := llm.EmbedRequest{Model: model, Inputs: []string{text}}
+	c, err := openCache(config, msg, req)
+	if err != nil {
+		return nil, err
+	}
+	if size := estimate.From(ctx); size != nil {
+		c.size(size, model, llm.EstimateTokens(text))
+		return nil, estimate.ErrCaptured
+	}
+	if kept, ok, err := c.get(ctx, msg); err != nil || ok {
+		return kept.Vector, err
+	}
+	e, ok := p.(llm.Embedder)
+	if !ok {
+		return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
+	}
+	_, _, timeout := callOptions(config)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	resp, err := e.Embed(ctx, req)
+	if errors.Is(err, llm.ErrUnsupported) {
+		return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
+	}
+	usage.Count(msg, resp.Usage, resp.Cost)
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Vectors) != 1 || len(resp.Vectors[0]) == 0 {
+		return nil, errors.New("the provider returned no vector")
+	}
+	c.put(answers.Entry{Vector: resp.Vectors[0], Provider: p.Name(), Model: cmp.Or(resp.Model, model)})
+	return resp.Vectors[0], nil
 }

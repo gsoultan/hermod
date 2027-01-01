@@ -270,6 +270,22 @@ var (
 		Buckets: []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300},
 	}, []string{"provider", "model"})
 
+	// AICost is counted where calls are priced (internal/aibudget), on the
+	// process that holds the prices: a worker's calls are in its control
+	// plane's. A model with no price adds nothing. currency is the vhost's
+	// label, at most 8 characters.
+	AICost = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "hermod_ai_cost_total",
+		Help: "Estimated cost of language model calls and embeddings from the vhosts' prices, by provider, model and currency",
+	}, []string{"provider", "model", "currency"})
+
+	// AICacheHits counts answers AI nodes gave again from the answer cache;
+	// they made no call and are in none of the metrics above.
+	AICacheHits = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "hermod_ai_cache_hits_total",
+		Help: "AI node answers served from the answer cache instead of a language model call, by provider and model",
+	}, []string{"provider", "model"})
+
 	// AIBudgetBlocked and AIBudgetWarnings describe the vhost AI budgets
 	// (internal/aibudget). vhost is a bounded vhost name; limit, scope and kind
 	// are fixed sets. A workflow id is never a label: the alert names it.
