@@ -7,6 +7,17 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — Short Link: shorten an address in a workflow
+
+- **A new Short Link step** (Advanced Transformations) makes a short link on your own
+  [short](https://github.com/gsoultan/short) server for an address in each record and writes it to
+  `short_url`, ready for an email, WhatsApp or push step after it. Set the ending, domain, expiry
+  and password of the link if you want them.
+- **A record gets one link**, however often it is retried, redelivered or replayed. Previews and
+  dry runs check the server and key and make none.
+- See [docs/connectors.md](docs/connectors.md) for what happens when short is busy, unreachable
+  or refuses.
+
 ### Fixed — DB Lookup failed with "connection reset by peer" behind PgBouncer
 
 - **A lookup now reconnects by itself.** When PgBouncer or a firewall drops an idle connection

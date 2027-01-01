@@ -23,6 +23,7 @@ back by the sandbox; anything else that writes must check it itself:
   would take the error edge too).
 - approval (`nodes/control/approval.go`): no approval record, returns `pending`.
 - `redis_set`: settings validated, no write.
+- `short_link`: reads from the server to check the key, makes no link.
 
 Still not side-effect free: `api_lookup`, AI / GenAI steps and WASM module fetches make
 their outbound calls in a preview. A new node that writes outside a database needs its own

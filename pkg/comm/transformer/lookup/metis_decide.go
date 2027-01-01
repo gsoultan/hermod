@@ -262,13 +262,17 @@ func metisRefusePlaintext(raw string) error {
 		return nil
 	}
 	host := parsed.Hostname()
-	if host == "localhost" {
-		return nil
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	if isLoopbackHost(host) {
 		return nil
 	}
 	return metisSettingsError("refusing plain http to %q: the token travels in a header, so use https", host)
+}
+
+// isLoopbackHost reports whether host is this machine, where plain http puts a
+// credential on no network.
+func isLoopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 // errMetisRedirect is what a redirect from the Metis server becomes.
