@@ -1286,6 +1286,20 @@ func (r *Registry) SourceConnString(ctx context.Context, src storage.Source) (co
 	return factory.BuildConnectionString(resolvedConfig, sourceType), driverName, nil
 }
 
+// SourceLocation is SourceConnString for any source whose change log can be
+// watched: MongoDB's too, which no database/sql driver reads and which is
+// named "mongodb".
+func (r *Registry) SourceLocation(ctx context.Context, src storage.Source) (connStr, driverName string, err error) {
+	if src.Type != "mongodb" {
+		return r.SourceConnString(ctx, src)
+	}
+	cfg, err := r.resolveSecrets(ctx, src.VHost, src.Config)
+	if err != nil {
+		return "", "", err
+	}
+	return factory.MongoURI(cfg), "mongodb", nil
+}
+
 // openPool opens a new pool for src, caches it under poolKey and closes the
 // pools the source held under connection details it no longer has.
 func (r *Registry) openPool(src storage.Source, poolKey string) (*sql.DB, error) {

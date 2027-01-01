@@ -20,7 +20,7 @@ const entry: CdcEntry = {
     holders: [
       {
         kind: 'logical_slot', name: 'debezium_orders', state: 'unread', status: 'err', alert: true, hermod: false, orphan: false,
-        client: 'debezium', held_bytes: 38.2 * GB, limit_bytes: 50 * GB, unread_seconds: 9 * 86400,
+        client: 'debezium', held_bytes: 38.2 * GB, limit_bytes: 50 * GB, unread_seconds: 9 * 86400, left_seconds: -1,
         reason: 'No program has read this slot for 9 days, so PostgreSQL keeps every WAL file written since.',
         fix: "SELECT pg_drop_replication_slot('debezium_orders');",
         caution: 'Dropping it is permanent. Hermod never drops a slot for you.',
@@ -29,7 +29,7 @@ const entry: CdcEntry = {
       {
         kind: 'logical_slot', name: 'hermod_slot', state: 'reading', status: 'ok', alert: false, hermod: true, orphan: false,
         owners: [{ source_id: 'src-1', source_name: 'orders-db', workflow_id: 'wf-1', workflow_name: 'Orders to Warehouse', active: true }],
-        held_bytes: 48 * 1024 ** 2, limit_bytes: 50 * GB, unread_seconds: 0, reason: 'Hermod reads this slot and keeps up.',
+        held_bytes: 48 * 1024 ** 2, limit_bytes: 50 * GB, unread_seconds: 0, left_seconds: -1, reason: 'Hermod reads this slot and keeps up.',
       },
     ],
   },
@@ -73,6 +73,32 @@ describe('ChangeCapture', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }))
     await vi.waitFor(() => expect(calls).toBe(2))
+  })
+
+  // MongoDB keeps nothing for a reader; what matters there is whether a flow
+  // is about to lose its place.
+  it('shows a flow about to lose its place, and how to keep the log longer', async () => {
+    const mongo: CdcEntry = {
+      ...entry, key: 'mongodb|m1:27017|', engine: 'mongodb',
+      report: {
+        engine: 'mongodb', unread: 0, behind: 1, held_bytes: 2 * GB, checked_at: entry.checked_at,
+        holders: [{
+          kind: 'flow_place', name: 'shop', state: 'at_risk', status: 'warn', alert: true, hermod: true, orphan: false,
+          owners: [{ source_id: 'src-1', source_name: 'shop', workflow_id: 'wf-1', workflow_name: 'Sync orders', active: false }],
+          held_bytes: -1, limit_bytes: 0, unread_seconds: -1, left_seconds: 4 * 3600,
+          reason: '"Sync orders" is not running.', fix: 'db.adminCommand({ replSetResizeOplog: 1, minRetentionHours: 168 })',
+        }],
+      },
+    }
+    server.use(http.post('/api/sources/src-1/cdc-check', () => HttpResponse.json(mongo)))
+    renderIt()
+    const summary = await screen.findByLabelText('Summary')
+    expect(within(summary).getByText('oplog on disk')).toBeInTheDocument()
+    expect(within(summary).queryByText('nobody reads')).toBeNull()
+    const place = document.querySelector('[data-holder="shop"]') as HTMLElement
+    expect(within(place).getByText('About to lose its place')).toBeInTheDocument()
+    expect(within(place).getByText(/Where a flow reads on · Hermod · Sync orders/)).toBeInTheDocument()
+    expect(within(place).getByText('To keep the change log longer')).toBeInTheDocument()
   })
 
   it('says so when nothing keeps change log', async () => {

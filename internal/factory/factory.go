@@ -248,19 +248,7 @@ func createSourceBase(cfg SourceConfig) (hermod.Source, error) {
 		}
 		src = sourcemainframe.NewSource(mfCfg, nil)
 	case "mongodb":
-		uri := cfg.Config["uri"]
-		if uri == "" {
-			host := cfg.Config["host"]
-			port := cfg.Config["port"]
-			user := cfg.Config["user"]
-			password := cfg.Config["password"]
-			if user != "" && password != "" {
-				uri = fmt.Sprintf("mongodb://%s:%s@%s:%s", user, password, host, port)
-			} else {
-				uri = fmt.Sprintf("mongodb://%s:%s", host, port)
-			}
-		}
-		mgSrc := sourcemongodb.NewMongoDBSource(uri, cfg.Config["database"], cfg.Config["collection"], useCDC)
+		mgSrc := sourcemongodb.NewMongoDBSource(MongoURI(cfg.Config), cfg.Config["database"], cfg.Config["collection"], useCDC)
 		mgSrc.SetAcceptedGap(cfg.Config["gap_accepted_lsn"])
 		// Off unless asked for, for the same reason as PostgreSQL above.
 		mgSrc.SetInitialLoad(cfg.Config["initial_load"] == "true")
@@ -1604,6 +1592,18 @@ func createSinkBase(cfg SinkConfig) (hermod.Sink, error) {
 	default:
 		return nil, fmt.Errorf("unsupported sink type: %s", cfg.Type)
 	}
+}
+
+// MongoURI is where a MongoDB source connects: its uri, or one built from the
+// host, port and login it was given instead.
+func MongoURI(cfg map[string]string) string {
+	if uri := cfg["uri"]; uri != "" {
+		return uri
+	}
+	if cfg["user"] != "" && cfg["password"] != "" {
+		return fmt.Sprintf("mongodb://%s:%s@%s:%s", cfg["user"], cfg["password"], cfg["host"], cfg["port"])
+	}
+	return fmt.Sprintf("mongodb://%s:%s", cfg["host"], cfg["port"])
 }
 
 func BuildConnectionString(cfg map[string]string, sourceType string) string {

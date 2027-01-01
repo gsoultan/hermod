@@ -482,7 +482,10 @@ func (m *MongoDBSource) Read(ctx context.Context) (hermod.Message, error) {
 			continue
 		}
 
-		if stream.Next(ctx) {
+		// TryNext rather than Next: Next goes on waiting inside the driver until
+		// something changes, so nothing here would learn how far a stream with
+		// no changes has read. Both wait on the server the same way.
+		if stream.TryNext(ctx) {
 			var event bson.M
 			if err := stream.Decode(&event); err != nil {
 				return nil, fmt.Errorf("failed to decode change stream event: %w", err)
@@ -553,6 +556,11 @@ func (m *MongoDBSource) Read(ctx context.Context) (hermod.Message, error) {
 			m.stream = nil
 			m.mu.Unlock()
 			return nil, fmt.Errorf("change stream error: %w", err)
+		}
+
+		if stream.ID() != 0 {
+			m.keepUp(stream.ResumeToken())
+			continue
 		}
 
 		m.mu.Lock()

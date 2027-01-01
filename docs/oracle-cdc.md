@@ -102,6 +102,10 @@ the middle counts, because LogMiner cannot mine across it. A transaction that wa
 arrives with only the changes made after it. To keep redo longer, have the backup job delete only
 older logs, such as RMAN's `DELETE ARCHIVELOG ALL COMPLETED BEFORE 'SYSDATE-7'`.
 
+A stopped flow is flagged before that happens, once its saved SCN is more than halfway back through
+the redo that is still kept. See
+[When a stopped flow is about to lose its place](connectors.md#when-a-stopped-flow-is-about-to-lose-its-place).
+
 Hermod reads what `V$ARCHIVED_LOG` lists. Archived files removed by hand, outside RMAN, are still
 listed until `CROSSCHECK ARCHIVELOG ALL` runs, and until then the flow shows Oracle's own error.
 

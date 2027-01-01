@@ -249,6 +249,29 @@ Moving a connector up a tier means adding the missing evidence, not editing this
 table. If you depend on one, an integration test is the most useful contribution you
 can make.
 
+## When a stopped flow is about to lose its place
+
+PostgreSQL keeps changes for a reader until it reads them. MySQL, MongoDB and Oracle do not: they
+delete them on their own schedule, and a flow that was stopped for longer stops with *Changes
+missing* when it next starts. Every few minutes Hermod compares the place each of its flows saved
+with what the database still keeps, and warns while there is still time to start the flow. The
+warning is on Home, in Connections, on the source's Diagnosis tab and in your notification channels.
+
+| Source | When unread changes are deleted | What Hermod needs to see it |
+| :--- | :--- | :--- |
+| `mysql` (MySQL and MariaDB servers) | `binlog_expire_logs_seconds` (`expire_logs_days` on older servers) after the binlog file holding them was finished. Hermod reads that time from the next file. | The `REPLICATION SLAVE` and `REPLICATION CLIENT` grants the source already uses |
+| `mongodb` | When the oplog is full and needs the room, at the rate the server is written to now, or after `minRetentionHours` if that is longer | `read` on the `local` database |
+| `oracle` with LogMiner | When your backup job deletes archived redo. Oracle does not say when, so the warning gives no time. | The LogMiner grants the source already uses |
+
+- It is a warning once half of the log's reach is used up, and an error at 80%. Nothing is flagged in
+  the first five minutes, so a restart is not reported.
+- Without a grant in the table, the Diagnosis tab says what is missing. Nothing else changes.
+- A managed MySQL, such as Amazon RDS, can delete binlog earlier than `binlog_expire_logs_seconds`
+  says. Hermod cannot see that schedule, so set its own retention setting long enough (on RDS,
+  `CALL mysql.rds_set_configuration('binlog retention hours', 168)`).
+- SQL Server flows are not warned in advance. They still stop with *Changes missing* when the cleanup
+  job was faster.
+
 ## Connector reference
 
 Every `type` value the factory can build, read out of `createSourceBase` and

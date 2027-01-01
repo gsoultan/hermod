@@ -3,13 +3,13 @@ import { requestJson } from '@/lib/executions'
 import type { Tone } from '@/components/rows'
 
 /** cdcwatch.Engine */
-export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql'
+export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql' | 'mongodb' | 'oracle'
 /** cdcwatch.Status */
 export type CdcStatus = 'ok' | 'warn' | 'err'
 /** cdcwatch.Kind */
-export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention'
+export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'oplog' | 'redo_logs' | 'flow_place'
 /** cdcwatch.State */
-export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'lost' | 'stopped' | 'other'
+export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'at_risk' | 'lost' | 'stopped' | 'other'
 
 export interface CdcOwner { source_id: string; source_name: string; workflow_id?: string; workflow_name?: string; active: boolean }
 
@@ -29,6 +29,8 @@ export interface CdcHolder {
   held_bytes: number
   limit_bytes: number
   unread_seconds: number
+  /** Until the server starts deleting changes a flow has not read; -1 when it cannot be told, 0 for any moment. */
+  left_seconds: number
   reason: string
   /** A command for a person to run; Hermod never runs it. */
   fix?: string
@@ -79,12 +81,14 @@ export async function saveCdcWatchSettings(s: CdcWatchSettings): Promise<void> {
   await apiFetch('/api/cdc-watch/settings', { method: 'PUT', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
 }
 
-const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql' }
+const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql', mongodb: 'mongodb', oracle: 'oracle' }
 
 /** The engine the watch checks a source type with, or null for one it cannot. */
 export function cdcEngineOf(sourceType?: string): CdcEngine | null {
   return (sourceType && engines[sourceType]) || null
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Sizes as the server words them (cdcwatch.bytesText). */
 export function bytesText(n: number): string {
@@ -97,6 +101,23 @@ export function bytesText(n: number): string {
   return ''
 }
 
+/** Durations as the server words them (cdcwatch.durationText). */
+export function durationText(seconds: number): string {
+  const of = (size: number, one: string) => plural(Math.floor(seconds / size), one, `${one}s`)
+  if (seconds >= 48 * 3600) return of(86400, 'day')
+  if (seconds >= 2 * 3600) return of(3600, 'hour')
+  if (seconds >= 120) return of(60, 'minute')
+  return of(1, 'second')
+}
+
+/** cdcwatch.placeHeadline: only flows reading this one source are affected, so it is named alone. */
+function placeHeadline(h: CdcHolder): string {
+  if (h.state === 'lost') return `${h.name}: changes were deleted before they were read`
+  if (h.left_seconds < 0) return `${h.name}: changes not read yet may be deleted soon`
+  if (h.left_seconds < 1) return `${h.name}: changes not read yet can be deleted at any moment`
+  return `${h.name}: changes not read yet start to be deleted in about ${durationText(h.left_seconds)}`
+}
+
 /** cdcwatch.databaseLabel */
 export function databaseLabel(e: CdcEntry): string {
   const names = e.sources.map((s) => s.name)
@@ -107,6 +128,7 @@ export function databaseLabel(e: CdcEntry): string {
 
 /** cdcwatch.Headline: the alert's title and the Home row say the same. */
 export function headline(label: string, h: CdcHolder): string {
+  if (h.kind === 'flow_place') return placeHeadline(h)
   if (h.kind === 'capture_job' && h.state === 'stopped') return `${label}: the SQL Server capture job is not running`
   if (h.state === 'lost') return `${label}: replication slot "${h.name}" can no longer be read`
   if (h.state === 'behind') return `${label}: "${h.name}" is behind, holding ${bytesText(Math.max(h.held_bytes, 0))} of change log`
@@ -115,8 +137,6 @@ export function headline(label: string, h: CdcHolder): string {
 }
 
 const alerts = (e?: CdcEntry) => e?.report?.holders.filter((h) => h.alert) ?? []
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
  * The Home rows: one per database with something worth interrupting for,
@@ -157,6 +177,7 @@ export function cdcBadge(e?: CdcEntry): { tone: Tone; label: string } | null {
   const tone: Tone = found.some((h) => h.status === 'err') ? 'err' : 'warn'
   if (found.some((h) => h.kind === 'capture_job' && h.state === 'stopped')) return { tone, label: 'Capture job stopped' }
   if (found.some((h) => h.state === 'lost')) return { tone, label: 'Change log lost' }
+  if (found.some((h) => h.state === 'at_risk')) return { tone, label: 'Unread changes at risk' }
   const unread = found.filter((h) => h.state === 'unread').length
   if (unread > 0) return { tone, label: plural(unread, 'change log nobody reads', 'change logs nobody reads') }
   return { tone, label: 'Change capture behind' }

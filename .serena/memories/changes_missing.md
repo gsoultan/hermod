@@ -21,6 +21,9 @@ a person chooses, on the flow page.
     `initial_load: done` first, or losing the token would start a backfill. The server cuts the
     oplog about once a minute in a burst during which the oldest entry is gone again in
     milliseconds, so opening there retries for 5s.
+  - MongoDB keeps its saved place moving while nothing arrives (`keepUp` in `mongodb/place.go`):
+    `TryNext` and its post-batch token, never past an unacknowledged change. It used to move only on
+    an acknowledged change, so a running flow on a quiet collection lost its place to the oplog.
   - Oracle LogMiner (`pkg/comm/source/oracle/gap.go`): checked only after Oracle reports a missing
     log (ORA-01291/01292), because without explicit files that error is also normal in CDB$ROOT and
     19c. `oldestMinable` walks each redo thread back from the newest log to the first hole. Inside a

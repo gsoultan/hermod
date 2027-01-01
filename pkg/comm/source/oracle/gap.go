@@ -13,6 +13,7 @@ package oracle
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strconv"
@@ -64,24 +65,30 @@ const (
 	FROM V$LOG WHERE STATUS IN ('CURRENT', 'ACTIVE', 'INACTIVE')`
 )
 
+// querier is a session or a pool of them.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // insidePDB reports whether the session is in a pluggable database. A server
 // too old to have them does not know the question.
-func (lm *logMiner) insidePDB(ctx context.Context) bool {
+func insidePDB(ctx context.Context, q querier) bool {
 	var id string
-	err := lm.conn.QueryRowContext(ctx, "SELECT NVL(SYS_CONTEXT('USERENV', 'CON_ID'), '0') FROM DUAL").Scan(&id)
+	err := q.QueryRowContext(ctx, "SELECT NVL(SYS_CONTEXT('USERENV', 'CON_ID'), '0') FROM DUAL").Scan(&id)
 	n, convErr := strconv.Atoi(id)
 	return err == nil && convErr == nil && n > 2 // 1 is CDB$ROOT, 2 PDB$SEED
 }
 
-func (lm *logMiner) readableLogs(ctx context.Context) ([]lmLogRange, error) {
+func readableLogs(ctx context.Context, q querier) ([]lmLogRange, error) {
 	online := queryOnlineRanges
-	if lm.insidePDB(ctx) {
+	if insidePDB(ctx, q) {
 		// There LogMiner picks the files itself, and once a log is archived it
 		// wants the archived copy: with that deleted it reports a missing log
 		// though the online one is still whole.
 		online += " AND ARCHIVED = 'NO'"
 	}
-	rows, err := lm.conn.QueryContext(ctx, queryArchivedRanges+" UNION ALL "+online)
+	rows, err := q.QueryContext(ctx, queryArchivedRanges+" UNION ALL "+online)
 	if err != nil {
 		return nil, fmt.Errorf("oracle logminer: list redo logs (grant SELECT ON V_$ARCHIVED_LOG and V_$LOG): %w", err)
 	}
@@ -111,7 +118,7 @@ func (lm *logMiner) readableLogs(ctx context.Context) ([]lmLogRange, error) {
 // start, so the caller's own error stands. When a person has accepted this
 // gap it moves the reader past it and returns skipped.
 func (lm *logMiner) checkGap(ctx context.Context, start uint64) (skipped bool, err error) {
-	logs, err := lm.readableLogs(ctx)
+	logs, err := readableLogs(ctx, lm.conn)
 	if err != nil {
 		return false, err
 	}
@@ -130,8 +137,8 @@ func (lm *logMiner) checkGap(ctx context.Context, start uint64) (skipped bool, e
 		Engine:       "oracle",
 		LastRead:     lastRead,
 		OldestKept:   strconv.FormatUint(oldest, 10),
-		LastReadAt:   lm.scnTime(ctx, start),
-		OldestKeptAt: lm.scnTime(ctx, oldest),
+		LastReadAt:   scnTime(ctx, lm.conn, start),
+		OldestKeptAt: scnTime(ctx, lm.conn, oldest),
 		Cause:        "the archived redo logs that held them were deleted before Hermod read them",
 		// More redo goes while a person decides, so the gap is known by where
 		// reading stopped.
@@ -142,9 +149,9 @@ func (lm *logMiner) checkGap(ctx context.Context, start uint64) (skipped bool, e
 // scnTime is when the change at scn was made; zero when Oracle no longer
 // knows, as it keeps the mapping for a few days only. The answer is in the
 // server's own time zone, which the query takes off.
-func (lm *logMiner) scnTime(ctx context.Context, scn uint64) time.Time {
+func scnTime(ctx context.Context, q querier, scn uint64) time.Time {
 	var s string
-	if err := lm.conn.QueryRowContext(ctx,
+	if err := q.QueryRowContext(ctx,
 		`SELECT TO_CHAR(SYS_EXTRACT_UTC(FROM_TZ(SCN_TO_TIMESTAMP(:1), TO_CHAR(SYSTIMESTAMP, 'TZH:TZM'))), 'YYYY-MM-DD"T"HH24:MI:SS') FROM DUAL`,
 		int64(scn)).Scan(&s); err != nil {
 		return time.Time{}

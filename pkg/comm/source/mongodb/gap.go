@@ -86,12 +86,17 @@ func timestampTime(ts bson.Timestamp) time.Time {
 
 // oldestOplog is the time of the oldest change the server still keeps.
 func oldestOplog(ctx context.Context, client *mongo.Client) (bson.Timestamp, error) {
+	return oplogEnd(ctx, client, 1)
+}
+
+// oplogEnd is the time of the oplog's oldest entry (order 1) or newest (-1).
+func oplogEnd(ctx context.Context, client *mongo.Client, order int) (bson.Timestamp, error) {
 	var entry struct {
 		TS bson.Timestamp `bson:"ts"`
 	}
 	err := client.Database("local").Collection("oplog.rs").
 		FindOne(ctx, bson.D{}, options.FindOne().
-			SetSort(bson.D{{Key: "$natural", Value: 1}}).
+			SetSort(bson.D{{Key: "$natural", Value: order}}).
 			SetProjection(bson.D{{Key: "ts", Value: 1}})).
 		Decode(&entry)
 	return entry.TS, err
