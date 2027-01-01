@@ -1,15 +1,17 @@
 import { apiFetch } from '@/api'
 import { requestJson } from '@/lib/executions'
+import { pollsForRows } from '@/lib/polling'
+import { sourceUsesCDC } from '@/lib/sourceCdc'
 import type { Tone } from '@/components/rows'
 
 /** cdcwatch.Engine */
-export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql'
+export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql' | 'oracle'
 /** cdcwatch.Status */
 export type CdcStatus = 'ok' | 'warn' | 'err'
 /** cdcwatch.Kind */
-export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention'
+export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'archive_area'
 /** cdcwatch.State */
-export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'lost' | 'stopped' | 'other'
+export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'lost' | 'stopped' | 'other' | 'filling' | 'full' | 'off'
 
 export interface CdcOwner { source_id: string; source_name: string; workflow_id?: string; workflow_name?: string; active: boolean }
 
@@ -81,8 +83,12 @@ export async function saveCdcWatchSettings(s: CdcWatchSettings): Promise<void> {
 
 const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql' }
 
-/** The engine the watch checks a source type with, or null for one it cannot. */
-export function cdcEngineOf(sourceType?: string): CdcEngine | null {
+/**
+ * The engine the watch checks a source with, or null for one it cannot.
+ * Oracle counts only when it reads the redo logs with LogMiner.
+ */
+export function cdcEngineOf(sourceType?: string, config?: Record<string, unknown>): CdcEngine | null {
+  if (sourceType === 'oracle') return sourceUsesCDC({ config }) && !pollsForRows({ type: 'oracle', config }) ? 'oracle' : null
   return (sourceType && engines[sourceType]) || null
 }
 
@@ -105,9 +111,16 @@ export function databaseLabel(e: CdcEntry): string {
   return names.join(' / ')
 }
 
+/** cdcwatch.percentOf: rounded down, so 100% is only said of something full. */
+function percentFull(h: CdcHolder): number {
+  return h.limit_bytes > 0 ? Math.floor((h.held_bytes / h.limit_bytes) * 100) : 0
+}
+
 /** cdcwatch.Headline: the alert's title and the Home row say the same. */
 export function headline(label: string, h: CdcHolder): string {
   if (h.kind === 'capture_job' && h.state === 'stopped') return `${label}: the SQL Server capture job is not running`
+  if (h.state === 'filling') return `${label}: the Oracle archive area is ${percentFull(h)}% full`
+  if (h.state === 'full') return `${label}: Oracle cannot write its archived redo`
   if (h.state === 'lost') return `${label}: replication slot "${h.name}" can no longer be read`
   if (h.state === 'behind') return `${label}: "${h.name}" is behind, holding ${bytesText(Math.max(h.held_bytes, 0))} of change log`
   if (h.held_bytes > 0) return `${label} is holding ${bytesText(h.held_bytes)} of change log nobody reads`
@@ -156,6 +169,8 @@ export function cdcBadge(e?: CdcEntry): { tone: Tone; label: string } | null {
   if (found.length === 0) return null
   const tone: Tone = found.some((h) => h.status === 'err') ? 'err' : 'warn'
   if (found.some((h) => h.kind === 'capture_job' && h.state === 'stopped')) return { tone, label: 'Capture job stopped' }
+  if (found.some((h) => h.state === 'full')) return { tone, label: 'Archive area full' }
+  if (found.some((h) => h.state === 'filling')) return { tone, label: 'Archive area filling up' }
   if (found.some((h) => h.state === 'lost')) return { tone, label: 'Change log lost' }
   const unread = found.filter((h) => h.state === 'unread').length
   if (unread > 0) return { tone, label: plural(unread, 'change log nobody reads', 'change logs nobody reads') }

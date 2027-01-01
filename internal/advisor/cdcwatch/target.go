@@ -25,10 +25,10 @@ type Target struct {
 	User string
 }
 
-var defaultPorts = map[Engine]string{EnginePostgres: "5432", EngineSQLServer: "1433", EngineMySQL: "3306"}
+var defaultPorts = map[Engine]string{EnginePostgres: "5432", EngineSQLServer: "1433", EngineMySQL: "3306", EngineOracle: "1521"}
 
 // TargetOf parses the three forms Hermod builds: URLs (postgres://,
-// sqlserver://), PostgreSQL key=value strings, and Go MySQL DSNs
+// sqlserver://, oracle://), PostgreSQL key=value strings, and Go MySQL DSNs
 // (user:pass@tcp(host:port)/db).
 func TargetOf(driver, connStr string) Target {
 	engine, _ := EngineFor(driver)

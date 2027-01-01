@@ -25,6 +25,8 @@ find a claim that outruns the code, fix the claim.
 
 ### Memories
 
+- [Sources that poll](polling_sources.md) — which sources have no change log reader, what `use_cdc`
+  off really means for them, what they miss, and the unordered first poll.
 - [Scale load tests](scale_load_tests.md) — `internal/test/scale`: idle cost per
   workflow and thousands of workflows on one real database; the import trap that
   turns steps into silent pass-throughs; today's baseline.

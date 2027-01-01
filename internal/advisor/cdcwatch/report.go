@@ -10,8 +10,9 @@
 
 // Package cdcwatch finds what makes a source database keep its change log for
 // a reader -- PostgreSQL replication slots, SQL Server's CDC capture job and
-// capture instances, MySQL binlog readers and binlog retention -- whether
-// Hermod made it or another program did, and says which of them nobody reads.
+// capture instances, MySQL binlog readers and binlog retention -- or stops
+// the database when it fills up, as Oracle's archived redo does. It looks at
+// what Hermod made and what other programs did, and says what nobody reads.
 // A change log that nobody consumes grows until the database's disk is full.
 //
 // It only reads. Nothing is dropped, disabled or started: each problem
@@ -20,6 +21,7 @@ package cdcwatch
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -30,6 +32,7 @@ const (
 	EnginePostgres  Engine = "postgres"
 	EngineSQLServer Engine = "sqlserver"
 	EngineMySQL     Engine = "mysql"
+	EngineOracle    Engine = "oracle"
 )
 
 // Status is how a holder came out.
@@ -62,6 +65,7 @@ const (
 	KindCaptureInstance Kind = "capture_instance"
 	KindBinlogReader    Kind = "binlog_reader"
 	KindBinlogRetention Kind = "binlog_retention"
+	KindArchiveArea     Kind = "archive_area"
 )
 
 // State says, in one word, what is going on with a holder.
@@ -83,6 +87,12 @@ const (
 	StateStopped State = "stopped"
 	// StateOther: read by a program that is not Hermod. Reported, not judged.
 	StateOther State = "other"
+	// StateFilling: the place Oracle archives redo to is running out of room.
+	StateFilling State = "filling"
+	// StateFull: Oracle cannot write archived redo there.
+	StateFull State = "full"
+	// StateOff: Oracle does not archive redo at all.
+	StateOff State = "off"
 )
 
 // Owner is a Hermod source that uses a holder, and a flow that reads that
@@ -151,6 +161,14 @@ type Report struct {
 	// show it. Empty when it saw everything.
 	Limited   string    `json:"limited,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
+	// Unseen lists the holders this check could not judge, by how their
+	// name begins; "" is all of them. They are not taken for cleared.
+	Unseen []string `json:"-"`
+}
+
+// judged is whether the check could tell how the named holder is doing.
+func (r Report) judged(name string) bool {
+	return !slices.ContainsFunc(r.Unseen, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
 // Worst is the most serious status among the holders.

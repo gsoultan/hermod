@@ -58,9 +58,20 @@ func OwnersOf(target Target, sources []Located, workflows []storage.Workflow) Ow
 			if user := strings.ToLower(t.User); user != "" {
 				o.Users[user] = append(o.Users[user], uses...)
 			}
+		case "oracle":
+			if readsRedo(l.Source) {
+				o.LogMiner = append(o.LogMiner, uses...)
+			}
 		}
 	}
 	return o
+}
+
+// readsRedo is whether an Oracle source reads the redo logs with LogMiner.
+// The default method polls and needs nothing kept (the factory's reading of
+// cdc_method).
+func readsRedo(src storage.Source) bool {
+	return hermod.SourceUsesCDC(src.Config) && src.Config["cdc_method"] == "logminer"
 }
 
 // usesOf is one Owner per flow that has src as a source node, or a single

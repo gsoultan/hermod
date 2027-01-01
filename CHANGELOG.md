@@ -7,6 +7,26 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — a warning before Oracle's archive space runs out, and what polling sources miss
+
+- **Hermod warns when the place Oracle archives redo to is filling up**, for sources that use
+  LogMiner: at 85% and 97% full, on Home, in Connections, on the source's Diagnosis tab and in the
+  notification channels, with the command to make it larger and when it fills at the last day's
+  pace. A full area stops the whole database, and Hermod recognises that too, although Oracle then
+  refuses its login. Grant `SELECT` on `V_$RECOVERY_FILE_DEST` and `V_$ARCHIVE_DEST` for it;
+  without them the Diagnosis tab names what is missing. See [docs/oracle-cdc.md](docs/oracle-cdc.md).
+- **Sources that poll say what they can miss** on their form and Diagnosis tab: MariaDB, YugabyteDB,
+  DB2, Cassandra, ScyllaDB, SQLite, ClickHouse, and Oracle without LogMiner.
+
+### Fixed — the ID field of a polling source was hidden while it was needed
+
+- **The Incremental ID Field and Poll Interval now show while change capture is on.** On every
+  polling source but Oracle the form showed them only when it was switched off, when nothing reads
+  them, so a source made in the form had no ID field and read the same row over and over. Open such
+  a source and set the field.
+- **The setup notes of MariaDB, YugabyteDB, Cassandra, ScyllaDB and ClickHouse** asked for or named a
+  binlog, a replication slot, a CDC log table or an engine that these sources never read.
+
 ### Added — Short Link: shorten an address in a workflow
 
 - **A new Short Link step** (Advanced Transformations) makes a short link on your own

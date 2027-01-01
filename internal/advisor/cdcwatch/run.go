@@ -22,7 +22,7 @@ import (
 const Timeout = 10 * time.Second
 
 // ErrUnsupported is returned for a database this package cannot check.
-var ErrUnsupported = errors.New("checking change capture is supported on PostgreSQL, SQL Server and MySQL/MariaDB")
+var ErrUnsupported = errors.New("checking change capture is supported on PostgreSQL, SQL Server, MySQL/MariaDB and Oracle with LogMiner")
 
 // EngineFor maps a database/sql driver name to the engine checked, or false.
 func EngineFor(driver string) (Engine, bool) {
@@ -33,6 +33,8 @@ func EngineFor(driver string) (Engine, bool) {
 		return EngineSQLServer, true
 	case "mysql":
 		return EngineMySQL, true
+	case "oracle":
+		return EngineOracle, true
 	default:
 		return "", false
 	}
@@ -67,6 +69,11 @@ func Run(ctx context.Context, driver string, db *sql.DB, in Input) (Report, erro
 		var s mySnapshot
 		if s, err = readMySQL(ctx, db); err == nil {
 			r = assessMySQL(s, in)
+		}
+	case EngineOracle:
+		var s oraSnapshot
+		if s, err = readOracle(ctx, db); err == nil {
+			r = assessOracle(s, in)
 		}
 	}
 	if err != nil {

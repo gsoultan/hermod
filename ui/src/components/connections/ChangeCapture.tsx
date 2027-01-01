@@ -16,6 +16,7 @@ const kindWords: Record<CdcKind, string> = {
   capture_instance: 'Capture instance',
   binlog_reader: 'Binlog reader',
   binlog_retention: 'Binlog retention',
+  archive_area: 'Archived redo',
 }
 
 const stateWords: Record<CdcState, string> = {
@@ -26,17 +27,26 @@ const stateWords: Record<CdcState, string> = {
   lost: 'Lost',
   stopped: 'Stopped',
   other: 'Other reader',
+  filling: 'Filling up',
+  full: 'Cannot be written',
+  off: 'Off',
 }
 
 const ledes: Record<CdcEngine, string> = {
   postgres: 'Everything that makes PostgreSQL keep its change log (WAL) for a reader, including programs that are not Hermod. A reader that stops leaves the log growing until the disk is full.',
   sqlserver: "SQL Server's capture job and the capture instances it fills. While the job is stopped, the transaction log cannot be reused and keeps growing.",
   mysql: 'Who reads the binary log, and how long MySQL keeps it. MySQL deletes binlog by age, not per reader, so a stopped reader does not fill the disk; how long binlog is kept does.',
+  oracle: 'Where Oracle keeps the redo LogMiner reads. When that place is full, every change on the database waits, and only SYSDBA can log in.',
 }
 
 const wrap = { overflowWrap: 'anywhere' } as const
 
 function who(h: CdcHolder): string {
+  // Oracle archives redo for recovery; LogMiner flows only read it.
+  if (h.kind === 'archive_area') {
+    const readers = [...new Set((h.owners ?? []).map((o) => o.workflow_name).filter(Boolean))]
+    return readers.length ? `Read by ${readers.join(', ')}` : 'No flow reads it yet'
+  }
   if (!h.hermod) return h.client ? `Not Hermod · ${h.client}` : 'Not Hermod'
   if (h.orphan) return 'Hermod · left behind'
   const flows = (h.owners ?? []).map((o) => o.workflow_name).filter(Boolean)
@@ -48,11 +58,11 @@ function Held({ h }: { h: CdcHolder }) {
   const pct = h.limit_bytes > 0 ? Math.min(100, (h.held_bytes / h.limit_bytes) * 100) : 0
   return (
     <Box w={{ base: '100%', sm: 180 }} style={{ flex: 'none' }}>
-      <Text size="sm"><b>{bytesText(h.held_bytes)}</b> held</Text>
+      <Text size="sm"><b>{bytesText(h.held_bytes)}</b> {h.kind === 'archive_area' ? 'used' : 'held'}</Text>
       {h.limit_bytes > 0 && (
         <>
           <Progress value={Math.max(pct, 2)} color={statusLook[h.status].color} size="sm" my={4} aria-label={`${Math.round(pct)}% of the limit`} />
-          <Text size="xs" c="dimmed">of {bytesText(h.limit_bytes)} before it is dropped</Text>
+          <Text size="xs" c="dimmed">of {bytesText(h.limit_bytes)}{h.kind === 'archive_area' ? '' : ' before it is dropped'}</Text>
         </>
       )}
     </Box>
@@ -139,10 +149,13 @@ function Report({ entry }: { entry: CdcEntry }) {
   const firstProblem = r.holders.find((h) => h.status !== 'ok')
   return (
     <Stack gap="md">
-      <Summary entry={entry} />
+      {/* The tiles count readers; Oracle's one figure is on its row. */}
+      {entry.engine !== 'oracle' && <Summary entry={entry} />}
       {r.limited && <Alert color="gray" title="Some of it was hidden from Hermod">{r.limited}</Alert>}
       {r.holders.length === 0 ? (
-        <Text size="sm" c="dimmed">Nothing on this database keeps change log for a reader.</Text>
+        // An Oracle report with nothing in it is one Hermod was not allowed
+        // to read, which the notice above says.
+        entry.engine !== 'oracle' && <Text size="sm" c="dimmed">Nothing on this database keeps change log for a reader.</Text>
       ) : (
         <Accordion variant="separated" radius="md" multiple defaultValue={firstProblem ? [firstProblem.name] : []} chevronPosition="right">
           {r.holders.map((h) => (

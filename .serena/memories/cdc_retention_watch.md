@@ -33,3 +33,15 @@ Slots and capture instances are never dropped or changed by Hermod.
   Settings › Connectivity (`CdcWatchSettingsCard`, rendered by SettingsPage, not ConnectivityTab).
 - Integration test: build tag `integration`, env CDCWATCH_PG_DSN, CDCWATCH_MYSQL_DSN,
   CDCWATCH_MYSQL_READER.
+- Oracle (`oracle.go`, `KindArchiveArea`): only sources `readsRedo` says use LogMiner are watched.
+  Full = (SPACE_USED - SPACE_RECLAIMABLE) / SPACE_LIMIT, warn 85, err 97 (Oracle's own alert levels).
+  States `filling`, `full`, `off`. Each V$ view is read on its own, so a missing grant hides only its
+  part (`Report.Limited`). An optional area or destination beside a working one never alerts. A plain directory has no free-space figure: reported OK, and says so.
+  - **A full area refuses every login but SYSDBA's with ORA-00257**, found only on a real server:
+    `archiverStuck` turns that failed ping into the `full` alert, and `Report.Unseen` stops
+    `alertChanges` from calling earlier problems cleared. A view without its grant does the same for
+    its own holders; any other read error fails the whole check. In go-ora it is `*network.OracleError`.
+  - After `log_archive_dest_1` points at the recovery area its BINDING is OPTIONAL, yet it stops the
+    database when it is the only one: `stops()` looks at the other destinations too.
+  - Test: `CDCWATCH_ORACLE_DSN`, `CDCWATCH_ORACLE_STATE`. To reach `filling`, set
+    `db_recovery_file_dest_size` to SPACE_USED * 10/9; to reach `full`, write redo and switch logs.

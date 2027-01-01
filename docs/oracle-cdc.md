@@ -10,7 +10,10 @@ source form (config key `cdc_method`):
 
 Incremental polling reads each table for rows above the last `id_field` value seen. A row changed
 after it was read is never re-emitted, and a deleted row is never retracted. Use LogMiner when
-updates and deletes matter.
+updates and deletes matter. A row whose transaction commits after one with a higher ID is skipped
+too, as are rows that were already in the table with a lower ID than the first one read. With no
+`id_field` set, the same row is read over and over. The source form and its
+Diagnosis tab say so.
 
 ## LogMiner
 
@@ -47,6 +50,9 @@ GRANT SELECT ON V_$LOGMNR_CONTENTS TO hermod;
 GRANT SELECT ON V_$LOG TO hermod;
 GRANT SELECT ON V_$LOGFILE TO hermod;
 GRANT SELECT ON V_$ARCHIVED_LOG TO hermod;
+-- for the archive space warnings
+GRANT SELECT ON V_$RECOVERY_FILE_DEST TO hermod;
+GRANT SELECT ON V_$ARCHIVE_DEST TO hermod;
 -- and SELECT on each captured table, for its column list and the initial load
 GRANT SELECT ON APP.ORDERS TO hermod;
 ```
@@ -98,6 +104,31 @@ If the saved SCN is no longer in the online or archived logs (they were deleted 
 up), the source stops with an error saying so, rather than skipping the gap. Reset the source's state
 to start again from now, with an initial load if rows must not be missed.
 
+### Archive space
+
+LogMiner needs archive logging, and archived redo needs room. When the place it goes to is full,
+every change on the database waits and only SYSDBA can log in (`ORA-00257`). Hermod checks each
+database a LogMiner source reads every few minutes and shows the result on the source's
+**Diagnosis** tab, on Home and in the notification channels:
+
+| Found | Shown as |
+| :--- | :--- |
+| Recovery area at least 85% full | Warning |
+| Recovery area at least 97% full | Error |
+| A destination that cannot be written, with no other working or marked `MANDATORY` | Error |
+| `ORA-00257` when Hermod logs in | Error |
+| An optional destination failing, or an optional recovery area filling up, while another works | On the Diagnosis tab only |
+| Archive logging off | On the Diagnosis tab only |
+
+The percentage leaves out what Oracle can delete by itself (`SPACE_RECLAIMABLE`); 85% and 97% are
+the levels Oracle raises its own alerts at. If archived redo goes to an ordinary directory instead
+of a recovery area, Oracle does not report how full that disk is, so Hermod can only warn once
+writing fails: watch that disk on the server.
+
+To free space, back up archived redo with RMAN to a disk outside the recovery area
+(`BACKUP FORMAT '/another/disk/%U' ARCHIVELOG ALL DELETE INPUT`): without `FORMAT` or a configured
+channel the backup goes into the recovery area itself. Make sure the flow has caught up first. Redo deleted before Hermod reads it is lost to the flow.
+
 ### Limits
 
 - **Large objects are not captured.** `CLOB`, `BLOB`, `NCLOB`, `LONG`, `XMLTYPE`, `JSON` and `BFILE`
@@ -125,5 +156,9 @@ ORACLE_DSN='oracle://hermod:hermod@127.0.0.1:1521/FREEPDB1' \
 ORACLE_ROOT_DSN='oracle://system:oracle@127.0.0.1:1521/FREE' \
   go test -tags=integration -run LogMiner ./pkg/comm/source/oracle/
 ```
+
+`TestOracleArchiveAreaOnARealDatabase` in `internal/advisor/cdcwatch` checks the archive space
+report with `CDCWATCH_ORACLE_DSN`; set `CDCWATCH_ORACLE_STATE` to the state a DBA put the area in
+(`reading`, `filling`, `full` or `off`).
 
 They are not run in CI: Oracle Free needs about 2 GB and a slow first boot.

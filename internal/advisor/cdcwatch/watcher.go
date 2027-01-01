@@ -172,6 +172,8 @@ func watchable(src storage.Source) (Engine, bool) {
 		return EngineSQLServer, true
 	case "mysql", "mariadb":
 		return EngineMySQL, true
+	case "oracle":
+		return EngineOracle, readsRedo(src)
 	default:
 		return "", false
 	}
@@ -387,7 +389,7 @@ func (w *Watcher) alertChanges(ctx context.Context, e Entry) {
 		if key != e.Key {
 			continue
 		}
-		if _, still := current[id]; !still {
+		if _, still := current[id]; !still && e.Report.judged(name) {
 			delete(w.alerted, id)
 			out = append(out, send{"INFO", fmt.Sprintf("%s: %s is no longer a problem", label, name), "Cleared at " + w.deps.Now().UTC().Format("15:04 MST") + "."})
 		}
@@ -418,6 +420,10 @@ func Headline(label string, h Holder) string {
 	switch {
 	case h.Kind == KindCaptureJob && h.State == StateStopped:
 		return label + ": the SQL Server capture job is not running"
+	case h.State == StateFilling:
+		return fmt.Sprintf("%s: the Oracle archive area is %d%% full", label, percentOf(h.HeldBytes, h.LimitBytes))
+	case h.State == StateFull:
+		return label + ": Oracle cannot write its archived redo"
 	case h.State == StateLost:
 		return fmt.Sprintf("%s: replication slot %q can no longer be read", label, h.Name)
 	case h.State == StateBehind:
