@@ -54,8 +54,8 @@ find a claim that outruns the code, fix the claim.
   audit: timers that re-wrote unchanged rows, an unindexed 5s scan, and maps
   keyed by deleted workflows and sources; what was fixed and what was left.
 - [prepareWorkflowNodes writes the nodes it is given](prepare_nodes_mutates_in_place.md)
-  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow you share; the
-  dead-letter drain did not, and raced StartWorkflow.
+  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow; the
+  dead-letter drain and StartWorkflow did not, and raced its other readers.
 - [Environment promotion checks and the image's config volume](environment_promotion_deploy.md)
   — connections are checked at preview, at receive and again at approval; why
   the third exists, and why `/var/lib/hermod` is chowned in the image.

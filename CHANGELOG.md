@@ -26,6 +26,12 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - The same call also raced the reader while it was stopping, which failed the MySQL integration
   tests now and then.
 
+### Fixed — Starting, running or previewing a workflow wrote into the caller's copy
+
+- **Each start, manual run and preview now works on its own copy of the steps.** They used to
+  write prepared settings into the copy they were given, which raced anything else reading it, such
+  as a second worker sync.
+
 ### Fixed — DB Lookup failed with "connection reset by peer" behind PgBouncer
 
 - **A lookup now reconnects by itself.** When PgBouncer or a firewall drops an idle connection
