@@ -396,6 +396,9 @@ new code only; backlog is clear) · `govulncheck ./...` (3 accepted `hamba/avro`
 findings, reachability-analysed in SECURITY.md) · `bun run typecheck` ·
 `bunx vitest run` · `bunx playwright test` against `./scripts/dev.sh --sqlite`.
 
+[The security gate and runner memory](ci_security_gate_memory.md) — why CI scans once,
+and what a job whose runner ran out of memory looks like.
+
 `golangci-lint` and `govulncheck` live in `$(go env GOPATH)/bin`, which is not on
 the agent shell's PATH — export it, and never read a bare exit 0 from a gate as
 proof it ran.

@@ -7,6 +7,12 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Fixed — the security gate sometimes lost its CI runner
+
+- The vulnerability scan ran twice in the same job, and the second run had no memory or time
+  limit. On some runs it took the runner down after 50 minutes and left no log. It now runs once.
+  `scripts/security-check.sh` still scans by default; CI passes `--skip-vuln`.
+
 ### Added — what holds a replication slot back
 
 - **Hermod names the transaction that keeps a PostgreSQL slot from moving on.** A transaction
