@@ -129,8 +129,10 @@ type PostgresSource struct {
 	// txnCommitLSN is the commit position of the transaction being received,
 	// from its Begin. Belongs to the stream goroutine.
 	txnCommitLSN replication.LSN
-	pool         *caduceus.Pool // Shared connection pool for metadata
-	replConn     *wire.Conn     // Replication connection for streaming
+	// slotLag is what the last GetLag measured, nil when it could not.
+	slotLag  atomic.Pointer[hermod.SlotLag]
+	pool     *caduceus.Pool // Shared connection pool for metadata
+	replConn *wire.Conn     // Replication connection for streaming
 
 	// acceptedGap is the last confirmed LSN of a lost slot whose changes a
 	// person accepted losing; see SetAcceptedGap.
@@ -3236,7 +3238,27 @@ func (p *PostgresSource) DiscoverColumns(ctx context.Context, table string) ([]h
 	return p.discoverColumnsInternal(ctx, p.pool, table)
 }
 
+// GetLag measures how much WAL the server wrote since the position this source
+// last confirmed to its slot. SlotLags names the slot it was measured on.
 func (p *PostgresSource) GetLag(ctx context.Context) (uint64, error) {
+	lag, err := p.measureLag(ctx)
+	if err != nil || !p.useCDC {
+		p.slotLag.Store(nil)
+		return lag, err
+	}
+	p.slotLag.Store(&hermod.SlotLag{Slot: p.slotName, Bytes: lag})
+	return lag, nil
+}
+
+// SlotLags returns what the last GetLag measured, without asking the server.
+func (p *PostgresSource) SlotLags() []hermod.SlotLag {
+	if l := p.slotLag.Load(); l != nil {
+		return []hermod.SlotLag{*l}
+	}
+	return nil
+}
+
+func (p *PostgresSource) measureLag(ctx context.Context) (uint64, error) {
 	if !p.useCDC {
 		return 0, nil
 	}

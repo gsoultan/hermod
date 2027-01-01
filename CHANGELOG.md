@@ -7,6 +7,23 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — what holds a replication slot back
+
+- **Hermod names the transaction that keeps a PostgreSQL slot from moving on.** A transaction
+  left open, in any database on the server, makes PostgreSQL keep all WAL since it began, however
+  fast the flow reads. The Diagnosis tab, Home and the alerts used to call that a slow flow. They
+  now say which session or prepared transaction it is, who opened it and for how long, with the
+  command that ends it. Hermod never runs that command. Long reads that wrote nothing are not
+  blamed, because they do not hold a slot.
+- **Seeing since when needs `pg_read_all_stats`** for other roles' sessions. Without it the
+  session is still named, and the check says which grant shows the rest.
+
+### Fixed — `hermod_postgres_slot_lag_bytes` was never set
+
+- The metric was declared but always empty. It now shows, per workflow and slot, the WAL written
+  since the position the flow last confirmed. The series goes away while the source cannot be
+  reached and when the flow stops, so an old number never looks current.
+
 ### Added — Short Link: shorten an address in a workflow
 
 - **A new Short Link step** (Advanced Transformations) makes a short link on your own

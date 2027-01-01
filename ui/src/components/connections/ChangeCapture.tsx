@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Accordion, Alert, Badge, Box, Button, Code, CopyButton, Group, Loader, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core'
 import { IconAlertTriangle, IconCheck, IconCopy, IconRefresh } from '@tabler/icons-react'
-import { bytesText, cdcWatchList, checkSourceCdc, entryFor, type CdcEngine, type CdcEntry, type CdcHolder, type CdcKind, type CdcState, type CdcStatus } from '@/lib/cdcWatch'
+import { humanDuration } from '@/utils/duration'
+import { bytesText, cdcWatchList, checkSourceCdc, entryFor, type CdcBlocker, type CdcEngine, type CdcEntry, type CdcHolder, type CdcKind, type CdcState, type CdcStatus } from '@/lib/cdcWatch'
 
 const statusLook: Record<CdcStatus, { color: string; icon: React.ReactNode; label: string }> = {
   ok: { color: 'green', icon: <IconCheck size="1rem" />, label: 'Fine' },
@@ -32,6 +33,10 @@ const ledes: Record<CdcEngine, string> = {
   postgres: 'Everything that makes PostgreSQL keep its change log (WAL) for a reader, including programs that are not Hermod. A reader that stops leaves the log growing until the disk is full.',
   sqlserver: "SQL Server's capture job and the capture instances it fills. While the job is stopped, the transaction log cannot be reused and keeps growing.",
   mysql: 'Who reads the binary log, and how long MySQL keeps it. MySQL deletes binlog by age, not per reader, so a stopped reader does not fill the disk; how long binlog is kept does.',
+}
+
+function stateWord(h: CdcHolder): string {
+  return h.state === 'behind' && h.blocked_by ? 'Held by a transaction' : stateWords[h.state]
 }
 
 const wrap = { overflowWrap: 'anywhere' } as const
@@ -68,7 +73,7 @@ function HolderHead({ h }: { h: CdcHolder }) {
         <Box style={{ minWidth: 0, flex: 1 }}>
           <Group gap={8} wrap="wrap">
             <Text fw={600} style={wrap}>{h.name}</Text>
-            <Badge size="sm" variant="light" color={h.status === 'ok' ? 'green' : look.color}>{stateWords[h.state]}</Badge>
+            <Badge size="sm" variant="light" color={h.status === 'ok' ? 'green' : look.color}>{stateWord(h)}</Badge>
           </Group>
           <Text size="sm" c="dimmed" style={wrap}>{kindWords[h.kind]} · {who(h)}</Text>
         </Box>
@@ -78,20 +83,40 @@ function HolderHead({ h }: { h: CdcHolder }) {
   )
 }
 
+function Facts({ facts }: { facts: { label: string; value: string }[] }) {
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+      {facts.map((f) => (
+        <Box key={f.label}>
+          <Text size="xs" c="dimmed">{f.label}</Text>
+          <Text size="sm" fw={500} style={wrap}>{f.value}</Text>
+        </Box>
+      ))}
+    </SimpleGrid>
+  )
+}
+
+function blockerFacts(b: CdcBlocker) {
+  return [
+    { label: 'Transaction', value: b.kind === 'prepared' ? `Prepared as ${b.gid}` : `Session ${b.pid}` },
+    { label: 'Open for', value: b.open_seconds < 0 ? 'Hidden from Hermod' : humanDuration(b.open_seconds * 1000) },
+    { label: 'Program', value: b.app },
+    { label: 'User', value: b.user },
+    { label: 'In database', value: b.database },
+    { label: 'Doing', value: b.state },
+  ].filter((f): f is { label: string; value: string } => Boolean(f.value))
+}
+
 function HolderBody({ h }: { h: CdcHolder }) {
   return (
     <Stack gap="sm" pl={{ base: 0, sm: 34 }}>
       <Text size="sm" style={wrap}>{h.reason}</Text>
-      {h.facts?.length ? (
-        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
-          {h.facts.map((f) => (
-            <Box key={f.label}>
-              <Text size="xs" c="dimmed">{f.label}</Text>
-              <Text size="sm" fw={500} style={wrap}>{f.value}</Text>
-            </Box>
-          ))}
-        </SimpleGrid>
-      ) : null}
+      {h.blocked_by && (
+        <Paper withBorder radius="md" p="sm" role="group" aria-label="The transaction holding it">
+          <Facts facts={blockerFacts(h.blocked_by)} />
+        </Paper>
+      )}
+      {h.facts?.length ? <Facts facts={h.facts} /> : null}
       {h.fix && (
         <Box>
           <Text size="xs" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: '.06em' }} mb={6}>To fix it, run this on the database</Text>

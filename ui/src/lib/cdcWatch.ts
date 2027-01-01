@@ -13,6 +13,19 @@ export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'lost' | 'stop
 
 export interface CdcOwner { source_id: string; source_name: string; workflow_id?: string; workflow_name?: string; active: boolean }
 
+/** cdcwatch.Blocker: the transaction that keeps a slot from moving on. */
+export interface CdcBlocker {
+  kind: 'session' | 'prepared'
+  pid?: number
+  gid?: string
+  user?: string
+  app?: string
+  database?: string
+  state?: string
+  /** -1 when PostgreSQL hides it from Hermod's role. */
+  open_seconds: number
+}
+
 /** One thing on a database that keeps change log for a reader. */
 export interface CdcHolder {
   kind: CdcKind
@@ -34,6 +47,8 @@ export interface CdcHolder {
   fix?: string
   caution?: string
   facts?: { label: string; value: string }[]
+  /** Set when a transaction, not the reader, is why the slot holds log. */
+  blocked_by?: CdcBlocker
 }
 
 export interface CdcReport {
@@ -109,6 +124,7 @@ export function databaseLabel(e: CdcEntry): string {
 export function headline(label: string, h: CdcHolder): string {
   if (h.kind === 'capture_job' && h.state === 'stopped') return `${label}: the SQL Server capture job is not running`
   if (h.state === 'lost') return `${label}: replication slot "${h.name}" can no longer be read`
+  if (h.state === 'behind' && h.blocked_by) return `${label}: an open transaction keeps ${bytesText(Math.max(h.held_bytes, 0))} of change log`
   if (h.state === 'behind') return `${label}: "${h.name}" is behind, holding ${bytesText(Math.max(h.held_bytes, 0))} of change log`
   if (h.held_bytes > 0) return `${label} is holding ${bytesText(h.held_bytes)} of change log nobody reads`
   return `${label}: "${h.name}" keeps change log nobody reads`
@@ -159,5 +175,6 @@ export function cdcBadge(e?: CdcEntry): { tone: Tone; label: string } | null {
   if (found.some((h) => h.state === 'lost')) return { tone, label: 'Change log lost' }
   const unread = found.filter((h) => h.state === 'unread').length
   if (unread > 0) return { tone, label: plural(unread, 'change log nobody reads', 'change logs nobody reads') }
+  if (found.every((h) => h.blocked_by)) return { tone, label: 'Open transaction keeps change log' }
   return { tone, label: 'Change capture behind' }
 }

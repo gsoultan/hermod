@@ -151,6 +151,14 @@ func (s *MetricsSource) GetLag(ctx context.Context) (uint64, error) {
 	return 0, nil
 }
 
+// SlotLags forwards which replication slots the wrapped source measured.
+func (s *MetricsSource) SlotLags() []hermod.SlotLag {
+	if sr, ok := s.Source.(hermod.SlotLagReporter); ok {
+		return sr.SlotLags()
+	}
+	return nil
+}
+
 // PendingWork forwards the wrapped source's outstanding-work signal. A source
 // that cannot answer reports false, which leaves the stall watchdog on its lag
 // fallback rather than asserting there is nothing outstanding.

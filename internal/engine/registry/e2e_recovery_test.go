@@ -22,10 +22,13 @@ import (
 	"testing"
 	"time"
 
+	promtestutil "github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
 	sqlstorage "github.com/gsoultan/hermod/internal/storage/sql"
+	"github.com/gsoultan/hermod/pkg/engine/telemetry"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
 )
 
@@ -769,6 +772,12 @@ func TestE2ERetention_UnacknowledgedWorkStillPinsWAL(t *testing.T) {
 	if lag := h.slotLagBytes(t); lag <= 0 {
 		t.Fatalf("slot lag = %d while %d delivered rows were unacknowledged: the slot was advanced past data that has not been written anywhere, and it can no longer be replayed",
 			lag, rows)
+	}
+
+	// The same backlog has to be on the metric, which reaches it only if every
+	// wrapper the registry puts around the source passes the slot through.
+	if got := promtestutil.ToFloat64(telemetry.PostgresSlotLag.WithLabelValues(h.wf.ID, h.slot)); got <= 0 {
+		t.Errorf("hermod_postgres_slot_lag_bytes = %v for slot %s with unacknowledged rows, want more than 0", got, h.slot)
 	}
 
 	// And it must all still arrive once the sink returns.
