@@ -26,7 +26,9 @@ import (
 	"github.com/gsoultan/hermod/internal/factory"
 	"github.com/gsoultan/hermod/internal/storage"
 	_ "github.com/gsoultan/hermod/pkg/comm/transformer/features"
+	_ "github.com/gsoultan/hermod/pkg/comm/transformer/genai/retrieve"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
+	"github.com/gsoultan/hermod/pkg/infra/state"
 )
 
 // importTemplate stores a template as an import of it does, with its AI nodes
@@ -294,6 +296,7 @@ func TestKnowledgeBaseSyncTemplateAgainstPgvector(t *testing.T) {
 		t.Fatalf("after the edit there are %d pieces, want the 1 new one", n)
 	}
 	// The second template answers from what the first one stored.
+	e.reg.SetStateStore(state.NewMemoryStore())
 	chat := importTemplate(t, e, "ai_knowledge_base_chat.json", llm.URL, func(n *storage.WorkflowNode) {
 		if n.ID == "find" {
 			n.Config["connectionString"] = dsn
