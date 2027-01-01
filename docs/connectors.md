@@ -175,6 +175,29 @@ text is cut to 512 bytes before it reaches logs and dead letters; and with
 "copy outputs to the top of the record" on, an output named `_hermod…` is
 skipped, so a decision table cannot mark a record failed or dead-lettered.
 
+**Short Link** (`short_link`) is a transformation step too. It makes a short link for
+an address in the record on your own [short](https://github.com/gsoultan/short) server,
+through [short-sdk](https://github.com/gsoultan/short-sdk), and writes the short address
+into the record (`short_url` by default), so an email, WhatsApp or push step after it can
+send it. The long address, the ending, the domain and the link's password are templates
+over the record; the server and the API key resolve for the record's vhost only, so a
+record cannot choose where the key goes, and a key or password typed into the step is
+moved into the vhost's secrets on save.
+
+- **One link per record, however often it is delivered.** The request id sent to short is
+  derived from the message and what was asked for, and short answers a repeated one with
+  the link it made before. A retry, a redelivery and a dead-letter replay make no second
+  link. A record a source delivers without a message id does not have this.
+- **A preview, the editor's Test and a dry run make no link.** They check the server and
+  the key with a read, and write a stand-in address ending in the chosen ending or `preview`.
+- **A `{{ }}` token with no value fails the record** rather than making a link that leads
+  to the wrong place or has no password. An ending or domain that is empty altogether is
+  left to short: a random ending, the main domain.
+- **When no link can be made** the record fails, or passes the long address on if you
+  choose that. A refusal is permanent and goes to the dead-letter path at once; a network
+  failure or 5xx is left to the node's retry policy; 429 and 503 are waited out. A refused
+  API key always fails.
+
 The incidents stream has a limitation worth knowing before you rely on it: the
 engine lists incidents per instance rather than per project, so the source finds
 failed instances first and asks each one. That costs a request per failed

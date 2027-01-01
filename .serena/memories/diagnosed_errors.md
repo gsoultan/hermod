@@ -4,11 +4,12 @@ A failed step can carry a laid-out diagnosis beside its error text: `hermod.Diag
 (root `diagnosis.go`), found anywhere in the chain with `hermod.DiagnosisOf(err)`. Its `Error()` is the
 wrapped error's, so logs and string asserts are unchanged.
 
-- Shape: `Kind` (slow_query / lock_wait / no_answer), `Headline`, `Summary`, `Facts` (chips, state
+- Shape: `Kind` (slow_query / lock_wait / no_answer / connection_lost), `Headline`, `Summary`, `Facts` (chips, state
   ok/warn/err; `Value` is the full phrase shown), `Steps` (kind edit_query / create_index /
   raise_time_limit / end_lock / check_database / note; `Best`, `Alternative`, `Findings` =
   `hermod.PlanFinding`), `Details` (figures under "Technical details"). Never query text or row values.
-- Producer today: DB Lookup timeout only. `lookupTimeoutError` wraps `slowLookup.headline` in
+- Producers today: DB Lookup timeouts, and a lookup's lost connection (`lookup/conn_lost.go`; see
+  [`registry_sql_pool.md`](registry_sql_pool.md)). `lookupTimeoutError` wraps `slowLookup.headline` in
   `Diagnosed` with `slowLookup.diagnosis` (`pkg/comm/transformer/lookup/diagnosis.go`). The planner
   (`SlowLookupPlanner`) returns `SlowLookupPlan{Verdict, Findings, Locked}`; the registry maps
   `queryplan.Finding` (which now has `Expr`, `Defeats`) and drops severity ok.

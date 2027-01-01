@@ -618,6 +618,8 @@ export const simulateTransformation = (transType: string, data: any, inputPayloa
        setValByPath(result.output, data.targetField || 'panmail_providers', '[Panmail Providers]');
     } else if (transType === 'metis_decide') {
        setValByPath(result.output, data.targetField || 'decision', '[Metis Decision]');
+    } else if (transType === 'short_link') {
+       setValByPath(result.output, data.targetField || 'short_url', '[Short Link]');
     }
   } catch {
     // Ignore simulation errors

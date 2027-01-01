@@ -4,7 +4,7 @@
  * error, whose text stays one sentence for logs.
  */
 
-export type DiagnosisKind = 'slow_query' | 'lock_wait' | 'no_answer' | string
+export type DiagnosisKind = 'slow_query' | 'lock_wait' | 'no_answer' | 'connection_lost' | string
 
 export type DiagnosisFactState = 'ok' | 'warn' | 'err'
 

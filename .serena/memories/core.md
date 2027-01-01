@@ -63,6 +63,8 @@ find a claim that outruns the code, fix the claim.
   that runs SQL must get its database through `sqlutil.Use`, or its preview
   commits for real; savepoints per statement, the refused statements, and why
   ClickHouse previews read only.
+- [Short Link step](short_link_step.md) — makes links on a short server through short-sdk; what the
+  request id is made of, and why a preview makes none.
 - [Redis Lookup and Redis Set](redis_set_and_lookup.md) — both writers share
   `pkg/infra/rediskv`; a key whose token is missing is refused, NX is SET-only,
   and a batch goes out in one MULTI. All Redis access is on caduceus's `redis` client

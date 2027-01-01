@@ -160,6 +160,12 @@ var transformerReaders = map[string]func(r nodeReader, cfg map[string]any) []nod
 		}
 		return nil
 	},
+	"short_link": func(_ nodeReader, cfg map[string]any) []nodeIO {
+		if loc, ok := urlLocator(str(cfg, "baseUrl")); ok {
+			return []nodeIO{{asset: one(KindEndpoint, "http", loc, "")[0], relation: RelWrites, out: true}}
+		}
+		return nil
+	},
 	"redis_lookup": func(_ nodeReader, cfg map[string]any) []nodeIO {
 		// The key is per message, so the database is what is known. An addr
 		// held in a secret names nothing that can be shown here.

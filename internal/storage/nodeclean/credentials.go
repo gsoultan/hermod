@@ -42,6 +42,8 @@ func credentialFields(kind string) []string {
 		return []string{"username", "password", "token", "headers"}
 	case kind == "redis_lookup":
 		return []string{"password"}
+	case kind == "short_link":
+		return []string{"apiKey", "password"}
 	case strings.HasPrefix(kind, "ai_"), kind == "mimir_ask", kind == "panmail_providers":
 		return []string{"apiKey", "fallbackApiKey", "storeApiKey"}
 	}

@@ -33,6 +33,19 @@ describe('the PostgreSQL source pool settings', () => {
     expect(screen.getByText(/shared by every workflow/i)).toBeInTheDocument()
   })
 
+  it('sets how long unused and old connections are kept', () => {
+    const update = renderPostgres({ host: 'db', port: '6432' })
+    fireEvent.change(screen.getByLabelText(/Close idle connections after/i), { target: { value: '20s' } })
+    expect(update).toHaveBeenCalledWith('pool_max_conn_idle_time', '20s')
+    fireEvent.change(screen.getByLabelText(/Replace connections after/i), { target: { value: '10m' } })
+    expect(update).toHaveBeenCalledWith('pool_max_conn_lifetime', '10m')
+  })
+
+  it('says when a duration would be ignored', () => {
+    renderPostgres({ pool_max_conn_idle_time: '20', pool_max_conn_lifetime: '1h30m' })
+    expect(screen.getAllByText(/is not a duration/i)).toHaveLength(1)
+  })
+
   it('detects PgBouncer by default', () => {
     renderPostgres({})
     expect(screen.getByDisplayValue('Detect automatically')).toBeInTheDocument()

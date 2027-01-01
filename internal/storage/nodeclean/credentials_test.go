@@ -42,12 +42,13 @@ func TestTypedCredentialsAreFoundOnTheStepsThatReadThem(t *testing.T) {
 			"token": "", "headers": `{"Authorization":"Bearer t0k","Accept":"application/json"}`}),
 		step("ai_prompt", map[string]any{"apiKey": "sk-1", "fallbackApiKey": "{{secret.FB}}"}),
 		step("redis_lookup", map[string]any{"password": "pw2", "key": "user:{{.id}}"}),
+		step("short_link", map[string]any{"apiKey": "sk-short", "password": "pw3", "url": "{{.link}}"}),
 		{ID: "n9", Type: "ai_classify", Config: map[string]any{"apiKey": "sk-2"}},
 		step("mapping", map[string]any{"password": "not read by this step"}),
 	}
 	got := strings.Join(typedFields(nodes), " ")
 	for _, want := range []string{"username=apiuser", "password=pw1", "headers.Authorization=Bearer t0k",
-		"apiKey=sk-1", "password=pw2", "apiKey=sk-2"} {
+		"apiKey=sk-1", "password=pw2", "apiKey=sk-2", "apiKey=sk-short", "password=pw3"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %s in %s", want, got)
 		}
