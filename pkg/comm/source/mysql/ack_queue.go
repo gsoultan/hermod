@@ -36,11 +36,16 @@ type ackQueue struct {
 	// points are synced positions not yet safe, in order, each with the number
 	// of rows emitted before it.
 	points []ackPoint
+	// executed is every transaction whose rows are all acknowledged, as GTIDs;
+	// nil when the server is not followed by GTID. It outlives a reader.
+	executed *mysql.MysqlGTIDSet
 }
 
+// ackPoint is a position, the end of a transaction, or both.
 type ackPoint struct {
 	upto uint64
 	pos  mysql.Position
+	tx   gtid
 }
 
 // emit registers a row and returns its sequence.
@@ -52,6 +57,13 @@ func (q *ackQueue) emit() uint64 {
 // synced records a position every row emitted so far precedes.
 func (q *ackQueue) synced(pos mysql.Position) {
 	q.points = append(q.points, ackPoint{upto: q.base + uint64(len(q.acked)), pos: pos})
+}
+
+// finished records that transaction tx is over: every row of it was emitted.
+func (q *ackQueue) finished(tx gtid) {
+	if tx.gno != 0 && q.executed != nil {
+		q.points = append(q.points, ackPoint{upto: q.base + uint64(len(q.acked)), tx: tx})
+	}
 }
 
 // ack marks a row acknowledged and returns the newest position now safe to
@@ -78,7 +90,13 @@ func (q *ackQueue) advance() (mysql.Position, bool) {
 	found := false
 	i := 0
 	for i < len(q.points) && q.points[i].upto <= q.base {
-		safe, found = q.points[i].pos, true
+		p := q.points[i]
+		if p.tx.gno != 0 && q.executed != nil {
+			q.executed.AddGTID(p.tx.sid, p.tx.gno)
+		}
+		if p.pos.Name != "" {
+			safe, found = p.pos, true
+		}
 		i++
 	}
 	if i > 0 {
@@ -87,7 +105,7 @@ func (q *ackQueue) advance() (mysql.Position, bool) {
 	return safe, found
 }
 
-// reset forgets everything: a new reader starts a new sequence of rows.
+// reset forgets the rows in flight: a new reader starts a new sequence of them.
 func (q *ackQueue) reset() {
 	q.base, q.acked, q.points = 0, nil, nil
 }

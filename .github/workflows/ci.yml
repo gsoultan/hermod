@@ -1426,6 +1426,31 @@ jobs:
         # peak affordable.
         run: go test -tags=integration -race -short -count=1 -timeout 30m ./...
 
+      # MySQL failover by GTID needs two servers of its own, one replicating
+      # from the other, whose binary logs the tests reset. Started here rather
+      # than as services so they hold no memory during the pass above. The
+      # tests turn GTIDs and the replication on themselves.
+      - name: Test (integration, MySQL failover by GTID)
+        env:
+          HERMOD_INTEGRATION: "1"
+          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          MYSQL_GTID_DSN: root:root@tcp(127.0.0.1:3317)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_DSN: root:root@tcp(127.0.0.1:3318)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_SOURCE: mysql-gtid-a:3306
+        run: |
+          docker network create mysql-gtid
+          for s in a:3317 b:3318; do
+            docker run -d --name "mysql-gtid-${s%%:*}" --network mysql-gtid -p "${s##*:}:3306" \
+              -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=hermod_it mysql:8.4
+          done
+          # Over TCP: the server the image runs to initialise itself listens
+          # on its socket only, and would answer too early.
+          for s in a b; do
+            timeout 120 sh -c "until docker exec mysql-gtid-$s mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; do sleep 2; done"
+          done
+          go test -tags=integration -race -count=1 -timeout 10m -run GTID ./pkg/comm/source/mysql/
+          docker rm -f mysql-gtid-a mysql-gtid-b
+
       # The branching load test, which the -short pass above skips: 300
       # concurrent producers into a Postgres CDC source and a RabbitMQ source,
       # through a split and merge of lookups and an HTTP API, out to a Postgres

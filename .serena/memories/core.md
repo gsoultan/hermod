@@ -25,6 +25,8 @@ find a claim that outruns the code, fix the claim.
 
 ### Memories
 
+- [MySQL failover by GTID](mysql_gtid_failover.md) — how the source knows which
+  transactions it has read, when it still stops, and the canal traps behind it.
 - [Scale load tests](scale_load_tests.md) — `internal/test/scale`: idle cost per
   workflow and thousands of workflows on one real database; the import trap that
   turns steps into silent pass-throughs; today's baseline.
