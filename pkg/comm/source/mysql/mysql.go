@@ -420,7 +420,8 @@ type mysqlEventHandler struct {
 	source *MySQLSource
 	gen    uint64
 	// opened is set by a transaction's GTID event and cleared by the next
-	// synced position. Only the reader's goroutine touches it.
+	// synced position. Only the reader's goroutine touches it: canal.Close
+	// calls OnPosSynced from another one, which returns before reaching this.
 	opened bool
 }
 
@@ -438,7 +439,7 @@ func (h *mysqlEventHandler) OnGTID(*replication.EventHeader, mysql.BinlogGTIDEve
 func (h *mysqlEventHandler) beginOfTransaction(header *replication.EventHeader, force bool) bool {
 	opened := h.opened
 	h.opened = false
-	return opened && !force && header != nil && header.EventType == replication.QUERY_EVENT
+	return opened && !force && header.EventType == replication.QUERY_EVENT
 }
 
 // Hermod's binlog reader settings: see init.
@@ -463,7 +464,16 @@ func (m *MySQLSource) retireReader(c *canal.Canal) {
 
 // OnPosSynced records a position a reader may resume from: a commit, a
 // rotation or a statement, never the middle of a transaction.
+//
+// A call with no header is canal.Close repeating the last position the reader
+// reached, from the closing goroutine and without waiting for the reader. The
+// reader has already reported that position if it is a resume point; if it has
+// not, it is the BEGIN of an open transaction. Either way there is nothing to
+// record, and the reader's own state is not this goroutine's to touch.
 func (h *mysqlEventHandler) OnPosSynced(header *replication.EventHeader, pos mysql.Position, _ mysql.GTIDSet, force bool) error {
+	if header == nil {
+		return nil
+	}
 	if h.beginOfTransaction(header, force) {
 		return nil
 	}
@@ -818,9 +828,8 @@ func (m *MySQLSource) Close() error {
 	c := m.canal
 	m.mu.Unlock()
 
-	// Outside the lock: canal.Close reports the position it stopped at
-	// through OnPosSynced, which takes m.mu, so closing it under the lock
-	// deadlocked.
+	// Outside the lock: the reader may be in a handler that waits for m.mu,
+	// and canal.Close calls back into the same handler.
 	if c != nil {
 		c.Close()
 	}
