@@ -496,6 +496,14 @@ func (s *statefulSource) GetLag(ctx context.Context) (uint64, error) {
 	return 0, nil
 }
 
+// SlotLags forwards which replication slots the wrapped source measured.
+func (s *statefulSource) SlotLags() []hermod.SlotLag {
+	if sr, ok := s.Source.(hermod.SlotLagReporter); ok {
+		return sr.SlotLags()
+	}
+	return nil
+}
+
 // PendingWork forwards the wrapped source's outstanding-work signal.
 func (s *statefulSource) PendingWork() (pending bool, known bool) {
 	if pw, ok := s.Source.(hermod.PendingWorkReporter); ok {
@@ -801,6 +809,20 @@ func (m *multiSource) GetLag(ctx context.Context) (uint64, error) {
 		}
 	}
 	return worst, nil
+}
+
+// SlotLags lists the replication slots of every source feeding this workflow.
+func (m *multiSource) SlotLags() []hermod.SlotLag {
+	var out []hermod.SlotLag
+	for _, s := range m.sources {
+		if s == nil || s.source == nil {
+			continue
+		}
+		if sr, ok := s.source.(hermod.SlotLagReporter); ok {
+			out = append(out, sr.SlotLags()...)
+		}
+	}
+	return out
 }
 
 // PendingWork reports whether any source feeding this workflow is still owed

@@ -75,6 +75,39 @@ describe('ChangeCapture', () => {
     await vi.waitFor(() => expect(calls).toBe(2))
   })
 
+  // The slot's reader is fine, so the row must not read as a slow Hermod flow:
+  // it names the transaction, and shows who left it open and for how long.
+  it('shows the transaction that holds a slot back', async () => {
+    const held = {
+      ...entry.report!.holders[1], state: 'behind', status: 'warn', alert: true, held_bytes: 12 * GB,
+      reason: 'The reader keeps up, but 12.0 GB of WAL waits behind this slot because of a transaction open for 3 hours.',
+      fix: "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = 4242 AND backend_xid = '9001'::xid;",
+      blocked_by: { kind: 'session', pid: 4242, user: 'billing', app: 'billing-api', database: 'orders', state: 'idle in transaction', open_seconds: 10800 },
+    }
+    server.use(http.post('/api/sources/src-1/cdc-check', () => HttpResponse.json({ ...entry, report: { ...entry.report, holders: [held] } })))
+    renderIt()
+    const row = (await screen.findByText('hermod_slot')).closest('[data-holder]') as HTMLElement
+    expect(within(row).getByText('Held by a transaction')).toBeInTheDocument()
+    expect(within(row).queryByText('Behind')).not.toBeInTheDocument()
+    const who = within(row).getByLabelText('The transaction holding it')
+    expect(within(who).getByText('Session 4242')).toBeInTheDocument()
+    expect(within(who).getByText('billing-api')).toBeInTheDocument()
+    expect(within(who).getByText('3 h')).toBeInTheDocument()
+    expect(within(row).getByText(/pg_terminate_backend/)).toBeInTheDocument()
+  })
+
+  it('shows a prepared transaction and an age it may not see', async () => {
+    const held = {
+      ...entry.report!.holders[1], state: 'behind', status: 'warn', alert: true,
+      blocked_by: { kind: 'prepared', gid: 'forgotten', user: 'app', database: 'orders', open_seconds: -1 },
+    }
+    server.use(http.post('/api/sources/src-1/cdc-check', () => HttpResponse.json({ ...entry, report: { ...entry.report, holders: [held] } })))
+    renderIt()
+    const who = await screen.findByLabelText('The transaction holding it')
+    expect(within(who).getByText('Prepared as forgotten')).toBeInTheDocument()
+    expect(within(who).getByText('Hidden from Hermod')).toBeInTheDocument()
+  })
+
   it('says so when nothing keeps change log', async () => {
     server.use(http.post('/api/sources/src-1/cdc-check', () => HttpResponse.json({ ...entry, report: { ...entry.report, holders: [], unread: 0, held_bytes: 0 } })))
     renderIt()
