@@ -152,6 +152,11 @@ var descriptions = map[string]string{
 		`"apiKey":"{{secret(\"NAME\")}}","prompt":"Summarise {{text}}","system","outputMode":"text|json","targetField"}.`,
 	"transformation:api_lookup": "Fetches data from an HTTP API and merges it into the record.",
 	"transformation:audit":      "Adds execution metadata (workflow, time, node) to the record.",
+	"transformation:short_link": `Makes a short link for an address in the record on the user's own short server (a URL ` +
+		`shortener) and writes the short address into the record, for a message, email or QR code sent later. config: ` +
+		`{"baseUrl":"https://sho.rt","apiKey":"{{secret.SHORT_KEY}}","url":"{{.after.link}}","targetField":"short_url",` +
+		`"alias":"optional ending, e.g. inv-{{.after.id}}","host":"optional own domain","expiresInDays":30,` +
+		`"password":"optional","onLinkError":"fail|original"}. original passes the long address on when no link can be made.`,
 	"transformation:redis_set": `Writes a key in Redis and passes the record on unchanged (for a destination, use ` +
 		`the redis_set sink, which takes the same config). config: {"addr":"host:6379","password":"{{secret.REDIS_PASSWORD}}",` +
 		`"db":0,"tls":false,"command":"set|hset","key":"customer:{{.after.id}}","field":"{{.after.sku}}",` +

@@ -286,6 +286,11 @@ const GUIDES: Record<string, TransformationGuide> = {
     what: 'Runs one of your Metis decision tables on each record and adds its outputs, so a Switch after it can route on the answer.',
     firstStep: 'Enter the Metis server, its token secret and the project, then the decision table\'s key.',
   },
+  short_link: {
+    title: 'Short link',
+    what: 'Makes a short link on your short server for an address in each record and adds it to the record, ready for a message or email after it.',
+    firstStep: 'Pick the long address, then enter the short server and its key secret.',
+  },
   mimir_ask: {
     title: 'Ask documents',
     what: 'Asks a mimir-server document collection a question about each record and adds the answer with the passages it cites, or the passages alone.',
