@@ -14,6 +14,8 @@ import {
 import { AIPromptConfig } from '@/components/workflow/Transformation/configs/ai/AIPromptConfig'
 import { AIExtractConfig } from '@/components/workflow/Transformation/configs/ai/AIExtractConfig'
 import { AIEmbedConfig } from '@/components/workflow/Transformation/configs/ai/AIEmbedConfig'
+import { AISummarizeConfig } from '@/components/workflow/Transformation/configs/ai/AISummarizeConfig'
+import { AITranslateConfig } from '@/components/workflow/Transformation/configs/ai/AITranslateConfig'
 import { AIClassifyConfig } from '@/components/workflow/Transformation/configs/ai/AIClassifyConfig'
 import { rendersNodeEditor } from '@/pages/workflows/WorkflowEditor/components/nodeEditorSurfaces'
 
@@ -27,8 +29,8 @@ describe('the AI palette category', () => {
       ['AI Extract', 'transformation', 'ai_extract'],
       ['AI Classify', 'ai_classify', 'ai_classify'],
       ['AI Agent', 'ai_agent', 'ai_agent'],
-      ['Summarize', 'transformation', 'ai_prompt'],
-      ['Translate', 'transformation', 'ai_prompt'],
+      ['Summarize', 'transformation', 'ai_summarize'],
+      ['Translate', 'transformation', 'ai_translate'],
       ['AI Embed', 'transformation', 'ai_embed'],
       ['AI Retrieve', 'transformation', 'ai_retrieve'],
       ['Ask Documents', 'transformation', 'mimir_ask'],
@@ -36,14 +38,12 @@ describe('the AI palette category', () => {
     expect(aiCategory()?.group).toBe('transformations')
   })
 
-  it('presets Summarize and Translate as prompts', () => {
-    const summarize = aiCategory()!.items.find((i: any) => i.label === 'Summarize')!
-    expect(paletteItemData(summarize)).toEqual({
-      prompt: 'Summarise the input in three sentences.',
-      includeData: true,
-    })
-    const translate = aiCategory()!.items.find((i: any) => i.label === 'Translate')!
-    expect(paletteItemData(translate)?.prompt).toMatch(/translate/i)
+  // The field the summary goes to is saved with the step, so the steps after
+  // it are offered it before any Test run.
+  it('adds Summarize with its settings filled in, and Translate with its language', () => {
+    const item = (label: string) => aiCategory()!.items.find((i: any) => i.label === label)!
+    expect(paletteItemData(item('Summarize'))).toEqual({ style: 'paragraph', length: '3', targetField: 'summary' })
+    expect(paletteItemData(item('Translate'))).toEqual({ targetLanguage: 'English' })
   })
 
   it('no longer offers the old AI Enrichment and AI Mapper items', () => {
@@ -62,6 +62,8 @@ describe('the AI palette category', () => {
     expect(resolveConfigComponent('transformation', 'ai_prompt')).toBe(AIPromptConfig)
     expect(resolveConfigComponent('transformation', 'ai_extract')).toBe(AIExtractConfig)
     expect(resolveConfigComponent('transformation', 'ai_embed')).toBe(AIEmbedConfig)
+    expect(resolveConfigComponent('transformation', 'ai_summarize')).toBe(AISummarizeConfig)
+    expect(resolveConfigComponent('transformation', 'ai_translate')).toBe(AITranslateConfig)
     expect(NODE_TYPE_CONFIGS.ai_classify).toBe(AIClassifyConfig)
     expect(rendersNodeEditor('ai_classify')).toBe(true)
   })
@@ -104,7 +106,7 @@ describe('adding a preset from the palette', () => {
     await user.click(tab.getByText('Summarize', { exact: true }))
 
     const call = onAddItem.mock.calls.at(-1)!
-    expect(call.slice(0, 4)).toEqual(['transformation', 'new', 'Summarize', 'ai_prompt'])
-    expect(call[6]).toEqual({ prompt: 'Summarise the input in three sentences.', includeData: true })
+    expect(call.slice(0, 4)).toEqual(['transformation', 'new', 'Summarize', 'ai_summarize'])
+    expect(call[6]).toEqual({ style: 'paragraph', length: '3', targetField: 'summary' })
   })
 })

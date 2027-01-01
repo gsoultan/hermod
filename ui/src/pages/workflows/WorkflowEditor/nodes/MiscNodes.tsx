@@ -7,7 +7,7 @@ import { BaseNode, BranchOutputs, PlusHandle, TargetHandle } from './BaseNode';
 import { branchHandleId } from './branchHandleId';
 import { useState, memo } from 'react';
 import { useWorkflowStore } from '@/pages/workflows/WorkflowEditor/store/useWorkflowStore';
-import { IconAlertTriangle, IconArrowsMaximize, IconArrowsSplit, IconBinary, IconBolt, IconBraces, IconChartHistogram, IconChecklist, IconClock, IconCloud, IconCode, IconCopy, IconDatabase, IconDatabaseSearch, IconEye, IconFileSearch, IconFileSpreadsheet, IconFilter, IconGitBranch, IconGitCompare, IconGitMerge, IconLayoutList, IconLink, IconList, IconLock, IconLockOpen, IconMail, IconMapPin, IconNote, IconPlaylist, IconScale, IconSearch, IconShieldLock, IconSitemap, IconSparkles, IconStack2, IconTemplate, IconTerminal2, IconTextScan2, IconTimeline, IconTrash, IconVariable, IconVector } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsMaximize, IconArrowsSplit, IconBinary, IconBolt, IconBraces, IconChartHistogram, IconChecklist, IconClock, IconCloud, IconCode, IconCopy, IconDatabase, IconDatabaseSearch, IconEye, IconFileDescription, IconFileSearch, IconFileSpreadsheet, IconFilter, IconGitBranch, IconGitCompare, IconGitMerge, IconLanguage, IconLayoutList, IconLink, IconList, IconLock, IconLockOpen, IconMail, IconMapPin, IconNote, IconPlaylist, IconScale, IconSearch, IconShieldLock, IconSitemap, IconSparkles, IconStack2, IconTemplate, IconTerminal2, IconTextScan2, IconTimeline, IconTrash, IconVariable, IconVector } from '@tabler/icons-react';
 const ValidatorNodeImpl = ({ id, data, selected }: any) => {
   return (
     <BaseNode id={id} type="Validator" color="orange" icon={IconChecklist} data={data} selected={selected}>
@@ -48,6 +48,8 @@ const TransformationNodeImpl = ({ id, data, selected }: any) => {
       case 'dq_scorer': return IconChecklist;
       case 'ai_prompt': return IconSparkles;
       case 'ai_extract': return IconTextScan2;
+      case 'ai_summarize': return IconFileDescription;
+      case 'ai_translate': return IconLanguage;
       case 'ai_embed': return IconVector;
       case 'ai_retrieve': return IconDatabaseSearch;
       case 'flatten': return IconLayoutList;

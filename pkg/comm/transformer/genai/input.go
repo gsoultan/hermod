@@ -60,7 +60,12 @@ func InputJSON(msg hermod.Message, config map[string]any) string {
 
 // inputJSON is selectInput rendered for a prompt.
 func inputJSON(msg hermod.Message, config map[string]any) string {
-	b, err := json.Marshal(selectInput(msg, config))
+	return jsonText(selectInput(msg, config))
+}
+
+// jsonText is v as JSON, {} when it cannot be encoded.
+func jsonText(v map[string]any) string {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return "{}"
 	}

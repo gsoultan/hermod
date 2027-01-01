@@ -13,10 +13,13 @@ package salesforce
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -138,10 +141,14 @@ func (s *SalesforceSink) writeRecord(ctx context.Context, msg hermod.Message) er
 			if extVal != "" && extVal != "<nil>" {
 				url = fmt.Sprintf("%s/services/data/v59.0/sobjects/%s/%s/%s", instanceURL, s.object, s.externalID, extVal)
 				method = "PATCH"
+				delete(data, s.externalID)
 			}
 		} else if id != "" {
 			url = fmt.Sprintf("%s/services/data/v59.0/sobjects/%s/%s", instanceURL, s.object, id)
 			method = "PATCH"
+			// The record is named by the URL; Salesforce refuses a body that
+			// repeats its id. data is msg's copy, so the message keeps it.
+			delete(data, "Id")
 		}
 	case "delete":
 		idVal := evaluator.GetMsgValByPath(msg, "Id")
@@ -264,26 +271,12 @@ func (s *SalesforceSink) uploadJobData(ctx context.Context, jobID string, msgs [
 		return nil
 	}
 
-	// Get headers from first message
-	var headers []string
-	firstData := msgs[0].Data()
-	for k := range firstData {
-		headers = append(headers, k)
+	csvBuf, err := batchCSV(msgs)
+	if err != nil {
+		return err
 	}
 
-	var csvBuf bytes.Buffer
-	csvBuf.WriteString(strings.Join(headers, ",") + "\n")
-	for _, msg := range msgs {
-		data := msg.Data()
-		var row []string
-		for _, h := range headers {
-			val := data[h]
-			row = append(row, fmt.Sprintf("\"%v\"", val)) // Simple quoting
-		}
-		csvBuf.WriteString(strings.Join(row, ",") + "\n")
-	}
-
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, url, &csvBuf)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, url, csvBuf)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Content-Type", "text/csv")
 
@@ -293,6 +286,40 @@ func (s *SalesforceSink) uploadJobData(ctx context.Context, jobID string, msgs [
 	}
 	defer resp.Body.Close()
 	return nil
+}
+
+// batchCSV is the batch as the CSV a bulk job reads: a column for every field
+// any record has, in name order. A field without a value is left empty, which
+// Salesforce reads as "leave it as it is".
+func batchCSV(msgs []hermod.Message) (*bytes.Buffer, error) {
+	rows := make([]map[string]any, len(msgs))
+	columns := map[string]struct{}{}
+	for i, msg := range msgs {
+		rows[i] = msg.Data()
+		for k := range rows[i] {
+			columns[k] = struct{}{}
+		}
+	}
+	headers := slices.Sorted(maps.Keys(columns))
+
+	buf := &bytes.Buffer{}
+	w := csv.NewWriter(buf)
+	_ = w.Write(headers) // a bytes.Buffer never fails; Flush's error is checked below
+	record := make([]string, len(headers))
+	for _, row := range rows {
+		for i, h := range headers {
+			record[i] = ""
+			if v := row[h]; v != nil {
+				record[i] = fmt.Sprintf("%v", v)
+			}
+		}
+		_ = w.Write(record)
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, fmt.Errorf("salesforce batch csv: %w", err)
+	}
+	return buf, nil
 }
 
 func (s *SalesforceSink) closeJob(ctx context.Context, jobID string) error {

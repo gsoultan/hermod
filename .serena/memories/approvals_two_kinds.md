@@ -21,3 +21,6 @@ The old `/activity?tab=approvals` redirects to `/approvals?tab=held` (`retiredHu
 Releases page still shows its own Waiting-for-you cards (ReleaseCard, WaitingRow, VHostRequests are
 exported and reused). The promote dialog's sent screen says who approves where, and links an admin
 who may decide from here straight to Approvals.
+
+`ListApprovals` pages count from 1 like every other list. It used to skip `page*limit`, so the page
+was empty until more than 30 waited; page tests against a mocked API could not see it.

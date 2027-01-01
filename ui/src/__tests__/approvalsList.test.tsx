@@ -77,6 +77,24 @@ describe('approvals', () => {
     expect(within(dialog).getByLabelText(/Reason/)).toBeInTheDocument()
   })
 
+  // A brief is what the flow wrote for the person deciding, so they are taken
+  // to it instead of approving from the row without seeing it.
+  it('opens one with a summary for review and shows the summary', async () => {
+    server.use(http.get('/api/approvals', () => HttpResponse.json({
+      data: [{ ...approvals[0], form_definition: { brief: '- Drops a table\n- Cannot be undone' } }], total: 1,
+    })))
+    renderPage()
+    const row = bodyRows(await table())[0]
+    expect(within(row).getByRole('checkbox')).toBeDisabled()
+    expect(within(row).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Review' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Summary')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Cannot be undone/)).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }))
+    await vi.waitFor(() => expect(decided.map((d) => d.verb)).toEqual(['approve']))
+  })
+
   // Ticking several and approving them at once; one that needs answers
   // cannot be ticked, since it has to be reviewed.
   it('approves the ticked ones together, never one that needs answers', async () => {

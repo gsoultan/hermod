@@ -104,7 +104,7 @@ func (s *mongoStorage) ListApprovals(ctx context.Context, filter storage.Approva
 	}
 	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}})
 	if filter.Limit > 0 {
-		opts.SetLimit(int64(filter.Limit)).SetSkip(int64(filter.Page * filter.Limit))
+		opts.SetLimit(int64(filter.Limit)).SetSkip(int64(max(filter.Page-1, 0) * filter.Limit))
 	}
 	cur, err := coll.Find(ctx, q, opts)
 	if err != nil {

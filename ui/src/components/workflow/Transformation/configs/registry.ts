@@ -34,6 +34,8 @@ import { AIConfig } from './enrichment/AIConfig'
 // ai
 import { AIPromptConfig } from './ai/AIPromptConfig'
 import { AIExtractConfig } from './ai/AIExtractConfig'
+import { AISummarizeConfig } from './ai/AISummarizeConfig'
+import { AITranslateConfig } from './ai/AITranslateConfig'
 import { AIEmbedConfig } from './ai/AIEmbedConfig'
 import { AIClassifyConfig } from './ai/AIClassifyConfig'
 import { AIRetrieveConfig } from './ai-retrieve/AIRetrieveConfig'
@@ -182,6 +184,8 @@ export const TRANSFORM_CONFIGS: Record<string, ConfigComponent> = {
   // ai (pkg/comm/transformer/genai)
   ai_prompt: AIPromptConfig,
   ai_extract: AIExtractConfig,
+  ai_summarize: AISummarizeConfig,
+  ai_translate: AITranslateConfig,
   ai_embed: AIEmbedConfig,
   ai_retrieve: AIRetrieveConfig,
   mimir_ask: MimirAskConfig,

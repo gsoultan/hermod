@@ -7,6 +7,31 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — Summarize and Translate steps, and five AI templates
+
+- **Summarize** is a step of its own: choose a paragraph, bullet points or a headline, how long, what
+  to focus on and the language. It writes to `summary`.
+- **Translate** is a step of its own: name the fields and the language, and each translation is written
+  beside the original, or in its place. All fields go in one call.
+- Both used to be AI Prompt with a prompt filled in. Steps saved that way keep working.
+- **An Approval step can show a summary to the person deciding** (**Summary to show**, `brief`), above
+  the raw message on the Approvals page. An approval that has one opens for review instead of being
+  approved from its row.
+- **Five templates**: lead enrichment, a knowledge base kept in sync and one that answers questions from
+  it, an approval copilot, and social listening. See [docs/ai-automation.md](docs/ai-automation.md#templates).
+
+### Fixed — held messages missing from the Approvals page
+
+- **Held messages are listed from the first one.** The list skipped its first 30, so the page said
+  "Nothing is waiting for approval" while the badge beside it counted them.
+
+### Fixed — Salesforce updates, upserts and batches
+
+- **Updates and upserts no longer repeat the record's id in the request body.** It is in the address
+  already, and Salesforce refuses a body that changes it.
+- **A batch of records with different fields is written under the right columns.** The header came from
+  the first record alone, and a value with a comma, quote or line break could shift the ones after it.
+
 ### Added — Short Link: shorten an address in a workflow
 
 - **A new Short Link step** (Advanced Transformations) makes a short link on your own

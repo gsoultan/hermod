@@ -114,12 +114,14 @@ export function ApprovalsPage() {
     return arr
   }, [workflows])
   const flowName = (id: string) => (workflows?.data || []).find((w: any) => w.id === id)?.name || `Flow ${id.slice(0, 8)}`
-  const needsAnswers = (a: Approval) => Boolean(a.form_definition?.fields?.length)
+  // One with a form to fill in, or a summary written for whoever decides, is
+  // opened first rather than decided from its row.
+  const needsReview = (a: Approval) => Boolean(a.form_definition?.fields?.length || a.form_definition?.brief)
 
-  // Ticked rows, for deciding several at once. Only a waiting one with no
-  // form can be ticked: one that asks for answers has to be reviewed.
+  // Ticked rows, for deciding several at once. Only a waiting one that needs
+  // no review can be ticked.
   const [selected, setSelected] = useState<string[]>([])
-  const tickable = approvals.filter((a) => a.status === 'pending' && !needsAnswers(a))
+  const tickable = approvals.filter((a) => a.status === 'pending' && !needsReview(a))
   const ticked = selected.filter((id) => tickable.some((a) => a.id === id))
   const allTicked = tickable.length > 0 && tickable.every((a) => ticked.includes(a.id))
   const [deciding, setDeciding] = useState(false)
@@ -228,7 +230,7 @@ export function ApprovalsPage() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap" justify="flex-end">
-                      {a.status !== 'pending' ? decision(a) : needsAnswers(a) ? (
+                      {a.status !== 'pending' ? decision(a) : needsReview(a) ? (
                         <Button size="xs" variant="default" onClick={() => setDetails(a)}>Review</Button>
                       ) : (
                         <>
@@ -259,6 +261,12 @@ export function ApprovalsPage() {
                 <Text size="sm" c="dimmed">Workflow: {details.workflow_id}</Text>
                 <Text size="sm" c="dimmed">Node: {details.node_id}</Text>
               </Group>
+              {details.form_definition?.brief && (
+                <Paper withBorder p="sm" radius="md">
+                  <Text size="xs" fw={800} c="dimmed" mb={4}>Summary</Text>
+                  <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{details.form_definition.brief}</Text>
+                </Paper>
+              )}
               <AgentRunDetails data={details.data} />
               <Paper withBorder p="sm" radius="md">
                 <Text size="xs" fw={800} c="dimmed" mb={4}>Metadata</Text>

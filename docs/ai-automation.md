@@ -36,13 +36,19 @@ limits and server errors with backoff, honouring `Retry-After`.
 |---|---|
 | `ai_prompt` | Sends a prompt (with `{{.field}}` placeholders and, optionally, the record) and writes the answer to `targetField` as text, or as an object when `outputMode` is `json`. |
 | `ai_extract` | Extracts fields against a JSON Schema. A reply that does not validate is retried once with the validation errors. |
+| `ai_summarize` | Writes a summary to `targetField` (default `summary`). `style` is `paragraph`, `bullets` or `headline`; `length` is how many sentences or bullet points (default 3, at most 20); `focus` says what matters, and `language` is the language to write in (the text's own when empty). Blank text gives an empty summary and no call. An answer cut off by `maxTokens` fails the record instead of leaving half a summary. |
+| `ai_translate` | Translates the fields named in `fields` into `targetLanguage`, in one call, and writes each beside the original as `<field>_translated` (`suffix` changes the ending, `replace: true` overwrites the original). `sourceLanguage` and `instructions` are optional. Empty and non-text values are copied as they are. |
 | `ai_embed` | Writes an embedding vector of a field or a template. Not available for Anthropic. |
 | `ai_classify` | Picks one of the configured labels and routes the record down the edge with that label. Below `threshold` confidence, or for a label it was not offered, it takes the `unsure` edge. |
 | `ai_retrieve` | Embeds a query and returns the `topK` closest documents from pgvector or Pinecone. |
 | `mimir_ask` | Asks a [mimir-server](https://github.com/gsoultan/mimir-server) document collection a question about the record and writes the answer with the passages it cites, or the passages alone. It takes the server's own `url`, `apiKey` and `collection` rather than the AI connection; see [Ask documents](ml.md#ask-documents-node). |
 | `ai_agent` | Pursues a goal with a bounded loop over the tools it is given (see below). |
 
-The editor's AI palette also has Summarize and Translate, which are `ai_prompt` with a preset prompt.
+Summarize and Translate used to add an `ai_prompt` node with a preset prompt. Nodes saved that way are still
+`ai_prompt` nodes and keep working.
+
+An Approval node can show the person deciding what an earlier AI node wrote: set its `brief` to a template such
+as `{{.summary}}`, and the Approvals page shows that text above the raw record.
 
 ### Conversation memory
 
@@ -223,9 +229,44 @@ its budget and usage.
 
 ## Templates
 
-`examples/templates/` has four AI starters: support triage (classify, extract, draft a reply, approval,
-send), invoice extraction, a CDC anomaly explainer, and a chat assistant (chat source, AI Prompt with memory,
-reply). Each reads its key from `{{secret.ANTHROPIC_API_KEY}}`.
+`examples/templates/` has these AI starters. Each reads its keys from the vhost's secrets; its description
+lists the ones to set.
+
+| Template | Flow |
+|---|---|
+| Support triage | Classify, extract, draft a reply, approval, send. |
+| Invoice extraction | Read an invoice's fields and store them. |
+| CDC anomaly explainer | Explain an unusual change in plain words. |
+| Chat assistant | Chat source, AI Prompt with memory, reply. |
+| Lead enrichment | New CRM row, company lookup, summary and rating, Salesforce lead update. |
+| Knowledge base: keep it in sync | Document changes, cut into pieces, embed, pgvector. |
+| Knowledge base: answer questions | Chat source, AI Retrieve, an answer from those documents only. |
+| Approval copilot | Change request, a summary of what changes and the risk, approval, webhook. |
+| Social listening | Discord posts, mood, count per hour, one translated alert on the fifth negative post. |
+
+### The knowledge base table
+
+Both knowledge base templates use one pgvector table. Create it before starting them:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE kb_chunks (
+  id        TEXT PRIMARY KEY,
+  doc_id    TEXT NOT NULL,
+  title     TEXT,
+  content   TEXT NOT NULL,
+  embedding VECTOR(1536) NOT NULL
+);
+
+CREATE INDEX kb_chunks_doc_id ON kb_chunks (doc_id);
+CREATE INDEX kb_chunks_embedding ON kb_chunks USING hnsw (embedding vector_cosine_ops);
+```
+
+1536 is the size of OpenAI's `text-embedding-3-small`. For another embedding model, change it here and in the
+sink's column mapping, and use the same model in both templates. The sync template reads a `documents` table
+with `id`, `title` and `body` columns. When a document changes, its old pieces are deleted before the new ones
+are written, so a question asked in between can miss that document.
 
 ## MCP server
 

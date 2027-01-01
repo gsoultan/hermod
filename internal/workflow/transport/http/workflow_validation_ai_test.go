@@ -49,6 +49,9 @@ func TestAINodeIssues_MissingSettingsAreErrors(t *testing.T) {
 	cases := []storage.WorkflowNode{
 		{ID: "p", Type: "transformation", Config: map[string]any{"transType": "ai_prompt", "provider": "ollama"}},
 		{ID: "e", Type: "transformation", Config: map[string]any{"transType": "ai_extract", "provider": "ollama"}},
+		{ID: "tf", Type: "transformation", Config: map[string]any{"transType": "ai_translate", "provider": "ollama", "targetLanguage": "English"}},
+		{ID: "tl", Type: "transformation", Config: map[string]any{"transType": "ai_translate", "provider": "ollama", "fields": "title"}},
+		{ID: "s", Type: "transformation", Config: map[string]any{"transType": "ai_summarize"}},
 		{ID: "c", Type: "ai_classify", Config: map[string]any{"provider": "ollama"}},
 		{ID: "x", Type: "transformation", Config: map[string]any{"transType": "ai_prompt", "prompt": "x"}},
 	}
@@ -57,6 +60,16 @@ func TestAINodeIssues_MissingSettingsAreErrors(t *testing.T) {
 		if len(issues) == 0 || issues[0].Severity != "error" || issues[0].NodeID != n.ID {
 			t.Errorf("%s: issues = %+v", n.ID, issues)
 		}
+	}
+}
+
+func TestAINodeIssues_SummarizeAndTranslateAreFineWhenComplete(t *testing.T) {
+	issues := aiIssues(
+		storage.WorkflowNode{ID: "s", Type: "transformation", Config: map[string]any{"transType": "ai_summarize", "provider": "ollama"}},
+		storage.WorkflowNode{ID: "t", Type: "transformation", Config: map[string]any{"transType": "ai_translate", "provider": "ollama", "fields": []any{"title"}, "targetLanguage": "English"}},
+	)
+	if len(issues) != 0 {
+		t.Fatalf("issues = %+v", issues)
 	}
 }
 

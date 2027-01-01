@@ -63,6 +63,9 @@ find a claim that outruns the code, fix the claim.
   that runs SQL must get its database through `sqlutil.Use`, or its preview
   commits for real; savepoints per statement, the refused statements, and why
   ClickHouse previews read only.
+- [Summarize, Translate and the AI templates](ai_summarize_translate_and_templates.md) — one call
+  for all translated fields, the approval `brief`, how templates are tested, and a gopher-lua
+  concat crash to write around.
 - [Short Link step](short_link_step.md) — makes links on a short server through short-sdk; what the
   request id is made of, and why a preview makes none.
 - [Redis Lookup and Redis Set](redis_set_and_lookup.md) — both writers share

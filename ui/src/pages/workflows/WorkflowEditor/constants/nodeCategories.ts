@@ -62,8 +62,8 @@ export const NODE_CATEGORIES = [
       { type: 'transformation', refId: 'new', label: 'AI Extract', subType: 'ai_extract', icon: IconTextScan2, color: 'grape', description: 'Pull structured fields out of text with a JSON Schema' },
       { type: 'ai_classify', refId: 'new', label: 'AI Classify', subType: 'ai_classify', icon: IconTags, color: 'grape', description: 'Route each record by the label a model picks' },
       { type: 'ai_agent', refId: 'new', label: 'AI Agent', subType: 'ai_agent', icon: IconRobot, color: 'grape', description: 'Let a model reach a goal with the tools you allow; writes wait for approval' },
-      { type: 'transformation', refId: 'new', label: 'Summarize', subType: 'ai_prompt', icon: IconFileDescription, color: 'grape', description: 'Summarise each record in a few sentences', defaults: { prompt: 'Summarise the input in three sentences.', includeData: true } },
-      { type: 'transformation', refId: 'new', label: 'Translate', subType: 'ai_prompt', icon: IconLanguage, color: 'grape', description: 'Translate each record\'s text with a model', defaults: { prompt: 'Translate the text values of the input into English. Answer with the translation only.', includeData: true } },
+      { type: 'transformation', refId: 'new', label: 'Summarize', subType: 'ai_summarize', icon: IconFileDescription, color: 'grape', description: 'Summarize each record in a few sentences', defaults: { style: 'paragraph', length: '3', targetField: 'summary' } as Record<string, unknown> },
+      { type: 'transformation', refId: 'new', label: 'Translate', subType: 'ai_translate', icon: IconLanguage, color: 'grape', description: 'Translate text fields of each record with a model', defaults: { targetLanguage: 'English' } as Record<string, unknown> },
       { type: 'transformation', refId: 'new', label: 'AI Embed', subType: 'ai_embed', icon: IconVector, color: 'grape', description: 'Turn text into a vector for semantic search' },
       { type: 'transformation', refId: 'new', label: 'AI Retrieve', subType: 'ai_retrieve', icon: IconDatabaseSearch, color: 'grape', description: 'Find the closest documents in a vector store (RAG)' },
       { type: 'transformation', refId: 'new', label: 'Ask Documents', subType: 'mimir_ask', icon: IconFileSearch, color: 'grape', description: 'Ask a mimir-server document collection and keep the cited passages' },
@@ -340,7 +340,7 @@ export const categoryKey = (cat: { group: string; title: string }): string =>
 /**
  * The node data a palette item adds on top of its type: an installed plugin's
  * id, and the item's preset settings (`defaults`) — Summarize, for instance,
- * is an ai_prompt node with its prompt filled in. Undefined when there is
+ * starts with its style and the field it writes to. Undefined when there is
  * neither, so a plain item adds nothing.
  */
 export function paletteItemData(item: {

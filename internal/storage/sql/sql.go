@@ -3663,7 +3663,7 @@ func (s *sqlStorage) ListApprovals(ctx context.Context, filter storage.ApprovalF
 
 	query += " ORDER BY created_at DESC"
 	if filter.Limit > 0 {
-		query += fmt.Sprintf(" LIMIT %d OFFSET %d", filter.Limit, filter.Page*filter.Limit)
+		query += fmt.Sprintf(" LIMIT %d OFFSET %d", filter.Limit, max(filter.Page-1, 0)*filter.Limit)
 	}
 
 	var total int

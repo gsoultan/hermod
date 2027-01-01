@@ -1,0 +1,233 @@
+{
+  "name": "AI Social Listening",
+  "description": "AI reads every post in a Discord channel and judges its mood. When five negative posts arrive within an hour, the latest is translated into English and your team's Slack, Teams or Discord webhook gets one alert. Swap the source for X (Twitter) and the rest works as it is. Set the ANTHROPIC_API_KEY, DISCORD_BOT_TOKEN and ALERT_WEBHOOK_URL secrets in your vhost and the channel id on the source.",
+  "icon": "IconTimeline",
+  "color": "orange",
+  "data": {
+    "workflow": {
+      "id": "ai-social-listening",
+      "name": "AI Social Listening",
+      "nodes": [
+        {
+          "id": "src_posts",
+          "type": "source",
+          "ref_id": "ai-social-discord",
+          "config": {
+            "label": "Community Posts"
+          },
+          "x": 80,
+          "y": 220
+        },
+        {
+          "id": "post",
+          "type": "transformation",
+          "config": {
+            "label": "Post Text",
+            "transType": "set",
+            "column.post": "coalesce(source.content, source.text)"
+          },
+          "x": 340,
+          "y": 220
+        },
+        {
+          "id": "has_text",
+          "type": "condition",
+          "config": {
+            "label": "Has Text?",
+            "conditions": [
+              {
+                "field": "post",
+                "operator": "!=",
+                "value": ""
+              }
+            ]
+          },
+          "x": 600,
+          "y": 220
+        },
+        {
+          "id": "mood",
+          "type": "ai_classify",
+          "config": {
+            "label": "Mood?",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "apiKey": "{{secret(\"ANTHROPIC_API_KEY\")}}",
+            "labels": [
+              {
+                "label": "negative",
+                "description": "A complaint, anger, disappointment, or a problem with our product or service."
+              },
+              {
+                "label": "neutral",
+                "description": "A question, news, or small talk. Goes no further."
+              },
+              {
+                "label": "positive",
+                "description": "Praise, thanks, or a recommendation. Goes no further."
+              }
+            ],
+            "instructions": "Judge the writer's mood towards us, in whatever language they write.",
+            "threshold": "0.6",
+            "inputFields": [
+              "post"
+            ],
+            "maskPII": true,
+            "retry": {
+              "maxAttempts": 3,
+              "backoff": "2s",
+              "maxBackoff": "30s"
+            }
+          },
+          "x": 860,
+          "y": 220
+        },
+        {
+          "id": "count",
+          "type": "transformation",
+          "config": {
+            "label": "Negative in the Last Hour",
+            "transType": "rolling",
+            "features": [
+              "count"
+            ],
+            "prefix": "negative_",
+            "windowType": "time",
+            "window": "1h",
+            "persistent": true
+          },
+          "x": 1120,
+          "y": 220
+        },
+        {
+          "id": "spike",
+          "type": "condition",
+          "config": {
+            "label": "Fifth This Hour?",
+            "conditions": [
+              {
+                "field": "negative_count",
+                "operator": "=",
+                "value": "5"
+              }
+            ]
+          },
+          "x": 1380,
+          "y": 220
+        },
+        {
+          "id": "english",
+          "type": "transformation",
+          "config": {
+            "label": "Translate to English",
+            "transType": "ai_translate",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "apiKey": "{{secret(\"ANTHROPIC_API_KEY\")}}",
+            "fields": "post",
+            "targetLanguage": "English",
+            "maskPII": true,
+            "maxTokens": "2000",
+            "retry": {
+              "maxAttempts": 3,
+              "backoff": "2s",
+              "maxBackoff": "30s"
+            }
+          },
+          "x": 1640,
+          "y": 220
+        },
+        {
+          "id": "alert",
+          "type": "transformation",
+          "config": {
+            "label": "Alert Text",
+            "transType": "advanced",
+            "column.text": "{{.negative_count}} negative posts in the last hour. The latest: {{.post_translated}}"
+          },
+          "x": 1900,
+          "y": 220
+        },
+        {
+          "id": "notify",
+          "type": "sink",
+          "ref_id": "ai-social-alert",
+          "config": {
+            "label": "Alert the Team"
+          },
+          "x": 2160,
+          "y": 220
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source_id": "src_posts",
+          "target_id": "post"
+        },
+        {
+          "id": "e2",
+          "source_id": "post",
+          "target_id": "has_text"
+        },
+        {
+          "id": "e3",
+          "source_id": "has_text",
+          "target_id": "mood",
+          "source_handle": "true"
+        },
+        {
+          "id": "e4",
+          "source_id": "mood",
+          "target_id": "count",
+          "source_handle": "negative"
+        },
+        {
+          "id": "e5",
+          "source_id": "count",
+          "target_id": "spike"
+        },
+        {
+          "id": "e6",
+          "source_id": "spike",
+          "target_id": "english",
+          "source_handle": "true"
+        },
+        {
+          "id": "e7",
+          "source_id": "english",
+          "target_id": "alert"
+        },
+        {
+          "id": "e8",
+          "source_id": "alert",
+          "target_id": "notify"
+        }
+      ]
+    },
+    "sources": [
+      {
+        "id": "ai-social-discord",
+        "name": "Community Channel",
+        "type": "discord",
+        "active": true,
+        "config": {
+          "token": "secret:DISCORD_BOT_TOKEN",
+          "channel_id": "123456789012345678",
+          "poll_interval": "30s"
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "id": "ai-social-alert",
+        "name": "Team Alert Webhook",
+        "type": "http",
+        "active": true,
+        "config": {
+          "url": "secret:ALERT_WEBHOOK_URL"
+        }
+      }
+    ]
+  }
+}

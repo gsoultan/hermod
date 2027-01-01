@@ -13,12 +13,15 @@ package control
 import (
 	"context"
 	"fmt"
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/infra/sqlutil"
 )
 
@@ -40,12 +43,7 @@ func (n *ApprovalNode) Execute(ctx context.Context, nctx interfaces.NodeContext,
 
 	app := n.createApprovalModel(workflowID, node, msg)
 
-	// Support custom forms
-	if formRaw, ok := node.Config["form"]; ok {
-		if formDef, ok := formRaw.(map[string]any); ok {
-			app.FormDefinition = formDef
-		}
-	}
+	app.FormDefinition = approvalForm(node.Config, msg)
 
 	// This returns no messages: the message leaves the pipeline and the workflow
 	// resumes from the approval record when a human acts on it. With no record
@@ -65,6 +63,26 @@ func (n *ApprovalNode) Execute(ctx context.Context, nctx interfaces.NodeContext,
 
 	// Halt the message until approved (no forward routing)
 	return nil, "pending", nil
+}
+
+// approvalForm is what the person deciding is shown: the node's custom form,
+// if it has one, and its brief, a template over the message that says in words
+// what is being approved. nil when the node has neither. The configured form
+// belongs to the node and every message through it, so it is never written to.
+func approvalForm(config map[string]any, msg hermod.Message) map[string]any {
+	form, _ := config["form"].(map[string]any)
+	tmpl, _ := config["brief"].(string)
+	if strings.TrimSpace(tmpl) == "" {
+		return form
+	}
+	brief := strings.TrimSpace(evaluator.ResolveTemplateMsg(tmpl, msg))
+	if brief == "" {
+		return form
+	}
+	out := make(map[string]any, len(form)+1)
+	maps.Copy(out, form)
+	out["brief"] = brief
+	return out
 }
 
 func (n *ApprovalNode) createApprovalModel(workflowID string, node *storage.WorkflowNode, msg hermod.Message) storage.Approval {
