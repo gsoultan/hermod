@@ -83,3 +83,61 @@ func TestStartingAWorkflowKeepsItsSavedConfigAsStored(t *testing.T) {
 		t.Fatalf("the saved workflow changed when it started, so every sync would restart it\nstored: %s\nsaved:  %s", stored, got)
 	}
 }
+
+// Starting, running once and previewing a workflow prepare its nodes, and the
+// nodes are shared with the caller even when the Workflow is passed by value.
+// Writing into them raced anyone else holding the same workflow: a worker's
+// sync starting a workflow while another compared it failed
+// TestWorkerConcurrentSyncIsSafe now and then in CI.
+func TestPreparingAWorkflowLeavesTheCallersNodesAlone(t *testing.T) {
+	runs := map[string]func(*testing.T, *Registry, storage.Workflow) error{
+		"start": func(t *testing.T, reg *Registry, wf storage.Workflow) error {
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = reg.StopEngine(ctx, wf.ID)
+			})
+			return reg.StartWorkflow(wf.ID, wf)
+		},
+		"run once": func(t *testing.T, reg *Registry, wf storage.Workflow) error {
+			_, err := reg.RunWorkflowOnce(t.Context(), wf, inputMessage(map[string]any{"id": 1}), "")
+			return err
+		},
+		"preview": func(t *testing.T, reg *Registry, wf storage.Workflow) error {
+			_, err := reg.SimulateWorkflow(t.Context(), wf, SimulationInput{Message: inputMessage(map[string]any{"id": 1})})
+			return err
+		},
+	}
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			reg := NewRegistry(sequentialSinkStorage{newPipeStorage()})
+			reg.SetStateStore(state.NewMemoryStore())
+			reg.SetFactories(
+				func(factory.SourceConfig) (hermod.Source, error) { return &arraySource{count: 1}, nil },
+				func(factory.SinkConfig) (hermod.Sink, error) { return &pipeSink{name: "out"}, nil },
+			)
+			wf := storage.Workflow{
+				ID: "wf-callers-nodes", Name: "wf-callers-nodes",
+				Nodes: []storage.WorkflowNode{
+					{ID: "src", Type: "source", RefID: "s-orders"},
+					{ID: "out", Type: "sink", RefID: "snk-out", Config: map[string]any{"label": "Out"}},
+				},
+				Edges: []storage.WorkflowEdge{{ID: "e1", SourceID: "src", TargetID: "out"}},
+			}
+			before, err := json.Marshal(wf.Nodes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := run(t, reg, wf); err != nil {
+				t.Fatal(err)
+			}
+			after, err := json.Marshal(wf.Nodes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Fatalf("the caller's nodes were written\nbefore: %s\nafter:  %s", before, after)
+			}
+		})
+	}
+}

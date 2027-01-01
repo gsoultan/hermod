@@ -203,7 +203,7 @@ var (
 
 	PostgresSlotLag = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "hermod_postgres_slot_lag_bytes",
-		Help: "The replication lag in bytes for a Postgres slot",
+		Help: "WAL written since the position the workflow last confirmed on its Postgres slot, in bytes",
 	}, []string{"workflow_id", "slot_name"})
 
 	// Idempotency metrics

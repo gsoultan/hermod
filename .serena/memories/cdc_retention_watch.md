@@ -14,6 +14,18 @@ Slots and capture instances are never dropped or changed by Hermod.
   that dropping is permanent.
 - Colour (PG): err at >=80% of `max_slot_wal_keep_size`, warn at >=50% or >= WarnBytes or
   `wal_status` unreserved; `lost` is err. Only `Holder.Alert` reaches Home and notifications.
+- A slot read but held by a transaction (`blocker.go`, `Holder.BlockedBy`): restart_lsn cannot pass
+  the start of the oldest transaction with an xid still open, in ANY database, prepared ones
+  included. Measured on PG16: a long SELECT, or an xid that wrote no WAL, does not hold it. Told
+  apart from a slow reader by confirmed_flush_lsn: blamed only when under half of the held WAL is
+  unconfirmed, at least 16 MB is held and it is open >= 1 min (restart_lsn moves only with the
+  ~15 s running-xacts record). Hidden age (-1, no pg_read_all_stats) still names the session. The
+  fix matches pid AND backend_xid, so a reused pid is safe. Below the alert size it is a sentence only.
+- Creating a logical slot also waits for open writing transactions, so a flow's first start hangs
+  behind one; not reported yet.
+- `hermod_postgres_slot_lag_bytes` is confirmed-based, not WAL held: GetLag measures,
+  `hermod.SlotLagReporter` (forwarded by every source wrapper) names the slot, the runner's health
+  check publishes it and removes it when unreachable or stopped (`pkg/engine/slot_lag.go`).
 - Watcher: one per API process (started in `api.NewServer`, stopped in `Stop`; `internal/api/cdcwatch.go`).
   Groups sources by `TargetOf` (credential-free `engine|host:port|db`), checks each database once
   per scan over a single pooler-safe probe connection (app name `hermod-cdcwatch`), closed after.
