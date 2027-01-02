@@ -26,6 +26,7 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   `{{secret.NAME}}` in a later step found nothing.
 - **Runs after an approval are in the run history**, and a run an AI agent or a robot holds shows as Waiting.
 - **Run history worked only after a restart on a new install.** It is now kept from the moment setup ends.
+
 ### Fixed — the security gate sometimes lost its CI runner
 
 - The vulnerability scan ran twice in the same job, and the second run had no memory or time
