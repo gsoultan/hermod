@@ -15,6 +15,13 @@
 #   ./scripts/security-check.sh          # everything that needs no server
 #   ./scripts/security-check.sh --e2e    # also the browser checks (needs a
 #                                        # running stack; see below)
+#   ./scripts/security-check.sh --skip-vuln
+#                                        # leave out the vulnerability scan,
+#                                        # for a caller that has just run it
+#
+# --skip-vuln is for CI, which gates on scripts/govulncheck.sh in a step of its
+# own. That scan takes most of a 16GB runner's memory, and repeating it here
+# without that step's limits took the runner down.
 #
 # The browser checks need a stack:
 #   ./scripts/dev.sh --sqlite
@@ -25,7 +32,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 RUN_E2E=0
-[[ "${1:-}" == "--e2e" ]] && RUN_E2E=1
+RUN_VULN=1
+for arg in "$@"; do
+  case "$arg" in
+    --e2e) RUN_E2E=1 ;;
+    --skip-vuln) RUN_VULN=0 ;;
+    *) echo "unknown option: $arg (want --e2e or --skip-vuln)" >&2; exit 2 ;;
+  esac
+done
 
 # golangci-lint and govulncheck install to GOPATH/bin, which is not always on
 # PATH — and a check that silently did not run reads exactly like one that
@@ -65,7 +79,11 @@ run() {
 
 step "Dependency vulnerabilities"
 note "Claim: no reachable known vulnerability; exemptions are reviewed and justified."
-run "govulncheck (with reviewed exemptions)" ./scripts/govulncheck.sh
+if [[ "$RUN_VULN" == "1" ]]; then
+  run "govulncheck (with reviewed exemptions)" ./scripts/govulncheck.sh
+else
+  note "skipped by --skip-vuln — the caller runs ./scripts/govulncheck.sh itself"
+fi
 
 step "Authentication and session handling"
 note "Claims: the session token is unreachable from JavaScript; streams authenticate"
