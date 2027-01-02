@@ -123,6 +123,7 @@ func (t *DBLookupTransformer) Transform(ctx context.Context, msg hermod.Message,
 		return msg, applyMissPolicy(msg, onMiss, targetField, defaultValue,
 			missError(table, keyField, nil))
 	}
+	asked := lookupAsked{table: table, keyField: keyField, keyVal: keyVal, whereClause: whereClause}
 
 	// Parsed before the query, not after it: a ttl that cannot be parsed is a
 	// cache that never expires, and finding that out only once the row is in
@@ -242,17 +243,8 @@ func (t *DBLookupTransformer) Transform(ctx context.Context, msg hermod.Message,
 			// queryTemplate not supported for Mongo; use whereClause
 			resultVal, err = t.lookupMongoDBResolved(ctx, src, table, keyColumn, keyVal, whereClause, valueColumn, clause)
 		} else {
-			// If mode is explicit, follow it. Otherwise fallback to queryTemplate presence.
-			useTemplate := false
-			if mode == "query" {
-				useTemplate = true
-			} else if mode == "table" {
-				useTemplate = false
-			} else if queryTemplate != "" {
-				useTemplate = true
-			}
-
-			if useTemplate {
+			if usesQueryTemplate(mode, queryTemplate) {
+				asked.queryTemplate = queryTemplate
 				resultVal, err = t.lookupSQLWithTemplate(ctx, registry, src, queryTemplate, valueColumn, resolve)
 			} else {
 				resultVal, err = t.lookupSQL(ctx, registry, src, table, keyColumn, keyVal, whereClause, valueColumn, clause)
@@ -260,6 +252,11 @@ func (t *DBLookupTransformer) Transform(ctx context.Context, msg hermod.Message,
 		}
 	}
 
+	// A row whose column holds nothing enriches nothing, so it is a miss like
+	// any other; only what the error says about it differs.
+	if empty, ok := errors.AsType[*emptyColumnError](err); ok {
+		return msg, applyMissPolicy(msg, onMiss, targetField, defaultValue, empty)
+	}
 	if err != nil {
 		return msg, lookupTimeoutError(parent, timeout, err)
 	}
@@ -271,8 +268,13 @@ func (t *DBLookupTransformer) Transform(ctx context.Context, msg hermod.Message,
 		applyLookupResult(msg, targetField, flattenInto, resultVal)
 	} else {
 		// The query ran and produced nothing. Same decision as the paths above.
-		return msg, applyMissPolicy(msg, onMiss, targetField, defaultValue,
-			missError(table, keyField, keyVal))
+		// The cause is only worth working out when it will be reported: it
+		// resolves every token a second time.
+		var cause error
+		if onMiss == missFail {
+			cause = asked.noRow(msg)
+		}
+		return msg, applyMissPolicy(msg, onMiss, targetField, defaultValue, cause)
 	}
 
 	return msg, nil
@@ -481,7 +483,11 @@ func (t *DBLookupTransformer) lookupMongoDB(ctx context.Context, src storage.Sou
 
 	var finalResult any = result
 	if valueColumn != "" && valueColumn != "*" {
-		finalResult = result[valueColumn]
+		val, ok := result[valueColumn]
+		if val == nil {
+			return nil, &emptyColumnError{column: valueColumn, returned: ok}
+		}
+		finalResult = val
 	}
 	return finalResult, nil
 }
@@ -559,24 +565,12 @@ func (t *DBLookupTransformer) lookupSQL(ctx context.Context, registry interface 
 
 	// Single column requested.
 	if valueColumn != "" && valueColumn != "*" && !strings.Contains(valueColumn, ",") {
-		findValue := func(row map[string]any) any {
-			if val, ok := row[valueColumn]; ok {
-				return val
-			}
-			for k, v := range row {
-				if strings.EqualFold(k, valueColumn) {
-					return v
-				}
-			}
-			return nil
-		}
-
 		if !isBatch && len(rowsOut) == 1 {
-			return findValue(rowsOut[0]), nil
+			return columnValue(rowsOut[0], valueColumn)
 		}
 		var results []any
 		for _, row := range rowsOut {
-			if val := findValue(row); val != nil {
+			if val, _ := columnValue(row, valueColumn); val != nil {
 				results = append(results, val)
 			}
 		}
@@ -828,25 +822,14 @@ func (t *DBLookupTransformer) lookupSQLWithTemplate(ctx context.Context, registr
 
 	// Single column requested.
 	// We look for it in the scanned row(s). Case-insensitive match for convenience.
-	findValue := func(row map[string]any) any {
-		if val, ok := row[valueColumn]; ok {
-			return val
-		}
-		for k, v := range row {
-			if strings.EqualFold(k, valueColumn) {
-				return v
-			}
-		}
-		return nil
-	}
-
 	if len(rowsOut) == 1 {
-		return findValue(rowsOut[0]), nil
+		return columnValue(rowsOut[0], valueColumn)
 	}
 
 	var results []any
 	for _, row := range rowsOut {
-		results = append(results, findValue(row))
+		val, _ := columnValue(row, valueColumn)
+		results = append(results, val)
 	}
 	return results, nil
 }

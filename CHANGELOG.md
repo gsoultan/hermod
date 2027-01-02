@@ -18,6 +18,15 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - The worker needs Chrome, or a headless Chrome container at `HERMOD_BROWSER_URL`. See
   [docs/browser-robots.md](docs/browser-robots.md).
 
+### Fixed — DB Lookup's "no value for key path "" against table """
+
+- **A DB Lookup that runs a SQL query or a Where Clause now says what went wrong when it finds nothing.** It used to
+  blame an empty key path and an empty table, which such a step does not have. The error now says the query returned no
+  row, and names each `{{ }}` value that was empty on the message.
+- **A row whose column is NULL is no longer reported as "no row".** The error names the column, and says so when the
+  lookup does not return that column at all.
+- What happens to the message is unchanged: **When no row matches** still decides.
+
 ### Fixed — held messages were missing from the Approvals page
 
 - **Approvals → Held messages showed nothing** until more than a page was waiting, because the list skipped its first

@@ -40,9 +40,8 @@ type Statement struct {
 func LookupStatement(config map[string]any, driver string) (Statement, error) {
 	mode := core.GetConfigString(config, "mode")
 	queryTemplate := core.GetConfigString(config, "queryTemplate")
-	useTemplate := mode == "query" || (mode != "table" && queryTemplate != "")
 
-	if useTemplate {
+	if usesQueryTemplate(mode, queryTemplate) {
 		if strings.TrimSpace(queryTemplate) == "" {
 			return Statement{}, errors.New("db_lookup: the node has no query")
 		}
@@ -65,6 +64,12 @@ func LookupStatement(config map[string]any, driver string) (Statement, error) {
 		return Statement{}, err
 	}
 	return Statement{SQL: query, Args: args, Params: len(args)}, nil
+}
+
+// usesQueryTemplate reports whether a node runs its own query rather than a
+// table lookup. An explicit mode decides; without one, having a query does.
+func usesQueryTemplate(mode, queryTemplate string) bool {
+	return mode == "query" || (mode != "table" && queryTemplate != "")
 }
 
 // LookupTarget resolves the source a db_lookup node with this config queries,

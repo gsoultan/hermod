@@ -244,6 +244,9 @@ find a claim that outruns the code, fix the claim.
   it to an object on the snapshot path, pgoutput hands it over as a string on the
   CDC path, and an unchanged TOASTed one is dropped from the UPDATE image
   entirely.
+- [What a DB Lookup miss says](db_lookup_miss_messages.md) — `no value for key
+  path ""` was a query that returned no row; misses now describe what ran, name
+  empty tokens, and tell a NULL column from a missing row.
 - [The lookup cache is a second write path](lookup_cache_fast_path.md) — a
   cache hit skipped `flattenInto`, and with no TTL set that meant every message
   after the first; the test fake that "caches" nothing could never catch it.
