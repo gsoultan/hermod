@@ -39,11 +39,14 @@ func (s *fullSource) Ping(context.Context) error                { return nil }
 func (s *fullSource) Close() error                              { return nil }
 
 func (s *fullSource) GetLag(context.Context) (uint64, error) { return s.lag, nil }
-func (s *fullSource) PendingWork() (bool, bool)              { return s.pending, true }
-func (s *fullSource) LastStreamActivity() time.Time          { return s.lastSeen }
-func (s *fullSource) StreamSilenceThreshold() time.Duration  { return s.threshold }
-func (s *fullSource) IsReady(context.Context) error          { return s.ready }
-func (s *fullSource) SetLogger(l hermod.Logger)              { s.logger = l }
+func (s *fullSource) SlotLags() []hermod.SlotLag {
+	return []hermod.SlotLag{{Slot: "hermod_slot", Bytes: s.lag}}
+}
+func (s *fullSource) PendingWork() (bool, bool)             { return s.pending, true }
+func (s *fullSource) LastStreamActivity() time.Time         { return s.lastSeen }
+func (s *fullSource) StreamSilenceThreshold() time.Duration { return s.threshold }
+func (s *fullSource) IsReady(context.Context) error         { return s.ready }
+func (s *fullSource) SetLogger(l hermod.Logger)             { s.logger = l }
 
 // A source is never handed to the engine bare. It is wrapped for metrics, for
 // state persistence, for multiplexing across a workflow's source nodes, and
@@ -114,6 +117,16 @@ func TestSourceWrappersForwardOptionalInterfaces(t *testing.T) {
 				}
 				if got != wantLag {
 					t.Errorf("GetLag = %d, want %d", got, wantLag)
+				}
+			})
+
+			t.Run("SlotLagReporter", func(t *testing.T) {
+				sr, ok := wrapped.(hermod.SlotLagReporter)
+				if !ok {
+					t.Fatal("wrapper hides hermod.SlotLagReporter: hermod_postgres_slot_lag_bytes is never set")
+				}
+				if got := sr.SlotLags(); len(got) != 1 || got[0] != (hermod.SlotLag{Slot: "hermod_slot", Bytes: wantLag}) {
+					t.Errorf("SlotLags = %+v, want hermod_slot at %d", got, wantLag)
 				}
 			})
 

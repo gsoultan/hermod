@@ -25,8 +25,6 @@ find a claim that outruns the code, fix the claim.
 
 ### Memories
 
-- [MySQL failover by GTID](mysql_gtid_failover.md) — how the source knows which
-  transactions it has read, when it still stops, and the canal traps behind it.
 - [Scale load tests](scale_load_tests.md) — `internal/test/scale`: idle cost per
   workflow and thousands of workflows on one real database; the import trap that
   turns steps into silent pass-throughs; today's baseline.
@@ -56,8 +54,8 @@ find a claim that outruns the code, fix the claim.
   audit: timers that re-wrote unchanged rows, an unindexed 5s scan, and maps
   keyed by deleted workflows and sources; what was fixed and what was left.
 - [prepareWorkflowNodes writes the nodes it is given](prepare_nodes_mutates_in_place.md)
-  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow you share; the
-  dead-letter drain did not, and raced StartWorkflow.
+  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow; the
+  dead-letter drain and StartWorkflow did not, and raced its other readers.
 - [Environment promotion checks and the image's config volume](environment_promotion_deploy.md)
   — connections are checked at preview, at receive and again at approval; why
   the third exists, and why `/var/lib/hermod` is chowned in the image.
@@ -259,6 +257,8 @@ find a claim that outruns the code, fix the claim.
 - [SMTP template time helpers](smtp_template_time_helpers.md) — `.Format` and
   `.In "Asia/Jakarta"` on a column, and the two shapes (CDC text vs pgx
   `time.Time`) both of them have to read.
+- [MySQL failover by GTID](mysql_gtid_failover.md) — how the source knows which
+  transactions it has read, when it still stops, and the canal traps behind it.
 - [Change capture pre-flight](cdc_preflight.md) — Test Connection also reads
   the database's CDC readiness (`internal/advisor/preflight`); a red check
   blocks Save with CDC on, never polling, and nothing is ever changed on the
@@ -377,6 +377,10 @@ find a claim that outruns the code, fix the claim.
   last change read (SQL Server cleanup, purged MySQL binlog, lost PostgreSQL
   slot) stops the flow with `error:changes_missing` until a person re-reads or
   accepts the gap; acceptance is recorded as `gap_accepted_lsn` = `Key()`.
+- [AI cost and answer cache](ai_cost_and_answer_cache.md) — calls are priced as
+  they happen and counted in message metadata; `ask` caches in memory and a hit
+  still asks the budget; `Size` runs a node in capture mode; AI previews run
+  only on demand because each one is billed.
 - [Read File step](read_file_step.md) — reads a form upload (or any base64,
   text or bytes) as Excel, ODS, CSV/TSV, JSON/NDJSON, XML, text or Word text;
   contents decide the format; Excel is a streaming scanner, not tealeg; zip

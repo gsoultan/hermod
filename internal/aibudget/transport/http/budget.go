@@ -256,7 +256,13 @@ type usageRequest struct {
 	OutputTokens int64  `json:"output_tokens"`
 }
 
-// WorkerUsage counts a worker's finished call.
+// usageResponse tells a worker what its call cost, so the message it is
+// carrying can say so. A worker of an older release reads the status alone.
+type usageResponse struct {
+	Cost llm.Cost `json:"cost"`
+}
+
+// WorkerUsage counts a worker's finished call and answers with its cost.
 func (h *Handler) WorkerUsage(w http.ResponseWriter, r *http.Request) {
 	if !h.worker(w, r) {
 		return
@@ -270,9 +276,9 @@ func (h *Handler) WorkerUsage(w http.ResponseWriter, r *http.Request) {
 		h.JsonError(w, "token counts must not be negative", http.StatusBadRequest)
 		return
 	}
-	h.service().RecordUsage(r.Context(), req.VHost, req.WorkflowID, llm.CallRecord{
+	cost := h.service().RecordUsage(r.Context(), req.VHost, req.WorkflowID, llm.CallRecord{
 		Provider: req.Provider, Model: req.Model,
 		Usage: llm.Usage{InputTokens: req.InputTokens, OutputTokens: req.OutputTokens},
 	})
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, usageResponse{Cost: cost})
 }

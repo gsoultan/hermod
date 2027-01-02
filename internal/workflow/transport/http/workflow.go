@@ -116,6 +116,7 @@ func (h *WorkflowHandler) RegisterWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workflows/{id}/test", h.inVHost(h.TestWorkflowByID))
 	mux.Handle("POST /api/workflows/test", h.EditorOnly(http.HandlerFunc(h.TestWorkflow)))
 	mux.Handle("POST /api/transformations/test", h.EditorOnly(http.HandlerFunc(h.TestTransformation)))
+	mux.Handle("POST /api/transformations/estimate", h.EditorOnly(http.HandlerFunc(h.EstimateTransformation)))
 	mux.Handle("POST /api/transformations/detect-decryption", h.EditorOnly(http.HandlerFunc(h.DetectDecryptionSettings)))
 	mux.HandleFunc("GET /api/workflows/{id}/traces/", h.inVHost(h.GetMessageTrace))
 	mux.HandleFunc("GET /api/workflows/{id}/traces", h.inVHost(h.ListMessageTraces))
@@ -1534,25 +1535,27 @@ func (h *WorkflowHandler) previewPipeline(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(last.ToMap())
 }
 
-func (h *WorkflowHandler) TestTransformation(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Transformation storage.Transformation `json:"transformation"`
-		Message        map[string]any         `json:"message"`
-		// VHost is the vhost of the workflow being edited: secret("NAME") in the
-		// previewed node is answered from that vhost's secrets.
-		VHost string `json:"vhost"`
-	}
-	r, cancel := handlers.WithPreviewDeadline(r)
-	defer cancel()
+// nodePreview is a request to preview one node on a sample message.
+type nodePreview struct {
+	Transformation storage.Transformation `json:"transformation"`
+	Message        map[string]any         `json:"message"`
+	// VHost is the vhost of the workflow being edited: secret("NAME") in the
+	// previewed node is answered from that vhost's secrets.
+	VHost string `json:"vhost"`
+}
+
+// decodeNodePreview reads and authorises a preview request: the node's type,
+// its config and the sample message, which the caller releases. On false the
+// response has been written.
+func (h *WorkflowHandler) decodeNodePreview(w http.ResponseWriter, r *http.Request) (string, map[string]any, *message.DefaultMessage, bool) {
+	var req nodePreview
 	if !h.DecodeJSONBody(w, r, handlers.PreviewMaxBodyBytes, &req, "Failed to decode request body: ") {
-		return
+		return "", nil, nil, false
 	}
 	if !h.mayPreviewVHost(w, r, req.VHost) {
-		return
+		return "", nil, nil, false
 	}
-
 	msg := message.AcquireMessage()
-	defer message.ReleaseMessage(msg)
 	message.PopulateFromMap(msg, req.Message)
 	// After the sample is loaded, and from the request's own field: nothing in
 	// the sample can choose the vhost.
@@ -1564,6 +1567,37 @@ func (h *WorkflowHandler) TestTransformation(w http.ResponseWriter, r *http.Requ
 			transType = tt
 		}
 	}
+	return transType, req.Transformation.Config, msg, true
+}
+
+// EstimateTransformation says what previewing an AI node would cost: the size
+// of the call it would make and the vhost's prices for it. It takes the body
+// of a preview, calls no provider and writes nothing.
+func (h *WorkflowHandler) EstimateTransformation(w http.ResponseWriter, r *http.Request) {
+	r, cancel := handlers.WithPreviewDeadline(r)
+	defer cancel()
+	transType, config, msg, ok := h.decodeNodePreview(w, r)
+	if !ok {
+		return
+	}
+	defer message.ReleaseMessage(msg)
+	est, err := h.Registry.EstimateAI(r.Context(), transType, config, msg)
+	if err != nil {
+		h.JsonError(w, "Cannot estimate this node: "+err.Error(), previewFailureStatus(err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(est)
+}
+
+func (h *WorkflowHandler) TestTransformation(w http.ResponseWriter, r *http.Request) {
+	r, cancel := handlers.WithPreviewDeadline(r)
+	defer cancel()
+	transType, config, msg, ok := h.decodeNodePreview(w, r)
+	if !ok {
+		return
+	}
+	defer message.ReleaseMessage(msg)
 
 	// A routing node is not a transformation, and the editor offers Test for
 	// both. switch, condition and router are registered as node executors, so
@@ -1571,60 +1605,58 @@ func (h *WorkflowHandler) TestTransformation(w http.ResponseWriter, r *http.Requ
 	// transformation type" for nodes that work in a live workflow. Their result
 	// is the branch taken, not a changed message, so it is reported separately.
 	if h.Registry.IsBranchPreviewable(transType) {
-		out, branch, err := h.Registry.PreviewBranch(r.Context(), transType, req.Transformation.Config, msg)
-		if err != nil {
-			h.JsonError(w, "Failed to test transformation: "+err.Error(), previewFailureStatus(err))
-			return
-		}
-		result := map[string]any{}
-		if len(out) > 0 && out[0] != nil {
-			result = out[0].ToMap()
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"branch": branch, "result": result})
+		h.previewBranch(w, r, transType, config, msg)
 		return
 	}
 
-	// A node that is not a transformer and cannot be previewed gets told so.
-	// Falling through would run it against the transformer registry and answer
-	// "no transformer is registered under that name", which describes a typo --
-	// and "stateful" is not a typo, it is a node whose whole job is to mutate
-	// state a preview must not touch.
-	if !h.Registry.CanTransform(transType) && h.Registry.IsWorkflowNode(transType) {
-		h.JsonError(w,
-			fmt.Sprintf("%q is a workflow node, not a transformation. It runs when the "+
-				"workflow runs; there is nothing to preview here because previewing it "+
-				"would have effects beyond this panel.", transType),
-			http.StatusBadRequest)
-		return
-	}
-
-	// Merge, Note and the subflow markers are drawn as steps but the engine
-	// handles them while it walks the graph, so they are neither transformers
-	// nor node executors and the check above does not know them.
-	if structuralNodeTypes[transType] {
-		h.JsonError(w,
-			fmt.Sprintf("%q does not change the message, so there is nothing to preview.", transType),
-			http.StatusBadRequest)
+	if why := h.cannotPreview(transType); why != "" {
+		h.JsonError(w, why, http.StatusBadRequest)
 		return
 	}
 
 	// A Pipeline step is a list of transformations the node runs in order. It
 	// is not a transformer itself, so it is previewed as what it is.
 	if transType == "pipeline" {
-		h.previewPipeline(w, r, req.Transformation.Config, msg)
+		h.previewPipeline(w, r, config, msg)
 		return
 	}
 
 	res, err := h.Registry.TestTransformationPipeline(r.Context(), []storage.Transformation{{
 		Type:   transType,
-		Config: req.Transformation.Config,
+		Config: config,
 	}}, msg)
 	if err != nil {
 		h.JsonError(w, "Failed to test transformation: "+err.Error(), previewFailureStatus(err))
 		return
 	}
 
+	writePreviewResult(w, res)
+}
+
+// cannotPreview says why a node that is not a transformer has nothing to
+// preview, or "" when it has.
+func (h *WorkflowHandler) cannotPreview(nodeType string) string {
+	// Falling through would run it against the transformer registry and answer
+	// "no transformer is registered under that name", which describes a typo --
+	// and "stateful" is not a typo, it is a node whose whole job is to mutate
+	// state a preview must not touch.
+	if !h.Registry.CanTransform(nodeType) && h.Registry.IsWorkflowNode(nodeType) {
+		return fmt.Sprintf("%q is a workflow node, not a transformation. It runs when the "+
+			"workflow runs; there is nothing to preview here because previewing it "+
+			"would have effects beyond this panel.", nodeType)
+	}
+	// Merge, Note and the subflow markers are drawn as steps but the engine
+	// handles them while it walks the graph, so they are neither transformers
+	// nor node executors and the check above does not know them.
+	if structuralNodeTypes[nodeType] {
+		return fmt.Sprintf("%q does not change the message, so there is nothing to preview.", nodeType)
+	}
+	return ""
+}
+
+// writePreviewResult answers a preview with the messages it gave, and releases
+// them.
+func writePreviewResult(w http.ResponseWriter, res []hermod.Message) {
 	// Ensure all messages in the results slice are released after encoding
 	defer func() {
 		for _, m := range res {
@@ -1655,6 +1687,21 @@ func (h *WorkflowHandler) TestTransformation(w http.ResponseWriter, r *http.Requ
 		}
 		_ = json.NewEncoder(w).Encode(results)
 	}
+}
+
+// previewBranch answers a preview of a routing node with the branch it takes.
+func (h *WorkflowHandler) previewBranch(w http.ResponseWriter, r *http.Request, nodeType string, config map[string]any, msg *message.DefaultMessage) {
+	out, branch, err := h.Registry.PreviewBranch(r.Context(), nodeType, config, msg)
+	if err != nil {
+		h.JsonError(w, "Failed to test transformation: "+err.Error(), previewFailureStatus(err))
+		return
+	}
+	result := map[string]any{}
+	if len(out) > 0 && out[0] != nil {
+		result = out[0].ToMap()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"branch": branch, "result": result})
 }
 
 func (h *WorkflowHandler) GetMessageTrace(w http.ResponseWriter, r *http.Request) {

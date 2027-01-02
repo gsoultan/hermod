@@ -195,11 +195,12 @@ func (b *countingBudget) Allow(context.Context) error {
 	return nil
 }
 
-func (b *countingBudget) Record(_ context.Context, rec CallRecord) {
+func (b *countingBudget) Record(_ context.Context, rec CallRecord) Cost {
 	b.mu.Lock()
 	b.spent = b.spent.Add(rec.Usage)
 	b.records = append(b.records, rec)
 	b.mu.Unlock()
+	return Cost{}
 }
 
 func TestBudget_BlocksOnceSpent(t *testing.T) {

@@ -60,6 +60,7 @@ export function AIAgentConfig({ config, nodeId, updateNodeConfig }: AISectionPro
         config={config}
         nodeId={nodeId}
         updateNodeConfig={updateNodeConfig}
+        cacheable={false}
         timeoutHint={{
           placeholder: AGENT_LIMITS.timeout.default,
           description: `The whole run, every step and tool call included. At most ${AGENT_LIMITS.timeout.cap}.`,

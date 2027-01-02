@@ -77,7 +77,7 @@ func (b *refusingBudget) Allow(ctx context.Context) error {
 	return &llm.BudgetError{Limit: llm.LimitWorkflowTokens, VHost: s.VHost, WorkflowID: s.WorkflowID, Used: 5, Max: 5}
 }
 
-func (b *refusingBudget) Record(context.Context, llm.CallRecord) {}
+func (b *refusingBudget) Record(context.Context, llm.CallRecord) llm.Cost { return llm.Cost{} }
 
 // A classify node over its workflow's cap fails with the budget error, so the
 // message takes the node's error branch, and the cap it was checked against

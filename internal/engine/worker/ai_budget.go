@@ -64,18 +64,30 @@ func (c *WorkerAPIClient) CheckAIBudget(ctx context.Context, vhost, workflowID s
 }
 
 // RecordAIUsage reports a finished call's tokens; the control plane prices
-// and counts them.
-func (c *WorkerAPIClient) RecordAIUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) error {
+// and counts them, and answers with the cost. One of an older release answers
+// 204 and no cost.
+func (c *WorkerAPIClient) RecordAIUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) (llm.Cost, error) {
 	resp, err := c.doRequest(ctx, http.MethodPost, "/api/worker/ai/usage", map[string]any{
 		"vhost": vhost, "workflow_id": workflowID, "provider": rec.Provider, "model": rec.Model,
 		"input_tokens": rec.Usage.InputTokens, "output_tokens": rec.Usage.OutputTokens,
 	})
 	if err != nil {
-		return fmt.Errorf("reporting AI usage of vhost %q: %w", vhost, err)
+		return llm.Cost{}, fmt.Errorf("reporting AI usage of vhost %q: %w", vhost, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("reporting AI usage of vhost %q: API error: %s", vhost, resp.Status)
+	switch resp.StatusCode {
+	case http.StatusNoContent:
+		return llm.Cost{}, nil
+	case http.StatusOK:
+	default:
+		return llm.Cost{}, fmt.Errorf("reporting AI usage of vhost %q: API error: %s", vhost, resp.Status)
 	}
-	return nil
+	var body struct {
+		Cost llm.Cost `json:"cost"`
+	}
+	// The usage is counted by now: an unreadable answer only loses the cost.
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body) != nil {
+		return llm.Cost{}, nil
+	}
+	return body.Cost, nil
 }
