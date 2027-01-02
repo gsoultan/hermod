@@ -15,6 +15,7 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/comm/source/oracle"
 )
 
 // Located is a source with its connection resolved: the database/sql driver
@@ -30,6 +31,19 @@ type Located struct {
 // names none (pkg/comm/source/postgres.defaultSlotName).
 const defaultSlot = "hermod_slot"
 
+// holdsPlace reports whether src reads a change log on from a place it saves.
+// The rest poll: they hold nothing on the database and have nothing to lose.
+func holdsPlace(src storage.Source) bool {
+	switch src.Type {
+	case "mysql", "mongodb":
+		return hermod.SourceUsesCDC(src.Config)
+	case "oracle":
+		return readsRedo(src)
+	default:
+		return false
+	}
+}
+
 // OwnersOf says which Hermod sources use the database at target, and which
 // flows read them. Sources that poll hold nothing on the database and are
 // left out.
@@ -41,6 +55,9 @@ func OwnersOf(target Target, sources []Located, workflows []storage.Workflow) Ow
 			continue
 		}
 		uses := usesOf(l.Source, workflows)
+		if names, _ := flows(uses); holdsPlace(l.Source) && len(names) > 0 {
+			o.Places = append(o.Places, SourcePlace{Name: l.Source.Name, State: l.Source.State, Owners: uses})
+		}
 		switch l.Source.Type {
 		case "postgres":
 			slot := strings.TrimSpace(l.Source.Config["slot_name"])
@@ -71,7 +88,7 @@ func OwnersOf(target Target, sources []Located, workflows []storage.Workflow) Ow
 // The default method polls and needs nothing kept (the factory's reading of
 // cdc_method).
 func readsRedo(src storage.Source) bool {
-	return hermod.SourceUsesCDC(src.Config) && src.Config["cdc_method"] == "logminer"
+	return hermod.SourceUsesCDC(src.Config) && src.Config["cdc_method"] == oracle.CDCMethodLogMiner
 }
 
 // usesOf is one Owner per flow that has src as a source node, or a single

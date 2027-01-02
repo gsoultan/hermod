@@ -56,7 +56,7 @@ workflow's status and the alert sent to every notification channel.
 | **RabbitMQ** | source + sink | Queue integration tests against a live broker, both directions: the sink's messages are consumed back off the queue |
 | **Redis** | sink | Integration test against a live server |
 | **MongoDB** | sink | Live-server data-path tests: documents land, a repeated key does not duplicate, updates replace, deletes remove, batches arrive whole |
-| **MongoDB** | source | Live replica-set change-stream tests (`MONGODB_RS_URI`): the resume position advances on acknowledgement rather than on read, unacknowledged messages are redelivered after a restart, the initial load carries existing documents once, and a write during the backfill is not lost between it and the tail |
+| **MongoDB** | source | Live replica-set change-stream tests (`MONGODB_RS_URI`): the resume position advances on acknowledgement rather than on read, unacknowledged messages are redelivered after a restart, the initial load carries existing documents once, and a write during the backfill is not lost between it and the tail. A position the oplog has dropped stops the flow with *Changes missing*, tested by rolling a 1 MB oplog past it |
 | **SMTP** | sink | Live send against a mail catcher, read back through its API (`SMTP_HOST` + `SMTP_VERIFY_API`) — an SMTP server accepts a message long before anyone can read it, so a nil return is a weaker claim than it looks. Retry and duplicate-suppression covered too |
 | **Kafka** | source + sink | Live-broker round trip (`KAFKA_BROKERS`): a record written by the sink comes back out of the source with its key intact, and acknowledging advances the consumer group's offset so a restart is not handed what was already delivered. With a `transactional_id`, a pipeline killed before its commit and after a rebalance still delivers each record once to a read_committed consumer |
 | **ClickHouse** | sink | Live-server tests (`CLICKHOUSE_ADDR`): an insert lands; a delete in a batch that also inserts does not come back, which it used to; mapped columns insert and delete; and a mapped column name cannot break out of its quoting |
@@ -271,6 +271,29 @@ PostgreSQL, MySQL, MongoDB and Oracle (LogMiner) sources do, and only when asked
 Moving a connector up a tier means adding the missing evidence, not editing this
 table. If you depend on one, an integration test is the most useful contribution you
 can make.
+
+## When a stopped flow is about to lose its place
+
+PostgreSQL keeps changes for a reader until it reads them. MySQL, MongoDB and Oracle do not: they
+delete them on their own schedule, and a flow that was stopped for longer stops with *Changes
+missing* when it next starts. Every few minutes Hermod compares the place each of its flows saved
+with what the database still keeps, and warns while there is still time to start the flow. The
+warning is on Home, in Connections, on the source's Diagnosis tab and in your notification channels.
+
+| Source | When unread changes are deleted | What Hermod needs to see it |
+| :--- | :--- | :--- |
+| `mysql` (MySQL and MariaDB servers) | `binlog_expire_logs_seconds` (`expire_logs_days` on older servers) after the binlog file holding them was finished. Hermod reads that time from the next file. | The `REPLICATION SLAVE` and `REPLICATION CLIENT` grants the source already uses |
+| `mongodb` | When the oplog is full and needs the room, at the rate the server is written to now, or after `minRetentionHours` if that is longer | `read` on the `local` database |
+| `oracle` with LogMiner | When your backup job deletes archived redo. Oracle does not say when, so the warning gives no time. | The LogMiner grants the source already uses |
+
+- It is a warning once half of the log's reach is used up, and an error at 80%. Nothing is flagged in
+  the first five minutes, so a restart is not reported.
+- Without a grant in the table, the Diagnosis tab says what is missing. Nothing else changes.
+- A managed MySQL, such as Amazon RDS, can delete binlog earlier than `binlog_expire_logs_seconds`
+  says. Hermod cannot see that schedule, so set its own retention setting long enough (on RDS,
+  `CALL mysql.rds_set_configuration('binlog retention hours', 168)`).
+- SQL Server flows are not warned in advance. They still stop with *Changes missing* when the cleanup
+  job was faster.
 
 ## Connector reference
 

@@ -150,6 +150,6 @@ func (r *Registry) AcceptChangesMissing(ctx context.Context, workflowID string) 
 	return gap, r.ClearChangesMissing(ctx, workflowID)
 }
 
-// gapAcceptedKey is the source setting the SQL Server source reads (see
-// mssql.SetAcceptedGap).
+// gapAcceptedKey is the source setting the factory hands to a source's
+// SetAcceptedGap.
 const gapAcceptedKey = "gap_accepted_lsn"

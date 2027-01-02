@@ -114,6 +114,15 @@ type oraSnapshot struct {
 	ByDest map[int]oraArchived
 	// Hidden names the views the user may not read.
 	Hidden []string
+
+	// How far back the redo logs reach. CurrentSCN is 0 when that was not
+	// read, and ReachHidden says it is for want of a grant.
+	OldestSCN, CurrentSCN uint64
+	OldestAt, CurrentAt   time.Time
+	ReachHidden           bool
+	// Times is when the change at each saved SCN was made, for those Oracle
+	// still knows.
+	Times map[uint64]time.Time
 }
 
 // archivedAt is what destination id wrote. With a single destination that is
@@ -140,7 +149,7 @@ const oraArchivedSQL = `SELECT DEST_ID,
 FROM V$ARCHIVED_LOG WHERE STANDBY_DEST = 'NO' AND (:1 = 0 OR IS_RECOVERY_DEST_FILE = 'YES')
 GROUP BY DEST_ID`
 
-func readOracle(ctx context.Context, db *sql.DB) (oraSnapshot, error) {
+func readOracle(ctx context.Context, db *sql.DB, places []SourcePlace) (oraSnapshot, error) {
 	s := oraSnapshot{ArchivedBytes: -1, LastDayBytes: -1}
 	if err := db.PingContext(ctx); archiverStuck(err) {
 		s.Stuck = true
@@ -165,6 +174,9 @@ func readOracle(ctx context.Context, db *sql.DB) (oraSnapshot, error) {
 			}
 			s.Hidden = append(s.Hidden, part.view)
 		}
+	}
+	if err := s.readReach(ctx, db, places); err != nil {
+		return s, err
 	}
 	return s, nil
 }
@@ -254,7 +266,7 @@ func (s *oraSnapshot) readArchived(ctx context.Context, db *sql.DB) error {
 
 func assessOracle(s oraSnapshot, in Input) Report {
 	in = in.normalized()
-	r := Report{Engine: EngineOracle, Limited: s.limited(), Unseen: s.unseen()}
+	r := Report{Engine: EngineOracle, Limited: s.limited(), Unseen: s.unseen(in)}
 	switch {
 	case s.Stuck:
 		r.Holders = append(r.Holders, archiverStopped(in))
@@ -266,20 +278,28 @@ func assessOracle(s oraSnapshot, in Input) Report {
 			r.Notes = []string{"archive logging is on"}
 		}
 	}
+	if redo := redoHolders(s, in); len(redo) > 0 {
+		r.Holders = append(r.Holders, redo...)
+		r.Notes = append(r.Notes, "Oracle does not say when a backup job will delete archived redo, so Hermod warns by how much of what is kept a flow is behind")
+	}
 	r.finish()
 	return r
 }
 
 // limited says which grants would show the rest.
 func (s oraSnapshot) limited() string {
-	if len(s.Hidden) == 0 {
-		return ""
+	var out []string
+	if len(s.Hidden) > 0 {
+		out = append(out, "Hermod could not read all of the archive log space. Grant the user SELECT on "+strings.Join(s.Hidden, ", ")+".")
 	}
-	return "Hermod could not read all of the archive log space. Grant the user SELECT on " + strings.Join(s.Hidden, ", ") + "."
+	if s.ReachHidden {
+		out = append(out, redoHidden)
+	}
+	return strings.Join(out, " ")
 }
 
 // unseen is what this snapshot cannot say is fine.
-func (s oraSnapshot) unseen() []string {
+func (s oraSnapshot) unseen(in Input) []string {
 	if s.Stuck {
 		return []string{""}
 	}
@@ -289,6 +309,11 @@ func (s oraSnapshot) unseen() []string {
 	}
 	if slices.Contains(s.Hidden, viewDests) {
 		out = append(out, destNamePrefix)
+	}
+	if s.ReachHidden {
+		for _, p := range in.Owners.Places {
+			out = append(out, p.Name)
+		}
 	}
 	return out
 }
@@ -329,7 +354,7 @@ func (s oraSnapshot) stops(d oraDest) bool {
 
 func archiveHolder(name string, in Input) Holder {
 	return Holder{Kind: KindArchiveArea, Name: name, State: StateReading, Status: StatusOK,
-		HeldBytes: -1, UnreadSeconds: -1, Owners: in.Owners.LogMiner}
+		HeldBytes: -1, UnreadSeconds: -1, LeftSeconds: -1, Owners: in.Owners.LogMiner}
 }
 
 const (

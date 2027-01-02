@@ -100,9 +100,20 @@ skips transactions already delivered, so a long transaction that was open when H
 still delivered whole. Delivery is at least once: a transaction that was partly acknowledged when
 Hermod stopped is delivered again in full.
 
-If the saved SCN is no longer in the online or archived logs (they were deleted before Hermod caught
-up), the source stops with an error saying so, rather than skipping the gap. Reset the source's state
-to start again from now, with an initial load if rows must not be missed.
+If the saved SCN is no longer in the online or archived logs (a backup deleted them before Hermod
+caught up), the flow stops with *Changes missing* rather than skipping the gap. The flow page says
+which changes are gone, and an Editor chooses: re-read the tables and continue, or continue with the
+gap. Either way mining goes on from the oldest SCN after which no log is missing; a log deleted in
+the middle counts, because LogMiner cannot mine across it. A transaction that was open across the gap
+arrives with only the changes made after it. To keep redo longer, have the backup job delete only
+older logs, such as RMAN's `DELETE ARCHIVELOG ALL COMPLETED BEFORE 'SYSDATE-7'`.
+
+A stopped flow is flagged before that happens, once its saved SCN is more than halfway back through
+the redo that is still kept. See
+[When a stopped flow is about to lose its place](connectors.md#when-a-stopped-flow-is-about-to-lose-its-place).
+
+Hermod reads what `V$ARCHIVED_LOG` lists. Archived files removed by hand, outside RMAN, are still
+listed until `CROSSCHECK ARCHIVELOG ALL` runs, and until then the flow shows Oracle's own error.
 
 ### Archive space
 
@@ -160,5 +171,10 @@ ORACLE_ROOT_DSN='oracle://system:oracle@127.0.0.1:1521/FREE' \
 `TestOracleArchiveAreaOnARealDatabase` in `internal/advisor/cdcwatch` checks the archive space
 report with `CDCWATCH_ORACLE_DSN`; set `CDCWATCH_ORACLE_STATE` to the state a DBA put the area in
 (`reading`, `filling`, `full` or `off`).
+
+The missing-changes test also deletes archived redo, which only SYSDBA can do. Set
+`ORACLE_PURGE_CMD` to a shell command that does it, such as RMAN's
+`delete noprompt archivelog all;`; without it that test is skipped. Never point it at a database
+whose archived logs matter.
 
 They are not run in CI: Oracle Free needs about 2 GB and a slow first boot.

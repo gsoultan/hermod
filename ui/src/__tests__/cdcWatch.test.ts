@@ -2,7 +2,7 @@ import { bytesText, cdcAttention, cdcBadge, cdcEngineOf, databaseLabel, entryFor
 
 const holder = (over: Partial<CdcHolder>): CdcHolder => ({
   kind: 'logical_slot', name: 'debezium_orders', state: 'unread', status: 'err', alert: true, hermod: false, orphan: false,
-  held_bytes: 38.2 * 1024 ** 3, limit_bytes: 50 * 1024 ** 3, unread_seconds: 9 * 86400,
+  held_bytes: 38.2 * 1024 ** 3, limit_bytes: 50 * 1024 ** 3, unread_seconds: 9 * 86400, left_seconds: -1,
   reason: 'No program has read this slot for 9 days.', ...over,
 })
 
@@ -24,6 +24,7 @@ describe('cdcWatch words', () => {
     expect(cdcEngineOf('postgres')).toBe('postgres')
     expect(cdcEngineOf('mssql')).toBe('sqlserver')
     expect(cdcEngineOf('mariadb')).toBe('mysql')
+    expect(cdcEngineOf('mongodb')).toBe('mongodb')
     expect(cdcEngineOf('kafka')).toBeNull()
     // Only LogMiner reads the redo an archive area holds.
     expect(cdcEngineOf('oracle', { cdc_method: 'logminer' })).toBe('oracle')
@@ -52,6 +53,28 @@ describe('cdcWatch words', () => {
     expect(headline('erp', holder({ kind: 'archive_area', state: 'filling', name: 'Recovery area', held_bytes: 90 * 1024 ** 3, limit_bytes: 100 * 1024 ** 3 })))
       .toBe('erp: the Oracle archive area is 90% full')
     expect(headline('erp', holder({ kind: 'archive_area', state: 'full', held_bytes: -1 }))).toBe('erp: Oracle cannot write its archived redo')
+  })
+})
+
+describe('a flow about to lose its place', () => {
+  const place = (over: Partial<CdcHolder>) =>
+    holder({ kind: 'flow_place', name: 'orders-db', state: 'at_risk', status: 'warn', hermod: true, held_bytes: -1, left_seconds: 2 * 86400, ...over })
+
+  // The same cases as TestPlaceHeadlines in internal/advisor/cdcwatch.
+  it.each([
+    [2 * 86400, 'at_risk', 'orders-db: changes not read yet start to be deleted in about 2 days'],
+    [5 * 3600 + 1800, 'at_risk', 'orders-db: changes not read yet start to be deleted in about 5 hours'],
+    [0, 'at_risk', 'orders-db: changes not read yet can be deleted at any moment'],
+    [-1, 'at_risk', 'orders-db: changes not read yet may be deleted soon'],
+    [-1, 'lost', 'orders-db: changes were deleted before they were read'],
+  ] as const)('with %s seconds left and %s says so', (left_seconds, state, want) => {
+    expect(headline('orders-db / other', place({ left_seconds, state }))).toBe(want)
+  })
+
+  it('reaches Home and the Connections badge', () => {
+    const e = entry({ engine: 'mysql', report: { ...entry({}).report!, engine: 'mysql', holders: [place({})], behind: 1 } })
+    expect(cdcAttention([e])[0]).toMatchObject({ tone: 'warn', title: 'orders-db: changes not read yet start to be deleted in about 2 days' })
+    expect(cdcBadge(e)).toEqual({ tone: 'warn', label: 'Unread changes at risk' })
   })
 })
 

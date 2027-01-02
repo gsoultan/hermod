@@ -24,6 +24,7 @@ import (
 
 	"github.com/gsoultan/caduceus/stdlib"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/comm/source/mysql"
 	"github.com/gsoultan/hermod/pkg/infra/pgxutil"
 )
 
@@ -172,11 +173,20 @@ func watchable(src storage.Source) (Engine, bool) {
 		return EngineSQLServer, true
 	case "mysql", "mariadb":
 		return EngineMySQL, true
+	case "mongodb":
+		return EngineMongoDB, true
 	case "oracle":
-		return EngineOracle, readsRedo(src)
+		return EngineOracle, true
 	default:
 		return "", false
 	}
+}
+
+// pollsOnly reports whether src is on an engine watched only for the place a
+// flow reads on from, and has none because it polls. Nothing on its database
+// is worth a connection then.
+func pollsOnly(src storage.Source) bool {
+	return (src.Type == "mongodb" || src.Type == "oracle") && !holdsPlace(src)
 }
 
 func refOf(src storage.Source) SourceRef {
@@ -199,7 +209,7 @@ func (w *Watcher) locateAll(ctx context.Context, st Store) ([]Located, []*group,
 	byKey := map[string]*group{}
 	for _, src := range sources {
 		engine, ok := watchable(src)
-		if !ok {
+		if !ok || pollsOnly(src) {
 			continue
 		}
 		driver, conn, err := w.deps.Locate(ctx, src)
@@ -335,6 +345,13 @@ func (w *Watcher) CheckSource(ctx context.Context, src storage.Source) (Entry, e
 	if _, ok := watchable(src); !ok {
 		return Entry{}, ErrUnsupported
 	}
+	if pollsOnly(src) {
+		engine, _ := watchable(src)
+		at := w.deps.Now().UTC()
+		return Entry{Key: "source:" + src.ID, Engine: engine, Sources: []SourceRef{refOf(src)}, CheckedAt: at,
+			Report: &Report{Engine: engine, Holders: []Holder{}, CheckedAt: at,
+				Notes: []string{"this source polls its tables and does not read the change log, so it has no place there to lose"}}}, nil
+	}
 	driver, conn, err := w.deps.Locate(ctx, src)
 	if err != nil {
 		return Entry{}, err
@@ -370,6 +387,12 @@ func (w *Watcher) alertChanges(ctx context.Context, e Entry) {
 	for _, h := range e.Report.Alerts() {
 		current[e.Key+"\x00"+h.Name] = h
 	}
+	lost := map[string]Holder{}
+	for _, h := range e.Report.Holders {
+		if h.Kind == KindFlowPlace && h.State == StateLost {
+			lost[e.Key+"\x00"+h.Name] = h
+		}
+	}
 	type send struct{ level, title, message string }
 	var out []send
 	w.mu.Lock()
@@ -391,6 +414,10 @@ func (w *Watcher) alertChanges(ctx context.Context, e Entry) {
 		}
 		if _, still := current[id]; !still && e.Report.judged(name) {
 			delete(w.alerted, id)
+			if h, gone := lost[id]; gone {
+				out = append(out, send{"ERROR", Headline(label, h), w.alertBody(ctx, e, h)})
+				continue
+			}
 			out = append(out, send{"INFO", fmt.Sprintf("%s: %s is no longer a problem", label, name), "Cleared at " + w.deps.Now().UTC().Format("15:04 MST") + "."})
 		}
 	}
@@ -418,6 +445,8 @@ func databaseLabel(e Entry) string {
 // row on Home.
 func Headline(label string, h Holder) string {
 	switch {
+	case h.Kind == KindFlowPlace:
+		return placeHeadline(h)
 	case h.Kind == KindCaptureJob && h.State == StateStopped:
 		return label + ": the SQL Server capture job is not running"
 	case h.State == StateFilling:
@@ -437,11 +466,30 @@ func Headline(label string, h Holder) string {
 	}
 }
 
+// placeHeadline names the source alone, not the whole database: only flows
+// reading that source are affected.
+func placeHeadline(h Holder) string {
+	switch {
+	case h.State == StateLost:
+		return h.Name + ": changes were deleted before they were read"
+	case h.LeftSeconds < 0:
+		return h.Name + ": changes not read yet may be deleted soon"
+	case h.LeftSeconds < 1:
+		return h.Name + ": changes not read yet can be deleted at any moment"
+	default:
+		return h.Name + ": changes not read yet start to be deleted in about " + durationText(time.Duration(h.LeftSeconds*float64(time.Second)))
+	}
+}
+
 func (w *Watcher) alertBody(ctx context.Context, e Entry, h Holder) string {
 	var b strings.Builder
 	b.WriteString(h.Reason)
 	if h.Fix != "" {
-		b.WriteString("\n\nTo fix it, run this on the database:\n" + h.Fix)
+		lead := "To fix it, run this on the database"
+		if h.Kind == KindFlowPlace {
+			lead = "To keep the change log longer"
+		}
+		b.WriteString("\n\n" + lead + ":\n" + h.Fix)
 	}
 	if h.Caution != "" {
 		b.WriteString("\n" + h.Caution)
@@ -466,6 +514,14 @@ func (w *Watcher) diagnosisLink(ctx context.Context, e Entry) string {
 // checkDatabase opens a connection of its own for one check and closes it,
 // so a database Hermod only watches does not keep a pool open.
 func checkDatabase(ctx context.Context, driver, connStr string, in Input) (Report, error) {
+	switch engine, _ := EngineFor(driver); engine {
+	case EngineMongoDB:
+		return runMongo(ctx, connStr, in)
+	case EngineMySQL:
+		in.binlogCreated = func(ctx context.Context, file string) (time.Time, error) {
+			return mysql.BinlogCreated(ctx, connStr, file)
+		}
+	}
 	db, err := openProbe(driver, connStr)
 	if err != nil {
 		return Report{}, fmt.Errorf("could not reach the database: %w", err)

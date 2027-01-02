@@ -5,13 +5,13 @@ import { sourceUsesCDC } from '@/lib/sourceCdc'
 import type { Tone } from '@/components/rows'
 
 /** cdcwatch.Engine */
-export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql' | 'oracle'
+export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql' | 'mongodb' | 'oracle'
 /** cdcwatch.Status */
 export type CdcStatus = 'ok' | 'warn' | 'err'
 /** cdcwatch.Kind */
-export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'archive_area'
+export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'oplog' | 'archive_area' | 'redo_logs' | 'flow_place'
 /** cdcwatch.State */
-export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'lost' | 'stopped' | 'other' | 'filling' | 'full' | 'off'
+export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'at_risk' | 'lost' | 'stopped' | 'other' | 'filling' | 'full' | 'off'
 
 export interface CdcOwner { source_id: string; source_name: string; workflow_id?: string; workflow_name?: string; active: boolean }
 
@@ -44,6 +44,8 @@ export interface CdcHolder {
   held_bytes: number
   limit_bytes: number
   unread_seconds: number
+  /** Until the server starts deleting changes a flow has not read; -1 when it cannot be told, 0 for any moment. */
+  left_seconds: number
   reason: string
   /** A command for a person to run; Hermod never runs it. */
   fix?: string
@@ -96,7 +98,7 @@ export async function saveCdcWatchSettings(s: CdcWatchSettings): Promise<void> {
   await apiFetch('/api/cdc-watch/settings', { method: 'PUT', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
 }
 
-const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql' }
+const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql', mongodb: 'mongodb' }
 
 /**
  * The engine the watch checks a source with, or null for one it cannot.
@@ -107,6 +109,8 @@ export function cdcEngineOf(sourceType?: string, config?: Record<string, unknown
   return (sourceType && engines[sourceType]) || null
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
 /** Sizes as the server words them (cdcwatch.bytesText). */
 export function bytesText(n: number): string {
   if (n < 1024) return `${n} B`
@@ -116,6 +120,23 @@ export function bytesText(n: number): string {
     if (f < 1024 || u === 'TB') return f >= 100 ? `${Math.round(f)} ${u}` : `${f.toFixed(1)} ${u}`
   }
   return ''
+}
+
+/** Durations as the server words them (cdcwatch.durationText). */
+export function durationText(seconds: number): string {
+  const of = (size: number, one: string) => plural(Math.floor(seconds / size), one, `${one}s`)
+  if (seconds >= 48 * 3600) return of(86400, 'day')
+  if (seconds >= 2 * 3600) return of(3600, 'hour')
+  if (seconds >= 120) return of(60, 'minute')
+  return of(1, 'second')
+}
+
+/** cdcwatch.placeHeadline: only flows reading this one source are affected, so it is named alone. */
+function placeHeadline(h: CdcHolder): string {
+  if (h.state === 'lost') return `${h.name}: changes were deleted before they were read`
+  if (h.left_seconds < 0) return `${h.name}: changes not read yet may be deleted soon`
+  if (h.left_seconds < 1) return `${h.name}: changes not read yet can be deleted at any moment`
+  return `${h.name}: changes not read yet start to be deleted in about ${durationText(h.left_seconds)}`
 }
 
 /** cdcwatch.databaseLabel */
@@ -133,6 +154,7 @@ function percentFull(h: CdcHolder): number {
 
 /** cdcwatch.Headline: the alert's title and the Home row say the same. */
 export function headline(label: string, h: CdcHolder): string {
+  if (h.kind === 'flow_place') return placeHeadline(h)
   if (h.kind === 'capture_job' && h.state === 'stopped') return `${label}: the SQL Server capture job is not running`
   if (h.state === 'filling') return `${label}: the Oracle archive area is ${percentFull(h)}% full`
   if (h.state === 'full') return `${label}: Oracle cannot write its archived redo`
@@ -144,8 +166,6 @@ export function headline(label: string, h: CdcHolder): string {
 }
 
 const alerts = (e?: CdcEntry) => e?.report?.holders.filter((h) => h.alert) ?? []
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
  * The Home rows: one per database with something worth interrupting for,
@@ -188,6 +208,7 @@ export function cdcBadge(e?: CdcEntry): { tone: Tone; label: string } | null {
   if (found.some((h) => h.state === 'full')) return { tone, label: 'Archive area full' }
   if (found.some((h) => h.state === 'filling')) return { tone, label: 'Archive area filling up' }
   if (found.some((h) => h.state === 'lost')) return { tone, label: 'Change log lost' }
+  if (found.some((h) => h.state === 'at_risk')) return { tone, label: 'Unread changes at risk' }
   const unread = found.filter((h) => h.state === 'unread').length
   if (unread > 0) return { tone, label: plural(unread, 'change log nobody reads', 'change logs nobody reads') }
   if (found.every((h) => h.blocked_by)) return { tone, label: 'Open transaction keeps change log' }

@@ -56,6 +56,10 @@ export function retentionFix(engine: string): string {
     case 'mysql':
     case 'mariadb':
       return 'Keep binary logs longer: SET PERSIST binlog_expire_logs_seconds = 604800.'
+    case 'mongodb':
+      return 'Keep the oplog longer: db.adminCommand({ replSetResizeOplog: 1, minRetentionHours: 168 }) on each member, and leave disk space for it.'
+    case 'oracle':
+      return "Keep archived redo longer: have the backup job delete only what is older, such as RMAN's DELETE ARCHIVELOG ALL COMPLETED BEFORE 'SYSDATE-7'."
     default:
       return "Keep the source's change log longer than the flow can be stopped."
   }

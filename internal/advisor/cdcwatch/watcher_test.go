@@ -56,7 +56,7 @@ func newRig(t *testing.T) *rig {
 			if src.Config["broken"] == "true" {
 				return "", "", errors.New("secret missing")
 			}
-			return map[string]string{"postgres": "pgx", "mssql": "sqlserver", "mysql": "mysql"}[src.Type], src.Config["conn"], nil
+			return map[string]string{"postgres": "pgx", "mssql": "sqlserver", "mysql": "mysql", "mongodb": "mongodb", "oracle": "oracle"}[src.Type], src.Config["conn"], nil
 		},
 		Check: func(_ context.Context, _ string, conn string, _ Input) (Report, error) {
 			r.mu.Lock()
@@ -239,5 +239,40 @@ func TestSettingsDefaultsAndBounds(t *testing.T) {
 	}
 	if got := LoadSettings(t.Context(), &fakeStore{settings: "{"}); got != (Settings{}) {
 		t.Fatalf("unreadable settings %+v", got)
+	}
+}
+
+// When a place that was warned about is lost, "no longer a problem" would be
+// the opposite of what happened.
+func TestWatcherSaysWhenAPlaceWasLost(t *testing.T) {
+	r := newRig(t)
+	r.store.sources = []storage.Source{{ID: "a", Name: "orders-db", Type: "mysql", Config: map[string]string{"conn": "u@tcp(db:3306)/x"}}}
+	h := Holder{Kind: KindFlowPlace, Name: "orders-db", State: StateAtRisk, Status: StatusErr, Alert: true, LeftSeconds: 60}
+	r.report = func(string) (Report, error) { return Report{Engine: EngineMySQL, Holders: []Holder{h}}, nil }
+	r.w.Scan(t.Context())
+	h.State, h.Alert, h.LeftSeconds = StateLost, false, -1
+	r.w.Scan(t.Context())
+	r.w.Scan(t.Context())
+	if len(r.alerts) != 2 || r.alerts[1].level != "ERROR" || !strings.Contains(r.alerts[1].title, "were deleted before they were read") {
+		t.Fatalf("alerts %+v", r.alerts)
+	}
+}
+
+// A source that polls has nothing in the change log, so its database is not
+// connected to for it.
+func TestWatcherLeavesPollingSourcesAlone(t *testing.T) {
+	r := newRig(t)
+	r.store.sources = []storage.Source{
+		{ID: "a", Name: "erp", Type: "oracle", Config: map[string]string{"conn": "oracle://db/ERP"}},
+		{ID: "b", Name: "shop", Type: "mongodb", Config: map[string]string{"conn": "mongodb://db", "use_cdc": "false"}},
+	}
+	r.report = func(string) (Report, error) { return Report{}, nil }
+	r.w.Scan(t.Context())
+	if len(r.checks) != 0 {
+		t.Fatalf("checked %v", r.checks)
+	}
+	e, err := r.w.CheckSource(t.Context(), r.store.sources[0])
+	if err != nil || e.Report == nil || len(e.Report.Notes) == 0 || len(r.checks) != 0 {
+		t.Fatalf("on demand: %+v, %v, checks %v", e, err, r.checks)
 	}
 }

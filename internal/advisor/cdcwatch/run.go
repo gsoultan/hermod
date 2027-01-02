@@ -22,9 +22,10 @@ import (
 const Timeout = 10 * time.Second
 
 // ErrUnsupported is returned for a database this package cannot check.
-var ErrUnsupported = errors.New("checking change capture is supported on PostgreSQL, SQL Server, MySQL/MariaDB and Oracle with LogMiner")
+var ErrUnsupported = errors.New("checking change capture is supported on PostgreSQL, SQL Server, MySQL/MariaDB, MongoDB and Oracle")
 
-// EngineFor maps a database/sql driver name to the engine checked, or false.
+// EngineFor maps a database/sql driver name, or "mongodb", to the engine
+// checked, or false.
 func EngineFor(driver string) (Engine, bool) {
 	switch driver {
 	case "pgx", "postgres":
@@ -33,6 +34,8 @@ func EngineFor(driver string) (Engine, bool) {
 		return EngineSQLServer, true
 	case "mysql":
 		return EngineMySQL, true
+	case "mongodb":
+		return EngineMongoDB, true
 	case "oracle":
 		return EngineOracle, true
 	default:
@@ -41,10 +44,11 @@ func EngineFor(driver string) (Engine, bool) {
 }
 
 // Run checks the database db reaches. driver is its database/sql driver
-// name. Nothing on the database is changed.
+// name. Nothing on the database is changed. MongoDB is not a database/sql
+// database; see runMongo.
 func Run(ctx context.Context, driver string, db *sql.DB, in Input) (Report, error) {
 	engine, ok := EngineFor(driver)
-	if !ok {
+	if !ok || engine == EngineMongoDB {
 		return Report{}, ErrUnsupported
 	}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
@@ -68,17 +72,32 @@ func Run(ctx context.Context, driver string, db *sql.DB, in Input) (Report, erro
 	case EngineMySQL:
 		var s mySnapshot
 		if s, err = readMySQL(ctx, db); err == nil {
+			err = s.readPlaces(ctx, db, in.Owners.Places, in.binlogCreated)
 			r = assessMySQL(s, in)
 		}
 	case EngineOracle:
 		var s oraSnapshot
-		if s, err = readOracle(ctx, db); err == nil {
+		if s, err = readOracle(ctx, db, in.Owners.Places); err == nil {
 			r = assessOracle(s, in)
 		}
 	}
 	if err != nil {
 		return Report{}, err
 	}
+	r.CheckedAt = in.Now.UTC()
+	return r, nil
+}
+
+// runMongo is Run for the MongoDB deployment at uri.
+func runMongo(ctx context.Context, uri string, in Input) (Report, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	in = in.normalized()
+	s, err := readMongo(ctx, uri)
+	if err != nil {
+		return Report{}, err
+	}
+	r := assessMongo(s, in)
 	r.CheckedAt = in.Now.UTC()
 	return r, nil
 }

@@ -257,6 +257,8 @@ find a claim that outruns the code, fix the claim.
 - [SMTP template time helpers](smtp_template_time_helpers.md) — `.Format` and
   `.In "Asia/Jakarta"` on a column, and the two shapes (CDC text vs pgx
   `time.Time`) both of them have to read.
+- [MySQL failover by GTID](mysql_gtid_failover.md) — how the source knows which
+  transactions it has read, when it still stops, and the canal traps behind it.
 - [Change capture pre-flight](cdc_preflight.md) — Test Connection also reads
   the database's CDC readiness (`internal/advisor/preflight`); a red check
   blocks Save with CDC on, never polling, and nothing is ever changed on the

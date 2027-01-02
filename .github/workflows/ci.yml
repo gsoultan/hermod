@@ -1350,8 +1350,10 @@ jobs:
       # it is for every other MongoDB test.
       - name: Start a MongoDB replica set for change streams
         run: |
+          # A 1 MB oplog, so the missing-changes test can make it drop a
+          # position. The default is 5% of the disk, which it could not fill.
           docker run -d --name mongo-rs -p 27018:27017 mongo:7 \
-            mongod --replSet rs0 --bind_ip_all
+            mongod --replSet rs0 --bind_ip_all --oplogSize 1
           for i in $(seq 1 30); do
             docker exec mongo-rs mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1 && break
             sleep 2
@@ -1426,6 +1428,31 @@ jobs:
         # peak affordable.
         run: go test -tags=integration -race -short -count=1 -timeout 30m ./...
 
+      # MySQL failover by GTID needs two servers of its own, one replicating
+      # from the other, whose binary logs the tests reset. Started here rather
+      # than as services so they hold no memory during the pass above. The
+      # tests turn GTIDs and the replication on themselves.
+      - name: Test (integration, MySQL failover by GTID)
+        env:
+          HERMOD_INTEGRATION: "1"
+          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          MYSQL_GTID_DSN: root:root@tcp(127.0.0.1:3317)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_DSN: root:root@tcp(127.0.0.1:3318)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_SOURCE: mysql-gtid-a:3306
+        run: |
+          docker network create mysql-gtid
+          for s in a:3317 b:3318; do
+            docker run -d --name "mysql-gtid-${s%%:*}" --network mysql-gtid -p "${s##*:}:3306" \
+              -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=hermod_it mysql:8.4
+          done
+          # Over TCP: the server the image runs to initialise itself listens
+          # on its socket only, and would answer too early.
+          for s in a b; do
+            timeout 120 sh -c "until docker exec mysql-gtid-$s mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; do sleep 2; done"
+          done
+          go test -tags=integration -race -count=1 -timeout 10m -run GTID ./pkg/comm/source/mysql/
+          docker rm -f mysql-gtid-a mysql-gtid-b
+
       # The branching load test, which the -short pass above skips: 300
       # concurrent producers into a Postgres CDC source and a RabbitMQ source,
       # through a split and merge of lookups and an HTTP API, out to a Postgres
@@ -1444,6 +1471,17 @@ jobs:
           go test -tags=integration -count=1 -timeout 15m
           -run '^TestBranchingWorkflowUnderConcurrentLoad$'
           ./internal/engine/registry/
+
+      # After the integration pass above, not in it: these tests delete the binlog and roll
+      # the oplog over, which would take the place away from a source test that
+      # another package runs at the same time on the same server.
+      - name: Test (integration, change log running out)
+        env:
+          CDCWATCH_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          CDCWATCH_MONGODB_URI: mongodb://127.0.0.1:27018/?directConnection=true
+        run: >-
+          go test -tags=integration -race -count=1 -timeout 10m
+          -run 'PlaceOnARealServer' ./internal/advisor/cdcwatch/
 
   # The browser E2E job that used to live here is gone, and so is the last spec
   # in it. production_grade.spec.ts was the only one left: its UI half was

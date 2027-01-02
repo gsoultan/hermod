@@ -163,11 +163,11 @@ func TestOnlyLogMinerOracleSourcesAreWatched(t *testing.T) {
 	src := func(cfg hermod.StringMap) storage.Source {
 		return storage.Source{ID: "s", Name: "erp", Type: "oracle", Config: cfg}
 	}
-	if e, ok := watchable(src(hermod.StringMap{"cdc_method": "logminer"})); !ok || e != EngineOracle {
+	if e, ok := watchable(src(hermod.StringMap{"cdc_method": "logminer"})); !ok || e != EngineOracle || pollsOnly(src(hermod.StringMap{"cdc_method": "logminer"})) {
 		t.Fatalf("logminer: %v %v", e, ok)
 	}
 	for _, cfg := range []hermod.StringMap{{}, {"cdc_method": "incremental"}, {"cdc_method": "logminer", "use_cdc": "false"}} {
-		if _, ok := watchable(src(cfg)); ok {
+		if !pollsOnly(src(cfg)) {
 			t.Errorf("%v does not read redo", cfg)
 		}
 	}
@@ -361,5 +361,38 @@ func TestOracleMissingGrant(t *testing.T) {
 	}
 	if notGranted(errors.New("EOF")) {
 		t.Error("a dropped connection is not a missing grant")
+	}
+}
+
+// Both can go wrong at once, and freeing a full area is what deletes the redo
+// a stopped flow still needs. Each keeps its own row and its own alert.
+func TestOracleReportsAFillingAreaAndAPlaceAtRiskTogether(t *testing.T) {
+	s := oraHealthy()
+	s.Area.UsedBytes = 90 * gib
+	s.OldestSCN, s.CurrentSCN, s.OldestAt, s.CurrentAt = 100, 1000, now.Add(-10*time.Hour), now
+	s.Times = map[uint64]time.Time{400: now.Add(-6 * time.Hour)}
+	r := assessOracle(s, placed("erp", false, map[string]string{"logminer_scn": "400"}))
+	if len(r.Holders) != 3 || len(r.Alerts()) != 2 {
+		t.Fatalf("holders %+v", r.Holders)
+	}
+	if h := holderNamed(t, r, areaName); h.State != StateFilling {
+		t.Errorf("area %+v", h)
+	}
+	if h := holderNamed(t, r, "erp"); h.State != StateAtRisk {
+		t.Errorf("place %+v", h)
+	}
+}
+
+// Losing the grant says nothing about the flow's place, so the warning about
+// it stays. The area is still judged by the grants it has.
+func TestOracleHiddenRedoReachClearsNoPlace(t *testing.T) {
+	s := oraHealthy()
+	s.ReachHidden = true
+	r := assessOracle(s, placed("erp", false, map[string]string{"logminer_scn": "400"}))
+	if r.judged("erp") || !r.judged(areaName) {
+		t.Fatalf("unseen %v", r.Unseen)
+	}
+	if !strings.Contains(r.Limited, "V_$LOG") || len(r.Holders) != 1 {
+		t.Fatalf("%+v", r)
 	}
 }

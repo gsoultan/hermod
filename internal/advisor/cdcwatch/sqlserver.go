@@ -153,7 +153,7 @@ func captureJob(s msSnapshot, in Input) Holder {
 		held = s.LogUsedBytes
 	}
 	h := Holder{Kind: KindCaptureJob, Name: "Capture job", HeldBytes: held, LimitBytes: max(s.LogSizeBytes, 0),
-		UnreadSeconds: -1, Hermod: false, Facts: []Fact{{"log_reuse_wait", s.LogReuseWait}}}
+		UnreadSeconds: -1, LeftSeconds: -1, Hermod: false, Facts: []Fact{{"log_reuse_wait", s.LogReuseWait}}}
 	switch {
 	case s.JobKnown && !s.JobExists:
 		h.State, h.Status, h.Alert = StateStopped, StatusErr, true
@@ -206,7 +206,7 @@ func tableOwners(inst msInstance, owners Owners) []Owner {
 func captureInstance(inst msInstance, in Input) Holder {
 	owners := tableOwners(inst, in.Owners)
 	names, _ := flows(owners)
-	h := Holder{Kind: KindCaptureInstance, Name: inst.Name, HeldBytes: inst.ChangeTableBytes, UnreadSeconds: -1,
+	h := Holder{Kind: KindCaptureInstance, Name: inst.Name, HeldBytes: inst.ChangeTableBytes, UnreadSeconds: -1, LeftSeconds: -1,
 		Owners: owners, Hermod: len(owners) > 0,
 		Facts: []Fact{{"Table", inst.Schema + "." + inst.Table}}}
 	if len(owners) > 0 {
