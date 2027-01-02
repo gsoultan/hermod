@@ -24,6 +24,7 @@ import (
 	"github.com/go-mysql-org/go-mysql/replication"
 	_ "github.com/gsoultan/hermod/pkg/infra/mysqldriver"
 	_ "github.com/gsoultan/hermod/pkg/infra/pgdriver"
+	_ "github.com/sijms/go-ora/v2"
 )
 
 // Run with a real server started with wal_level=logical:
@@ -172,5 +173,31 @@ func TestWatcherScansARealDatabase(t *testing.T) {
 	}
 	if r.Engine != EnginePostgres || len(r.Notes) == 0 {
 		t.Fatalf("report %+v", r)
+	}
+}
+
+// Oracle: the user needs the grants in docs/oracle-cdc.md, and
+// CDCWATCH_ORACLE_STATE names the state the archive area is in
+// (reading, filling, full or off), because only a DBA can bring it there.
+func TestOracleArchiveAreaOnARealDatabase(t *testing.T) {
+	dsn := os.Getenv("CDCWATCH_ORACLE_DSN")
+	if dsn == "" {
+		t.Skip("CDCWATCH_ORACLE_DSN not set")
+	}
+	r, err := checkDatabase(t.Context(), "oracle", dsn, Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range r.Holders {
+		t.Logf("%s %s %s alert=%v held=%s of %s\n  %s\n  fix: %s\n  caution: %s\n  %v", h.Name, h.State, h.Status, h.Alert,
+			bytesText(h.HeldBytes), bytesText(h.LimitBytes), h.Reason, h.Fix, h.Caution, h.Facts)
+	}
+	t.Logf("limited: %q notes: %v", r.Limited, r.Notes)
+	want := os.Getenv("CDCWATCH_ORACLE_STATE")
+	if want == "" {
+		return
+	}
+	if r.Limited != "" || len(r.Holders) == 0 || string(r.Holders[0].State) != want {
+		t.Fatalf("want state %q with nothing hidden, got %+v", want, r)
 	}
 }

@@ -43,6 +43,15 @@ var descriptions = map[string]string{
 		`branch: use the label as the edge's source_handle, plus "unsure" below the threshold.`,
 	"approval": `Human approval gate: pauses the record until someone approves or rejects it. Branches: "approved", "rejected". config: {"brief":"{{.summary}}"}, ` +
 		`a template shown to the person deciding.`,
+	"browser_robot": `Works a website in a headless browser, for systems that have no API. config: {"mode":"steps|goal",` +
+		`"allowedHosts":["erp.example.com"],"startUrl":"https://erp.example.com/login","steps":[{"action":` +
+		`"goto|click|fill|select|press|wait|read|read_table|screenshot","selector":"<CSS selector, never a template>",` +
+		`"text":"<only the element showing this>","value":"a template over the record","url","key":"Enter","as":"<field ` +
+		`for read and read_table>","submit":true}],"requireApproval":true,"screenshots":"steps|last|none","timeout":"2m"}. ` +
+		`Passwords go in a fill step's value as {{secret(\"NAME\")}}. Mark the click that sends the form with submit: the ` +
+		`robot pauses there for human approval unless requireApproval is false. Mode goal needs "goal","provider","model",` +
+		`"apiKey" and lets a model pick the actions after the steps, which then only sign in; its answer is in ` +
+		`browser_robot_answer. Prefer api_lookup or a source when the system has an API. Branches: "done", "rejected".`,
 	"circuit_breaker": "Stops the flow after repeated downstream failures and resumes after a cool-down.",
 	"collect":         "Fan-in: waits for every item of an earlier fan-out and continues once all have arrived.",
 	"condition": `If/else. config: {"field":"amount","operator":"gt","value":"100"} or {"conditions":[...]}. ` +

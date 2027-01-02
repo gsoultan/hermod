@@ -17,6 +17,7 @@ const kindWords: Record<CdcKind, string> = {
   capture_instance: 'Capture instance',
   binlog_reader: 'Binlog reader',
   binlog_retention: 'Binlog retention',
+  archive_area: 'Archived redo',
   oplog: 'Oplog',
   redo_logs: 'Redo logs',
   flow_place: 'Where a flow reads on',
@@ -31,6 +32,9 @@ const stateWords: Record<CdcState, string> = {
   lost: 'Lost',
   stopped: 'Stopped',
   other: 'Other reader',
+  filling: 'Filling up',
+  full: 'Cannot be written',
+  off: 'Off',
 }
 
 const ledes: Record<CdcEngine, string> = {
@@ -38,7 +42,7 @@ const ledes: Record<CdcEngine, string> = {
   sqlserver: "SQL Server's capture job and the capture instances it fills. While the job is stopped, the transaction log cannot be reused and keeps growing.",
   mysql: 'Who reads the binary log, and how long MySQL keeps it. MySQL deletes binlog by age, not per reader, so a stopped reader does not fill the disk; how long binlog is kept does. A flow stopped for longer than that loses its place.',
   mongodb: 'How far back the oplog reaches, and where each flow goes on reading in it. MongoDB drops the oldest changes to make room, whether or not they were read, so a flow stopped for too long loses its place.',
-  oracle: 'How far back the redo logs reach, and where each LogMiner flow goes on reading in them. A backup job usually deletes archived redo whether or not it was read, so a flow stopped for too long loses its place.',
+  oracle: 'Where Oracle keeps the redo LogMiner reads, how far back it reaches, and where each flow goes on reading in it. When that place is full, every change on the database waits. A backup job usually deletes archived redo whether or not it was read, so a flow stopped for too long loses its place.',
 }
 
 const heldWords: Partial<Record<CdcEngine, string>> = {
@@ -55,6 +59,11 @@ function stateWord(h: CdcHolder): string {
 const wrap = { overflowWrap: 'anywhere' } as const
 
 function who(h: CdcHolder): string {
+  // Oracle archives redo for recovery; LogMiner flows only read it.
+  if (h.kind === 'archive_area') {
+    const readers = [...new Set((h.owners ?? []).map((o) => o.workflow_name).filter(Boolean))]
+    return readers.length ? `Read by ${readers.join(', ')}` : 'No flow reads it yet'
+  }
   if (!h.hermod) return h.client ? `Not Hermod · ${h.client}` : 'Not Hermod'
   if (h.orphan) return 'Hermod · left behind'
   const flows = (h.owners ?? []).map((o) => o.workflow_name).filter(Boolean)
@@ -66,11 +75,11 @@ function Held({ h }: { h: CdcHolder }) {
   const pct = h.limit_bytes > 0 ? Math.min(100, (h.held_bytes / h.limit_bytes) * 100) : 0
   return (
     <Box w={{ base: '100%', sm: 180 }} style={{ flex: 'none' }}>
-      <Text size="sm"><b>{bytesText(h.held_bytes)}</b> held</Text>
+      <Text size="sm"><b>{bytesText(h.held_bytes)}</b> {h.kind === 'archive_area' ? 'used' : 'held'}</Text>
       {h.limit_bytes > 0 && (
         <>
           <Progress value={Math.max(pct, 2)} color={statusLook[h.status].color} size="sm" my={4} aria-label={`${Math.round(pct)}% of the limit`} />
-          <Text size="xs" c="dimmed">of {bytesText(h.limit_bytes)} before it is dropped</Text>
+          <Text size="xs" c="dimmed">of {bytesText(h.limit_bytes)}{h.kind === 'archive_area' ? '' : ' before it is dropped'}</Text>
         </>
       )}
     </Box>
@@ -164,7 +173,7 @@ function Summary({ entry }: { entry: CdcEntry }) {
   )
   const held = heldWords[entry.engine]
   // MongoDB and Oracle keep nothing for a reader, so nothing there can be
-  // unread; and Oracle's redo is not measured.
+  // unread; and Oracle's one size is on its row.
   const tiles = [
     entry.engine !== 'mongodb' && entry.engine !== 'oracle' && tile(r.unread, 'nobody reads', r.unread > 0 ? 'red' : undefined),
     tile(r.behind, 'behind', r.behind > 0 ? 'orange' : undefined),
@@ -185,7 +194,9 @@ function Report({ entry }: { entry: CdcEntry }) {
       <Summary entry={entry} />
       {r.limited && <Alert color="gray" title="Some of it was hidden from Hermod">{r.limited}</Alert>}
       {r.holders.length === 0 ? (
-        <Text size="sm" c="dimmed">Nothing on this database keeps change log for a reader.</Text>
+        // An Oracle report with nothing in it is one Hermod was not allowed
+        // to read, which the notice above says.
+        entry.engine !== 'oracle' && <Text size="sm" c="dimmed">Nothing on this database keeps change log for a reader.</Text>
       ) : (
         <Accordion variant="separated" radius="md" multiple defaultValue={firstProblem ? [firstProblem.name] : []} chevronPosition="right">
           {r.holders.map((h) => (

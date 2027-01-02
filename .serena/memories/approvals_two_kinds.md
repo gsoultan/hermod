@@ -22,5 +22,7 @@ Releases page still shows its own Waiting-for-you cards (ReleaseCard, WaitingRow
 exported and reused). The promote dialog's sent screen says who approves where, and links an admin
 who may decide from here straight to Approvals.
 
-`ListApprovals` pages count from 1 like every other list. It used to skip `page*limit`, so the page
-was empty until more than 30 waited; page tests against a mocked API could not see it.
+Besides the Approval step, an AI agent's write and a Browser Robot's submit are held messages
+([browser_robot_step](browser_robot_step.md)). `ListApprovals` counts pages from 1, in SQL and MongoDB. It used
+to skip `page*limit`, so the page was empty until more than 30 waited; page tests against a mocked
+API could not see it.

@@ -68,6 +68,8 @@ find a claim that outruns the code, fix the claim.
   concat crash to write around.
 - [Short Link step](short_link_step.md) — makes links on a short server through short-sdk; what the
   request id is made of, and why a preview makes none.
+- [Browser Robot step](browser_robot_step.md) — drives Chrome over DevTools; approval means
+  starting again, why a selector takes no tokens, and where its pictures are kept.
 - [Redis Lookup and Redis Set](redis_set_and_lookup.md) — both writers share
   `pkg/infra/rediskv`; a key whose token is missing is refused, NX is SET-only,
   and a batch goes out in one MULTI. All Redis access is on caduceus's `redis` client
@@ -299,6 +301,8 @@ find a claim that outruns the code, fix the claim.
   cost was O(N²): 5.64 GB for a 4000-line order, now 8.41 MB. Also: two different nodes are called foreach, `transType` cannot tell
   them apart, and the settings modal's hand-written node-type list left nine node
   types with no editor at all.
+- [Sources that poll](polling_sources.md) — which sources have no change log reader, what `use_cdc`
+  off really means for them, what they miss, and the unordered first poll.
 - [Watermark-on-read in the polling sources](watermark_on_read_api_sources.md)
   — all eleven fixed via `pkg/infra/ackwatermark`; `googleanalytics` is a false
   positive on an exemption list with a staleness check. A grep found eight of

@@ -41,6 +41,7 @@ import { ConditionNode } from '../nodes/ConditionNode';
 import { ApprovalNode } from '../nodes/ApprovalNode';
 import { AIClassifyNode } from '../nodes/AIClassifyNode';
 import { AIAgentNode } from '../nodes/AIAgentNode';
+import { BrowserRobotNode } from '../nodes/BrowserRobotNode';
 import { SubflowCallNode, SubflowInputNode, SubflowReturnNode } from '../nodes/SubflowNodes';
 
 /**
@@ -70,6 +71,7 @@ export const canvasNodeTypes = {
   note: NoteNode,
   ai_classify: AIClassifyNode,
   ai_agent: AIAgentNode,
+  browser_robot: BrowserRobotNode,
   ml_recommend_build: TransformationNode,
   call_subflow: SubflowCallNode,
   subflow_input: SubflowInputNode,

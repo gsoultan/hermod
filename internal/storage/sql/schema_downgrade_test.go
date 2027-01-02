@@ -271,6 +271,9 @@ import (
 // writes it, and its rows read as steps without one, which the Runs tab
 // already shows as the error text.
 //
+// message_trace_steps.pictures, what a browser robot saw, left it alone for
+// the same reason: nullable, and an older binary neither selects nor writes it.
+//
 // workflow_errors, the problems Activity › Errors lists, left it alone as
 // well: it is a new table an older binary never reads or writes, and it is a
 // summary of failures whose messages live elsewhere (dead letters, runs).
@@ -282,7 +285,7 @@ import (
 // and it runs the workflow by dead_letters, which the editor keeps true for
 // "pause". So after a rollback a paused workflow parks failures instead of
 // pausing, and its banner is not shown, until the newer binary returns.
-const knownSchemaFingerprint = "581465ca188f4eed9f98b30f5403d756a17de0daf85e32cf3423078cfb1d5aa4"
+const knownSchemaFingerprint = "431762de34394d028a753c3a620d0faef7c0ecd43ded55af54ee8e34e46ce5b1"
 
 func TestSchemaVersionIsReconsideredWhenTheSchemaChanges(t *testing.T) {
 	if got := SchemaFingerprint(); got != knownSchemaFingerprint {

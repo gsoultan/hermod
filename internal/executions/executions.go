@@ -31,8 +31,9 @@ const (
 	StatusSucceeded = "succeeded"
 	// StatusFailed: at least one step recorded an error.
 	StatusFailed = "failed"
-	// StatusWaiting: nothing failed and the run's last step is an approval,
-	// so the message is held until someone decides.
+	// StatusWaiting: nothing failed and the run's last step is an approval, or
+	// one that asked for one part-way, so the message is held until someone
+	// decides.
 	StatusWaiting = "waiting"
 )
 
@@ -48,6 +49,8 @@ type Step struct {
 	AI usage.Usage `json:"ai"`
 	// Output is the message as the step left it; only on a single run.
 	Output map[string]any `json:"output,omitempty"`
+	// Pictures are what the step saw on a screen; only on a single run.
+	Pictures []hermod.Picture `json:"pictures,omitempty"`
 	// Wait is how long the step waited its turn for a connection, and
 	// behind whom; nil when it did not wait. Waiting is not failing.
 	Wait *Wait `json:"wait,omitempty"`
@@ -145,6 +148,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 		}
 		if withOutput {
 			step.Output = s.After
+			step.Pictures = s.Pictures
 		}
 		if s.Wait != nil {
 			step.Wait = waitOf(s.Wait)
@@ -161,7 +165,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 	if !start.IsZero() {
 		ex.DurationMs = end.Sub(start).Milliseconds()
 	}
-	ex.Status = status(ex)
+	ex.Status = status(ex, len(steps) > 0 && asksApproval(steps[len(steps)-1]))
 	return ex
 }
 
@@ -243,11 +247,27 @@ func index(wf storage.Workflow) (map[string]storage.WorkflowNode, map[string][]s
 	return nodes, preds
 }
 
-func status(ex Execution) string {
+// asksApproval reports whether s left the message held for a person, as a step
+// that asks part-way through its own work (ai_agent, browser_robot) says in
+// the report it puts on the message.
+func asksApproval(s hermod.TraceStep) bool {
+	// A change event keeps the step's fields in its row.
+	row, _ := s.After["after"].(map[string]any)
+	for _, fields := range []map[string]any{s.After, row} {
+		for _, v := range fields {
+			if r, ok := v.(map[string]any); ok && r["status"] == "awaiting_approval" && r["entries"] != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func status(ex Execution, held bool) string {
 	switch {
 	case ex.ErrorCount > 0:
 		return StatusFailed
-	case len(ex.Steps) > 0 && ex.Steps[len(ex.Steps)-1].NodeType == "approval":
+	case len(ex.Steps) > 0 && (ex.Steps[len(ex.Steps)-1].NodeType == "approval" || held):
 		return StatusWaiting
 	default:
 		return StatusSucceeded

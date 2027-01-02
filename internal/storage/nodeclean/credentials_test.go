@@ -36,6 +36,31 @@ func typedFields(nodes []storage.WorkflowNode) []string {
 	return out
 }
 
+// A browser robot's password is in the step that types it, among steps that
+// type ordinary values.
+func TestAPasswordARobotTypesIsFoundAndReplaced(t *testing.T) {
+	list := []any{
+		map[string]any{"action": "fill", "selector": "#user", "value": "erp-bot"},
+		map[string]any{"action": "fill", "selector": `input[name="Password"]`, "value": "pw9"},
+		map[string]any{"action": "fill", "selector": "#pwd", "value": "{{secret.PW}}"},
+		map[string]any{"action": "click", "selector": "#forgot-password", "value": "x"},
+	}
+	text, _ := json.Marshal(list)
+	for name, steps := range map[string]any{"list": list, "text": string(text)} {
+		nodes := []storage.WorkflowNode{{ID: "n1", Type: "browser_robot", Config: map[string]any{"steps": steps, "apiKey": "sk-9"}}}
+		if got := strings.Join(typedFields(nodes), " "); got != "apiKey=sk-9 steps.step 2 password=pw9" {
+			t.Errorf("%s: found %s", name, got)
+		}
+		out, _ := json.Marshal(nodeclean.Rewrite(nodes, func(nodeclean.Credential) string { return "[REDACTED]" })[0].Config)
+		if strings.Contains(string(out), "pw9") || !strings.Contains(string(out), "erp-bot") {
+			t.Errorf("%s: kept %s", name, out)
+		}
+		if before, _ := json.Marshal(nodes[0].Config); !strings.Contains(string(before), "pw9") {
+			t.Errorf("%s: the nodes passed in were changed", name)
+		}
+	}
+}
+
 func TestTypedCredentialsAreFoundOnTheStepsThatReadThem(t *testing.T) {
 	nodes := []storage.WorkflowNode{
 		step("api_lookup", map[string]any{"authType": "basic", "username": "apiuser", "password": "pw1",

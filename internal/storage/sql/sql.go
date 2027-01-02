@@ -3172,18 +3172,26 @@ func (s *sqlStorage) RecordTraceStep(ctx context.Context, workflowID, messageID 
 		}
 	}
 
+	// NULL for a step that saw no screen, which is nearly every step.
+	var picData any
+	if len(step.Pictures) > 0 {
+		if b, err := json.Marshal(step.Pictures); err == nil {
+			picData = string(b)
+		}
+	}
+
 	exec := func() error {
 		if s.traceStepsKeepsLegacyID {
 			// The column survived the narrowing and is NOT NULL, so it still
 			// needs a value; nothing reads it.
 			if _, err := s.exec(ctx, s.queries.get(QueryRecordTraceStepLegacyID),
 				uuid.New().String(), messageID, workflowID, step.NodeID, step.Timestamp,
-				step.Duration.Milliseconds(), afterHash, afterBlob, step.Error, waitData, diagData); err != nil {
+				step.Duration.Milliseconds(), afterHash, afterBlob, step.Error, waitData, diagData, picData); err != nil {
 				return err
 			}
 		} else if _, err := s.exec(ctx, s.queries.get(QueryRecordTraceStep),
 			messageID, workflowID, step.NodeID, step.Timestamp,
-			step.Duration.Milliseconds(), afterHash, afterBlob, step.Error, waitData, diagData); err != nil {
+			step.Duration.Milliseconds(), afterHash, afterBlob, step.Error, waitData, diagData, picData); err != nil {
 			return err
 		}
 
@@ -3226,11 +3234,11 @@ func (s *sqlStorage) GetMessageTrace(ctx context.Context, workflowID, messageID 
 	carriers := make(map[string]map[string]any, 8)
 	for rows.Next() {
 		var step hermod.TraceStep
-		var afterStr, errorStr, waitStr, diagStr sql.NullString
+		var afterStr, errorStr, waitStr, diagStr, picStr sql.NullString
 		var afterHash, afterBlob []byte
 		var durationMs sql.NullInt64
 		if err := rows.Scan(&step.NodeID, &step.Timestamp, &durationMs,
-			&afterStr, &afterHash, &afterBlob, &errorStr, &waitStr, &diagStr); err != nil {
+			&afterStr, &afterHash, &afterBlob, &errorStr, &waitStr, &diagStr, &picStr); err != nil {
 			return storage.MessageTrace{}, err
 		}
 		if diagStr.Valid && diagStr.String != "" {
@@ -3238,6 +3246,9 @@ func (s *sqlStorage) GetMessageTrace(ctx context.Context, workflowID, messageID 
 			if json.Unmarshal([]byte(diagStr.String), &d) == nil {
 				step.Diagnosis = &d
 			}
+		}
+		if picStr.Valid && picStr.String != "" {
+			_ = json.Unmarshal([]byte(picStr.String), &step.Pictures)
 		}
 		if waitStr.Valid && waitStr.String != "" {
 			var w hermod.StepWait

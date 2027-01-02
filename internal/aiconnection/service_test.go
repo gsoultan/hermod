@@ -142,8 +142,10 @@ func TestUsesFindsEveryPlaceAStepNamesAConnection(t *testing.T) {
 		node("3", "ai_agent", map[string]any{"tools": `[{"kind":"ai_retrieve","config":{"connection":"d"}}]`}),
 		{ID: "4", Type: "ai_classify", Config: map[string]any{"connection": "e"}},
 		node("5", "http_request", map[string]any{"connection": "not an AI step"}),
+		{ID: "6", Type: "browser_robot", Config: map[string]any{"mode": "goal", "connection": "f"}},
+		{ID: "7", Type: "browser_robot", Config: map[string]any{"mode": "steps", "connection": "left from goal mode, asks no model"}},
 	}}
-	if got, want := Uses(wf), []string{"a", "b", "c", "d", "e"}; !slices.Equal(got, want) {
+	if got, want := Uses(wf), []string{"a", "b", "c", "d", "e", "f"}; !slices.Equal(got, want) {
 		t.Fatalf("Uses = %v, want %v", got, want)
 	}
 }

@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/api'
 import { AgentRunDetails } from '@/components/workflow/AgentTranscript/AgentRunDetails'
+import { RobotRunDetails } from '@/components/workflow/RobotRun/RobotRunDetails'
+import { withoutRobotState } from '@/components/workflow/RobotRun/robotRun'
 import { 
   ActionIcon, Alert, Badge, Box, Button, Checkbox, Group, Modal, Paper, Pagination, Select, Stack, Table, Text, Textarea, TextInput, Tooltip, VisuallyHidden 
 } from '@mantine/core'
@@ -174,7 +176,7 @@ export function ApprovalsPage() {
           <Paper withBorder radius={12}>
             <EmptyState
               title={status === 'pending' && !search && !workflowId ? 'Nothing is waiting for approval' : 'No approvals match'}
-              detail="Messages paused at an Approval step, and tool calls an AI agent step wants to make, wait here for a decision."
+              detail="Messages paused at an Approval step, tool calls an AI agent wants to make, and forms a browser robot wants to submit, wait here for a decision."
             />
           </Paper>
         ) : (
@@ -268,13 +270,14 @@ export function ApprovalsPage() {
                 </Paper>
               )}
               <AgentRunDetails data={details.data} />
+              <RobotRunDetails data={details.data} />
               <Paper withBorder p="sm" radius="md">
                 <Text size="xs" fw={800} c="dimmed" mb={4}>Metadata</Text>
                 <pre style={{ margin: 0, maxHeight: 180, overflow: 'auto' }}>{JSON.stringify(details.metadata || {}, null, 2)}</pre>
               </Paper>
               <Paper withBorder p="sm" radius="md">
                 <Text size="xs" fw={800} c="dimmed" mb={4}>Data</Text>
-                <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(details.data || {}, null, 2)}</pre>
+                <pre style={{ margin: 0, maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(withoutRobotState(details.data), null, 2)}</pre>
               </Paper>
 
               {details.form_definition?.fields && (

@@ -121,6 +121,7 @@ enforcing the rule, and steps that name a saved connection fail until they are g
 | `ai_retrieve` | Embeds a query and returns the `topK` closest documents from pgvector or Pinecone. |
 | `mimir_ask` | Asks a [mimir-server](https://github.com/gsoultan/mimir-server) document collection a question about the record and writes the answer with the passages it cites, or the passages alone. It takes the server's own `url`, `apiKey` and `collection` rather than the AI connection; see [Ask documents](ml.md#ask-documents-node). |
 | `ai_agent` | Pursues a goal with a bounded loop over the tools it is given (see below). |
+| `browser_robot` | Works on a website that has no API, by fixed steps or by a model with a goal; what it submits waits for approval. See [Browser robots](browser-robots.md). |
 
 Summarize and Translate used to add an `ai_prompt` node with a preset prompt. Nodes saved that way are still
 `ai_prompt` nodes and keep working.

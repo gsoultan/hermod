@@ -102,6 +102,7 @@ type stepWaitSlot struct {
 	waited bool
 	// selfRead is set once the step's own plan has been asked for.
 	selfRead bool
+	pictures []Picture
 }
 
 type stepWaitKey struct{}

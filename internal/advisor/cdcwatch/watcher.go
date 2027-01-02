@@ -412,7 +412,7 @@ func (w *Watcher) alertChanges(ctx context.Context, e Entry) {
 		if key != e.Key {
 			continue
 		}
-		if _, still := current[id]; !still {
+		if _, still := current[id]; !still && e.Report.judged(name) {
 			delete(w.alerted, id)
 			if h, gone := lost[id]; gone {
 				out = append(out, send{"ERROR", Headline(label, h), w.alertBody(ctx, e, h)})
@@ -449,6 +449,10 @@ func Headline(label string, h Holder) string {
 		return placeHeadline(h)
 	case h.Kind == KindCaptureJob && h.State == StateStopped:
 		return label + ": the SQL Server capture job is not running"
+	case h.State == StateFilling:
+		return fmt.Sprintf("%s: the Oracle archive area is %d%% full", label, percentOf(h.HeldBytes, h.LimitBytes))
+	case h.State == StateFull:
+		return label + ": Oracle cannot write its archived redo"
 	case h.State == StateLost:
 		return fmt.Sprintf("%s: replication slot %q can no longer be read", label, h.Name)
 	case h.State == StateBehind && h.BlockedBy != nil:

@@ -1,5 +1,7 @@
 import { apiFetch } from '@/api'
 import { requestJson } from '@/lib/executions'
+import { pollsForRows } from '@/lib/polling'
+import { sourceUsesCDC } from '@/lib/sourceCdc'
 import type { Tone } from '@/components/rows'
 
 /** cdcwatch.Engine */
@@ -7,9 +9,9 @@ export type CdcEngine = 'postgres' | 'sqlserver' | 'mysql' | 'mongodb' | 'oracle
 /** cdcwatch.Status */
 export type CdcStatus = 'ok' | 'warn' | 'err'
 /** cdcwatch.Kind */
-export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'oplog' | 'redo_logs' | 'flow_place'
+export type CdcKind = 'logical_slot' | 'physical_slot' | 'capture_job' | 'capture_instance' | 'binlog_reader' | 'binlog_retention' | 'oplog' | 'archive_area' | 'redo_logs' | 'flow_place'
 /** cdcwatch.State */
-export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'at_risk' | 'lost' | 'stopped' | 'other'
+export type CdcState = 'reading' | 'idle' | 'unread' | 'behind' | 'at_risk' | 'lost' | 'stopped' | 'other' | 'filling' | 'full' | 'off'
 
 export interface CdcOwner { source_id: string; source_name: string; workflow_id?: string; workflow_name?: string; active: boolean }
 
@@ -96,10 +98,14 @@ export async function saveCdcWatchSettings(s: CdcWatchSettings): Promise<void> {
   await apiFetch('/api/cdc-watch/settings', { method: 'PUT', body: JSON.stringify(s), headers: { 'Content-Type': 'application/json' } })
 }
 
-const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql', mongodb: 'mongodb', oracle: 'oracle' }
+const engines: Record<string, CdcEngine> = { postgres: 'postgres', mssql: 'sqlserver', mysql: 'mysql', mariadb: 'mysql', mongodb: 'mongodb' }
 
-/** The engine the watch checks a source type with, or null for one it cannot. */
-export function cdcEngineOf(sourceType?: string): CdcEngine | null {
+/**
+ * The engine the watch checks a source with, or null for one it cannot.
+ * Oracle counts only when it reads the redo logs with LogMiner.
+ */
+export function cdcEngineOf(sourceType?: string, config?: Record<string, unknown>): CdcEngine | null {
+  if (sourceType === 'oracle') return sourceUsesCDC({ config }) && !pollsForRows({ type: 'oracle', config }) ? 'oracle' : null
   return (sourceType && engines[sourceType]) || null
 }
 
@@ -141,10 +147,17 @@ export function databaseLabel(e: CdcEntry): string {
   return names.join(' / ')
 }
 
+/** cdcwatch.percentOf: rounded down, so 100% is only said of something full. */
+function percentFull(h: CdcHolder): number {
+  return h.limit_bytes > 0 ? Math.floor((h.held_bytes / h.limit_bytes) * 100) : 0
+}
+
 /** cdcwatch.Headline: the alert's title and the Home row say the same. */
 export function headline(label: string, h: CdcHolder): string {
   if (h.kind === 'flow_place') return placeHeadline(h)
   if (h.kind === 'capture_job' && h.state === 'stopped') return `${label}: the SQL Server capture job is not running`
+  if (h.state === 'filling') return `${label}: the Oracle archive area is ${percentFull(h)}% full`
+  if (h.state === 'full') return `${label}: Oracle cannot write its archived redo`
   if (h.state === 'lost') return `${label}: replication slot "${h.name}" can no longer be read`
   if (h.state === 'behind' && h.blocked_by) return `${label}: an open transaction keeps ${bytesText(Math.max(h.held_bytes, 0))} of change log`
   if (h.state === 'behind') return `${label}: "${h.name}" is behind, holding ${bytesText(Math.max(h.held_bytes, 0))} of change log`
@@ -192,6 +205,8 @@ export function cdcBadge(e?: CdcEntry): { tone: Tone; label: string } | null {
   if (found.length === 0) return null
   const tone: Tone = found.some((h) => h.status === 'err') ? 'err' : 'warn'
   if (found.some((h) => h.kind === 'capture_job' && h.state === 'stopped')) return { tone, label: 'Capture job stopped' }
+  if (found.some((h) => h.state === 'full')) return { tone, label: 'Archive area full' }
+  if (found.some((h) => h.state === 'filling')) return { tone, label: 'Archive area filling up' }
   if (found.some((h) => h.state === 'lost')) return { tone, label: 'Change log lost' }
   if (found.some((h) => h.state === 'at_risk')) return { tone, label: 'Unread changes at risk' }
   const unread = found.filter((h) => h.state === 'unread').length

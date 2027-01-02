@@ -64,6 +64,8 @@ export interface ExecutionStep {
   ai?: AIUsage
   /** The message as the step left it. Only on a single run, never in the list. */
   output?: Record<string, unknown>
+  /** What the step saw on screen, for a browser robot. Only on a single run. */
+  pictures?: { label: string; image: string }[]
 }
 
 /** One run of a workflow (executions.Execution). */

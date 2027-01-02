@@ -9,6 +9,7 @@ import {
 } from '@tabler/icons-react';
 import { formatDateTime } from '@/utils/dateUtils';
 import { AgentRunDetails } from '@/components/workflow/AgentTranscript/AgentRunDetails';
+import { RobotRunDetails } from '@/components/workflow/RobotRun/RobotRunDetails';
 import { FillScrollArea } from '@/components/common/FillScrollArea';
 
 interface DebugEvent {
@@ -132,6 +133,7 @@ export function WorkflowDebugger({ workflowId }: { workflowId: string }) {
                     <Text size="xs" c="dimmed">Message ID: <Code>{ev.msg_id}</Code></Text>
 
                     {ev.data && <AgentRunDetails data={ev.data} />}
+                    {ev.data && <RobotRunDetails data={ev.data} />}
 
                     {ev.data && (
                       <Box>

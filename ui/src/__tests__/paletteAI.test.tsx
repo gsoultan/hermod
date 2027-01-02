@@ -29,6 +29,7 @@ describe('the AI palette category', () => {
       ['AI Extract', 'transformation', 'ai_extract'],
       ['AI Classify', 'ai_classify', 'ai_classify'],
       ['AI Agent', 'ai_agent', 'ai_agent'],
+      ['Browser Robot', 'browser_robot', 'browser_robot'],
       ['Summarize', 'transformation', 'ai_summarize'],
       ['Translate', 'transformation', 'ai_translate'],
       ['AI Embed', 'transformation', 'ai_embed'],

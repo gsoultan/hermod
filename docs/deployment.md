@@ -12,6 +12,7 @@ them and promoting workflows from one to the other.
 - **Health Checks**: Sources and Sinks implement a `Ping` method. The `Engine` performs pre-flight checks using `Ping` before starting.
 - **Startup Resilience**: Hermod is designed to be resilient to initial infrastructure failures. If the primary storage backend is unavailable at startup, the process will continue to run and retry the connection periodically until successful, enabling automatic recovery in orchestrated environments.
 - **Persistence**: For production use cases requiring absolute durability, use the `file_buffer` option. This ensures that even if the process crashes, messages read from the source but not yet written to the sink are persisted on disk.
+- **Browser robots**: a worker that runs [Browser Robot](browser-robots.md) steps needs Chrome beside it. Hermod's image has none; run a headless Chrome container and set `HERMOD_BROWSER_URL`. Keep its DevTools port private.
 - **Graceful Shutdown**: The `Engine.Start` method respects the provided `context.Context`. When the context is cancelled, the engine will stop reading from the source, signal the buffer to close, and wait for all pending messages in the buffer to be written to the sink before exiting. This ensures no data loss during normal shutdown procedures.
 
 ### SQLite busy/locked handling

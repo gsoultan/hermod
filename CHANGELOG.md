@@ -7,6 +7,26 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 
 ## [Unreleased]
 
+### Added — Browser Robot: work on a website that has no API
+
+- **A new Browser Robot step** (AI group) opens a website in its own browser for each record, signs in, fills in
+  forms and reads values or tables back into the record. Write the steps, or import a recording from Chrome's Recorder.
+- **Or give it a goal** and let an AI model decide each action, within the websites you list.
+- **It asks before it submits.** The record waits under Approvals with a picture of the page and the values
+  filled in; **Rejected** is a way out of its own. Nothing is sent twice by a retry.
+- **The Runs tab shows pictures** of what the robot saw at each step. Passwords are kept in the vhost's secrets and masked.
+- The worker needs Chrome, or a headless Chrome container at `HERMOD_BROWSER_URL`. See
+  [docs/browser-robots.md](docs/browser-robots.md).
+
+### Fixed — held messages were missing from the Approvals page
+
+- **Approvals → Held messages showed nothing** until more than a page was waiting, because the list skipped its first
+  page. The count beside it was right.
+- **Secrets were empty after an approval.** A flow that went on after an approval did not know its virtual host, so
+  `{{secret.NAME}}` in a later step found nothing.
+- **Runs after an approval are in the run history**, and a run an AI agent or a robot holds shows as Waiting.
+- **Run history worked only after a restart on a new install.** It is now kept from the moment setup ends.
+
 ### Fixed — the security gate sometimes lost its CI runner
 
 - The vulnerability scan ran twice in the same job, and the second run had no memory or time
@@ -120,6 +140,26 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - The metric was declared but always empty. It now shows, per workflow and slot, the WAL written
   since the position the flow last confirmed. The series goes away while the source cannot be
   reached and when the flow stops, so an old number never looks current.
+
+### Added — a warning before Oracle's archive space runs out, and what polling sources miss
+
+- **Hermod warns when the place Oracle archives redo to is filling up**, for sources that use
+  LogMiner: at 85% and 97% full, on Home, in Connections, on the source's Diagnosis tab and in the
+  notification channels, with the command to make it larger and when it fills at the last day's
+  pace. A full area stops the whole database, and Hermod recognises that too, although Oracle then
+  refuses its login. Grant `SELECT` on `V_$RECOVERY_FILE_DEST` and `V_$ARCHIVE_DEST` for it;
+  without them the Diagnosis tab names what is missing. See [docs/oracle-cdc.md](docs/oracle-cdc.md).
+- **Sources that poll say what they can miss** on their form and Diagnosis tab: MariaDB, YugabyteDB,
+  DB2, Cassandra, ScyllaDB, SQLite, ClickHouse, and Oracle without LogMiner.
+
+### Fixed — the ID field of a polling source was hidden while it was needed
+
+- **The Incremental ID Field and Poll Interval now show while change capture is on.** On every
+  polling source but Oracle the form showed them only when it was switched off, when nothing reads
+  them, so a source made in the form had no ID field and read the same row over and over. Open such
+  a source and set the field.
+- **The setup notes of MariaDB, YugabyteDB, Cassandra, ScyllaDB and ClickHouse** asked for or named a
+  binlog, a replication slot, a CDC log table or an engine that these sources never read.
 
 ### Added — Short Link: shorten an address in a workflow
 

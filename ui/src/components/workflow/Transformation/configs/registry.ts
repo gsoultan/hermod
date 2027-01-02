@@ -41,6 +41,7 @@ import { AIClassifyConfig } from './ai/AIClassifyConfig'
 import { AIRetrieveConfig } from './ai-retrieve/AIRetrieveConfig'
 import { MimirAskConfig } from './ai-retrieve/MimirAskConfig'
 import { AIAgentConfig } from './ai-agent/AIAgentConfig'
+import { BrowserRobotConfig } from './browser-robot/BrowserRobotConfig'
 // machine learning
 import { MLPredictConfig } from './ml/MLPredictConfig'
 import { MLFeedbackConfig } from './ml/MLFeedbackConfig'
@@ -264,6 +265,7 @@ export const NODE_TYPE_CONFIGS: Record<string, ConfigComponent> = {
   validator: ValidatorConfig,
   ai_classify: AIClassifyConfig,
   ai_agent: AIAgentConfig,
+  browser_robot: BrowserRobotConfig,
   explode: ExplodeConfig,
   ml_recommend_build: MLRecommendBuildConfig,
 }

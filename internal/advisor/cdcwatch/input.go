@@ -51,6 +51,8 @@ type Owners struct {
 	// Users maps a lowercased MySQL user to the Hermod sources that read
 	// the binlog as that user.
 	Users map[string][]Owner
+	// LogMiner are the Oracle sources that read the redo logs.
+	LogMiner []Owner
 	// Places are where the flows that read this MySQL, MongoDB or Oracle
 	// server go on reading.
 	Places []SourcePlace
