@@ -24,6 +24,7 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/comm/reply"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/infra/state"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
@@ -196,12 +197,12 @@ func TestUsageAccumulatesInMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := UsageOf(msg)
+	got := usage.Of(msg)
 	if got.Calls != 2 || got.InputTokens != 20 || got.OutputTokens != 10 {
 		t.Fatalf("usage = %+v, want 2 calls, 20 in, 10 out", got)
 	}
-	if v, _ := msg.Metadata()[MetaAIInputTokens]; v != "20" {
-		t.Fatalf("metadata %s = %q", MetaAIInputTokens, v)
+	if v, _ := msg.Metadata()[usage.MetaInputTokens]; v != "20" {
+		t.Fatalf("metadata %s = %q", usage.MetaInputTokens, v)
 	}
 }
 

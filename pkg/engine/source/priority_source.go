@@ -164,6 +164,17 @@ func (s *PrioritySource) GetLag(ctx context.Context) (uint64, error) {
 	return total, nil
 }
 
+// SlotLags lists the replication slots of both wrapped sources.
+func (s *PrioritySource) SlotLags() []hermod.SlotLag {
+	var out []hermod.SlotLag
+	for _, src := range []hermod.Source{s.primary, s.recovery} {
+		if sr, ok := src.(hermod.SlotLagReporter); ok {
+			out = append(out, sr.SlotLags()...)
+		}
+	}
+	return out
+}
+
 // PendingWork reports whether either wrapped source is still owed
 // acknowledgements: a DLQ being drained holds outstanding work just as a primary
 // stream does.

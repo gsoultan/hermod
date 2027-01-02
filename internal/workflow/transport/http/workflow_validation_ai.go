@@ -20,6 +20,7 @@ import (
 
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/workflow/redact"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/answers"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/memory"
 )
 
@@ -73,6 +74,9 @@ func aiNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 			issues = append(issues, retrieveNodeIssues(n)...)
 		}
 		if issue, bad := memoryIssue(n, nodeType); bad {
+			issues = append(issues, issue)
+		}
+		if issue, bad := answerCacheIssue(n, nodeType); bad {
 			issues = append(issues, issue)
 		}
 		if issue, bad := apiKeyIssue(n.ID, str("apiKey"), provider); bad {
@@ -284,6 +288,24 @@ func memoryIssue(n storage.WorkflowNode, nodeType string) (ValidationIssue, bool
 			Severity:       "error",
 			Message:        fmt.Sprintf("AI node '%s' has invalid conversation memory settings: %v.", n.ID, err),
 			Recommendation: `Use {"conversationField": "conversation_id", "maxTurns": 10, "ttl": "24h"}, or turn memory off.`,
+			NodeID:         n.ID,
+		}, true
+	}
+	return ValidationIssue{}, false
+}
+
+// answerCacheIssue reports an answer cache whose time to live does not parse:
+// every message would fail at the node. An agent keeps no answers, so it reads
+// neither setting.
+func answerCacheIssue(n storage.WorkflowNode, nodeType string) (ValidationIssue, bool) {
+	if nodeType == "ai_agent" {
+		return ValidationIssue{}, false
+	}
+	if _, _, err := answers.Parse(n.Config); err != nil {
+		return ValidationIssue{
+			Severity:       "error",
+			Message:        fmt.Sprintf("AI node '%s' has an answer cache it cannot use: %v.", n.ID, err),
+			Recommendation: `Say how long answers are kept as a duration, such as "1h" or "24h", or turn the answer cache off.`,
 			NodeID:         n.ID,
 		}, true
 	}

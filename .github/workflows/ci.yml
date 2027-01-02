@@ -1428,17 +1428,6 @@ jobs:
         # peak affordable.
         run: go test -tags=integration -race -short -count=1 -timeout 30m ./...
 
-      # After the pass above, not in it: these tests delete the binlog and roll
-      # the oplog over, which would take the place away from a source test that
-      # another package runs at the same time on the same server.
-      - name: Test (integration, change log running out)
-        env:
-          CDCWATCH_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
-          CDCWATCH_MONGODB_URI: mongodb://127.0.0.1:27018/?directConnection=true
-        run: >-
-          go test -tags=integration -race -count=1 -timeout 10m
-          -run 'PlaceOnARealServer' ./internal/advisor/cdcwatch/
-
       # The branching load test, which the -short pass above skips: 300
       # concurrent producers into a Postgres CDC source and a RabbitMQ source,
       # through a split and merge of lookups and an HTTP API, out to a Postgres
@@ -1457,6 +1446,17 @@ jobs:
           go test -tags=integration -count=1 -timeout 15m
           -run '^TestBranchingWorkflowUnderConcurrentLoad$'
           ./internal/engine/registry/
+
+      # After the integration pass above, not in it: these tests delete the binlog and roll
+      # the oplog over, which would take the place away from a source test that
+      # another package runs at the same time on the same server.
+      - name: Test (integration, change log running out)
+        env:
+          CDCWATCH_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          CDCWATCH_MONGODB_URI: mongodb://127.0.0.1:27018/?directConnection=true
+        run: >-
+          go test -tags=integration -race -count=1 -timeout 10m
+          -run 'PlaceOnARealServer' ./internal/advisor/cdcwatch/
 
   # The browser E2E job that used to live here is gone, and so is the last spec
   # in it. production_grade.spec.ts was the only one left: its UI half was

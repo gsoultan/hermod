@@ -28,6 +28,9 @@ type pgSlot struct {
 	App       string // application_name of the connected reader
 	WALStatus string // reserved, extended, unreserved, lost; "" before PG 13
 	HeldBytes int64  // WAL kept behind restart_lsn; -1 unknown
+	// UnconfirmedBytes is the WAL its reader has not confirmed yet
+	// (confirmed_flush_lsn); -1 unknown, as for a physical slot.
+	UnconfirmedBytes int64
 	// InactiveSeconds is now() - inactive_since (PG 17+), -1 when the
 	// server does not say.
 	InactiveSeconds float64
@@ -45,6 +48,9 @@ type pgSnapshot struct {
 	// before 18.
 	IdleSlotTimeout time.Duration
 	Slots           []pgSlot
+	// Oldest is the oldest transaction that has written something and is
+	// not over, nil when there is none.
+	Oldest *pgTransaction
 }
 
 // The columns that came later -- wal_status and safe_wal_size (13),
@@ -57,6 +63,8 @@ const pgSlotsSQL = `SELECT s.slot_name::text, s.slot_type::text, coalesce(s.plug
 	coalesce(to_jsonb(s)->>'wal_status', ''),
 	coalesce(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END,
 		s.restart_lsn)::bigint, -1),
+	coalesce(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END,
+		s.confirmed_flush_lsn)::bigint, -1),
 	coalesce(extract(epoch FROM now() - (to_jsonb(s)->>'inactive_since')::timestamptz)::float8, -1)
 FROM pg_replication_slots s ORDER BY s.slot_name`
 
@@ -91,12 +99,16 @@ func readPostgres(ctx context.Context, db *sql.DB) (pgSnapshot, error) {
 	for rows.Next() {
 		var sl pgSlot
 		if err := rows.Scan(&sl.Name, &sl.Type, &sl.Plugin, &sl.Database, &sl.Active, &sl.App,
-			&sl.WALStatus, &sl.HeldBytes, &sl.InactiveSeconds); err != nil {
+			&sl.WALStatus, &sl.HeldBytes, &sl.UnconfirmedBytes, &sl.InactiveSeconds); err != nil {
 			return s, fmt.Errorf("read replication slots: %w", err)
 		}
 		s.Slots = append(s.Slots, sl)
 	}
-	return s, rows.Err()
+	if err := rows.Err(); err != nil {
+		return s, fmt.Errorf("read replication slots: %w", err)
+	}
+	s.Oldest, err = readOldestTransaction(ctx, tx)
+	return s, err
 }
 
 // hermodSlotPrefix is how Hermod names its slots (the default is
@@ -115,8 +127,11 @@ func assessPostgres(s pgSnapshot, in Input) Report {
 	in = in.normalized()
 	r := Report{Engine: EnginePostgres}
 	for _, sl := range s.Slots {
-		h := assessSlot(sl, s.MaxSlotWALKeep, in)
+		h := assessSlot(sl, s.MaxSlotWALKeep, s.Oldest, in)
 		warnIdleTimeout(&h, sl, s.IdleSlotTimeout)
+		if h.BlockedBy != nil && s.Oldest.hidden() {
+			r.Limited = statsGrant
+		}
 		r.Holders = append(r.Holders, h)
 	}
 	r.Notes = pgNotes(s)
@@ -200,7 +215,7 @@ func (v slotView) severity() Status {
 	return StatusWarn
 }
 
-func assessSlot(sl pgSlot, limit int64, in Input) Holder {
+func assessSlot(sl pgSlot, limit int64, oldest *pgTransaction, in Input) Holder {
 	v := newSlotView(sl, limit, in)
 	h := Holder{
 		Kind: KindLogicalSlot, Name: sl.Name, Database: sl.Database, Client: sl.App,
@@ -215,6 +230,9 @@ func assessSlot(sl pgSlot, limit int64, in Input) Holder {
 		lostSlot(&h, v)
 	case sl.Active:
 		readSlot(&h, v)
+		if oldest.holdsBack(sl) {
+			nameBlocker(&h, v, oldest)
+		}
 	default:
 		unreadSlot(&h, v, in.Thresholds.StaleAfter)
 	}
@@ -252,6 +270,8 @@ func lostSlot(h *Holder, v slotView) {
 	}
 }
 
+const nearLimit = " It is close to max_slot_wal_keep_size; past it PostgreSQL invalidates the slot and the changes in between are lost."
+
 func readSlot(h *Holder, v slotView) {
 	behind := v.pressure
 	if !behind {
@@ -274,7 +294,7 @@ func readSlot(h *Holder, v slotView) {
 			"This is usually a slow or failing sink in %s.", bytesText(v.HeldBytes), orFlow(v.flows))
 	}
 	if v.critical {
-		h.Reason += " It is close to max_slot_wal_keep_size; past it PostgreSQL invalidates the slot and the changes in between are lost."
+		h.Reason += nearLimit
 	}
 }
 

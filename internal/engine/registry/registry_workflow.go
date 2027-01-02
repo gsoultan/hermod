@@ -400,6 +400,8 @@ func (r *Registry) StartWorkflow(id string, wf storage.Workflow) error {
 	if err != nil {
 		return fmt.Errorf("workflow validation failed: %w", err)
 	}
+	// The nodes are shared with the caller, who may be reading them.
+	wf.Nodes = ownNodes(wf.Nodes)
 
 	// Load node states for stateful transformations
 	nodeStates, err := r.store().GetNodeStates(ctx, id)
@@ -1706,6 +1708,7 @@ func (r *Registry) SimulateWorkflow(ctx context.Context, wf storage.Workflow, in
 	if err := r.validateForSimulation(ctx, wf, in.Partial); err != nil {
 		return nil, err
 	}
+	wf.Nodes = ownNodes(wf.Nodes)
 	r.prepareWorkflowNodes(ctx, wf.Nodes, wf.Edges)
 
 	sim := newSimulation(r, wf)
@@ -1983,6 +1986,8 @@ func (s *simulation) deliver(target string, msg hermod.Message) {
 	}
 }
 
+// prepareWorkflowNodes writes into nodes and their configs. Pass it nodes the
+// caller owns (ownNodes): a Workflow passed by value still shares them.
 func (r *Registry) prepareWorkflowNodes(ctx context.Context, nodes []storage.WorkflowNode, edges []storage.WorkflowEdge) {
 	// After the loop below, which resolves each sink node's sequential flag.
 	defer markSinkChains(nodes, edges)

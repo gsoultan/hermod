@@ -301,6 +301,19 @@ An **active** slot cannot be dropped, and one held by a live Hermod backend
 should not be — stop the workflow first. This is not hypothetical: two slots
 left by old test runs were found pinning 326 MB.
 
+An **active** slot whose reader keeps up can still pin WAL: a slot cannot move past
+the start of the oldest transaction that wrote something and is still open, in any
+database on the server. The source's Diagnosis tab names it. By hand:
+
+```sql
+SELECT pid, usename, application_name, datname, state, now() - xact_start AS open_for
+FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY age(backend_xid) DESC;
+SELECT gid, owner, database, now() - prepared AS open_for FROM pg_prepared_xacts;
+```
+
+Finish it in the program that opened it, or end it with `pg_terminate_backend(pid)` or
+`ROLLBACK PREPARED 'gid'`. Both throw away what it wrote.
+
 ### A CDC workflow stopped delivering
 
 - Confirm the slot exists and is `active`.

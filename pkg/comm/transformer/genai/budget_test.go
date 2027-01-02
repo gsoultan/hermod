@@ -29,6 +29,8 @@ type fakeBudget struct {
 	checked []llm.Scope
 	scopes  []llm.Scope
 	records []llm.CallRecord
+	// cost is what every recorded call is said to have cost.
+	cost llm.Cost
 }
 
 func (b *fakeBudget) Allow(ctx context.Context) error {
@@ -38,11 +40,12 @@ func (b *fakeBudget) Allow(ctx context.Context) error {
 	return b.refuse
 }
 
-func (b *fakeBudget) Record(ctx context.Context, rec llm.CallRecord) {
+func (b *fakeBudget) Record(ctx context.Context, rec llm.CallRecord) llm.Cost {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.scopes = append(b.scopes, llm.ScopeFrom(ctx))
 	b.records = append(b.records, rec)
+	return b.cost
 }
 
 func useBudget(t *testing.T, b llm.Budget) {

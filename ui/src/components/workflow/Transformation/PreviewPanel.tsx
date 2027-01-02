@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Card, Code, Divider, Group, ScrollArea, Stack, Text, SegmentedControl, ActionIcon, Tooltip as MantineTooltip, Box } from '@mantine/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { IconAlertCircle, IconCheck, IconCopy, IconEye, IconGitCompare, IconInfoCircle, IconPlayerPlay } from '@tabler/icons-react';
 import { getValByPath, preparePayload } from '../../../utils/transformationUtils';
 
@@ -25,7 +25,8 @@ interface PreviewPanelProps {
   onFetchSample?: () => void;
   fetchingSample?: boolean;
   /**
-   * The node previews only when Run Preview is pressed -- it writes -- so a
+   * The node previews only when Run Preview is pressed -- it writes, or it
+   * costs money -- so a
    * fetched sample does not start a run.
    */
   runsOnDemand?: boolean;
@@ -35,6 +36,8 @@ interface PreviewPanelProps {
    * show but the input again -- and called that a mismatch.
    */
   branch?: string | null;
+  /** What running the node costs, for one that calls a paid service. */
+  cost?: ReactNode;
 }
 
 /** Short enough to sit on one line; the full value is in the JSON below. */
@@ -85,7 +88,7 @@ function simpleDiff(orig: any, trans: any): any {
   return d;
 }
 
-export function PreviewPanel({ title = 'Preview', loading, error, result, original, onRun, targetField, onFetchSample, fetchingSample, runsOnDemand, branch }: PreviewPanelProps) {
+export function PreviewPanel({ title = 'Preview', loading, error, result, original, onRun, targetField, onFetchSample, fetchingSample, runsOnDemand, branch, cost }: PreviewPanelProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('transformed');
   const [copied, setCopied] = useState(false);
 
@@ -223,6 +226,8 @@ export function PreviewPanel({ title = 'Preview', loading, error, result, origin
             Run Preview
           </Button>
         </Group>
+
+        {cost}
 
         <Divider />
 

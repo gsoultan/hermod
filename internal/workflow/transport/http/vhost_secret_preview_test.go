@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gsoultan/hermod/internal/api/handlers"
@@ -149,5 +150,63 @@ func TestSimulationOfAnotherVHostsWorkflowIsRefused(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "a-key-do-not-leak") {
 		t.Errorf("the simulation carried tenant-a's secret to an editor of tenant-b: %s", rec.Body)
+	}
+}
+
+// The estimate of an AI node reads what a preview of it reads, so it is open
+// to the same people and no others. It must not call the provider: it is what
+// a person looks at to decide whether to.
+func TestEstimateTransformation(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	t.Cleanup(srv.Close)
+	h := newSecretPreviewHandler(t)
+	if err := h.Registry.AIBudget().Save(t.Context(), storage.AIBudget{VHost: "tenant-a", Currency: "EUR",
+		Prices: []storage.AIModelPrice{{Model: "m", InputPerMillion: 1, OutputPerMillion: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+	request := func(node, vhost, key string) map[string]any {
+		return map[string]any{
+			"transformation": map[string]any{"type": "transformation", "config": map[string]any{
+				"transType": node, "provider": "openai_compatible", "baseUrl": srv.URL, "model": "m",
+				"apiKey": key, "prompt": "{{.text}}", "maxTokens": "100",
+			}},
+			"message": map[string]any{"text": "eight ch"},
+			"vhost":   vhost,
+		}
+	}
+	const secret = "{{secret('API_KEY')}}"
+	tests := []struct {
+		name   string
+		user   *storage.User
+		body   map[string]any
+		status int
+		want   string
+	}{
+		{"an editor of the vhost", previewEditorA, request("ai_prompt", "tenant-a", secret), http.StatusOK,
+			`{"provider":"openai_compatible","model":"m","input_tokens":2,"max_output_tokens":100,"cached":false,` +
+				`"priced":true,"currency":"EUR","min_cost_micros":2,"max_cost_micros":202}`},
+		{"a vhost with no prices", previewEditorB, request("ai_prompt", "tenant-b", ""), http.StatusOK,
+			`{"provider":"openai_compatible","model":"m","input_tokens":2,"max_output_tokens":100,"cached":false,` +
+				`"priced":false,"min_cost_micros":0,"max_cost_micros":0}`},
+		{"an editor of another vhost", previewEditorB, request("ai_prompt", "tenant-a", secret), http.StatusForbidden, ""},
+		{"a node that makes no one call", previewEditorA, request("mapping", "tenant-a", secret), http.StatusUnprocessableEntity, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := previewAs(t, h.EstimateTransformation, tc.user, "/api/transformations/estimate", tc.body)
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.status, rec.Body)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); tc.want != "" && got != tc.want {
+				t.Fatalf("estimate = %s\nwant %s", got, tc.want)
+			}
+			if strings.Contains(rec.Body.String(), "a-key-do-not-leak") {
+				t.Fatalf("the estimate carried the secret: %s", rec.Body)
+			}
+		})
+	}
+	if asked.Load() != 0 {
+		t.Fatalf("the estimates called the provider %d times", asked.Load())
 	}
 }

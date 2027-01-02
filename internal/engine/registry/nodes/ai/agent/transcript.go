@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gsoultan/hermod"
-	"github.com/gsoultan/hermod/pkg/llm"
 )
 
 // The transcript is written onto the message so the trace and the debugger
@@ -70,12 +69,16 @@ func clipTo(s string, n int) string {
 }
 
 // write puts the transcript on the message under field, with the run's
-// status, step count, usage and error, as plain JSON values.
-func (t *transcript) write(msg hermod.Message, field, status string, steps int, usage llm.Usage, runErr error) {
+// status, step count, usage, cost and error, as plain JSON values.
+func (t *transcript) write(msg hermod.Message, field, status string, st *state, runErr error) {
+	used := map[string]any{"input_tokens": st.Usage.InputTokens, "output_tokens": st.Usage.OutputTokens}
+	if st.Cost.Priced {
+		used["cost"], used["currency"] = st.Cost.Amount(), st.Cost.Currency
+	}
 	view := map[string]any{
 		"status":  status,
-		"steps":   steps,
-		"usage":   map[string]any{"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens},
+		"steps":   st.Steps,
+		"usage":   used,
 		"entries": t.Entries,
 	}
 	if t.Truncated {

@@ -1092,6 +1092,7 @@ func (h *InfraHandler) FinalizeInitialSetup(w http.ResponseWriter, r *http.Reque
 	// in-process worker start needs no change here.
 	if h.Registry != nil {
 		h.Registry.SetStorage(newStore)
+		h.Registry.SetLogStorage(newStore)
 	}
 	if wrk := h.CurrentWorker(); wrk != nil {
 		wrk.SetStorage(newStore)
