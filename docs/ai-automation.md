@@ -226,7 +226,7 @@ What the agent can do is fixed by the workflow, not by the data:
 
 | Endpoint | Role | Purpose |
 |---|---|---|
-| `GET /api/workflows/{id}/executions?limit=&before=` | Viewer | Recent runs with status, duration, step and error counts and AI token totals. |
+| `GET /api/workflows/{id}/executions?limit=&before=` | Viewer | Recent runs with status, duration, step and error counts, and AI tokens and cost. |
 | `GET /api/workflows/{id}/executions/{run_id}` | Viewer | One run with each step's output. |
 | `POST /api/workflows/{id}/executions/{run_id}/replay` | Editor | Runs the recorded input again. |
 | `POST /api/workflows/{id}/run` | Editor | Runs the workflow once with `{"message": {...}, "source_node_id": "..."}`. Sinks really write. |
@@ -245,6 +245,54 @@ node marks permanent (`hermod.ErrPermanent`, e.g. a refusal Metis Decision got f
 AI calls are counted in `hermod_ai_calls_total`, `hermod_ai_tokens_total` and
 `hermod_ai_call_duration_seconds`, labelled by provider, model and outcome. Prompts and keys are never labels.
 
+## What a call costs
+
+Once a vhost has [prices](#budgets-and-the-kill-switch), every call is priced when it happens:
+
+- **In the run history.** A run and each of its steps show tokens and cost, the agent's calls and the embeddings
+  of Retrieve included. When only some calls had a price, the total reads "at least".
+- **In the record**, when the node sets `usageField`: `provider`, `model`, `input_tokens`, `output_tokens`,
+  `latency_ms`, `cached`, and, when priced, `cost` and `currency`. The agent's transcript has `cost` too.
+- **In `hermod_ai_cost_total{provider,model,currency}`**, on the process that holds the prices: a remote
+  worker's calls are counted by its control plane, which also tells the worker the cost for its run history.
+
+A price set after a run does not change what that run shows. Costs are estimates from your own price list, not the provider's
+invoice: discounts, cached input and batch rates are not known to Hermod.
+
+**Before a preview.** A preview of an AI node is a real, billed call, so the editor makes it only when **Run
+Preview** is pressed, never after an edit. For AI Prompt, Extract and Embed it shows beforehand what one run costs: from the
+input alone to the longest answer `maxTokens` allows. The input is counted from the text of the real request (about
+four characters a token, one a character outside ASCII), so it is a guide, not the provider's count. Extract's
+second attempt, made when an answer does not match the schema, is not in the estimate.
+`POST /api/transformations/estimate` (Editor) takes the body of a preview and answers with `input_tokens`, `max_output_tokens`,
+`min_cost_micros`, `max_cost_micros`, `currency`, `priced` and `cached`. It calls no provider.
+
+## Answer cache
+
+An AI node that is asked the same thing again can give the same answer without another call. It is off by
+default. Turn on **Answer cache** in the node's settings:
+
+| Setting | Meaning |
+|---|---|
+| `cacheAnswers` | `true` keeps the node's answers. |
+| `cacheTTL` | How long an answer is used again, as a duration. Default `1h`, at most `168h`. |
+
+It works for AI Prompt, Extract, Classify, Embed and Retrieve's query embedding. The agent keeps no answers:
+its tools read live data.
+
+- **The same question** means the same vhost, connection, key, model, limits, temperature, instructions and
+  data. Any difference is another question. A node with conversation memory rarely asks the same twice.
+- **Only good answers are kept**: not one cut off at `maxTokens`, not one that fails the schema, and not one a
+  fallback provider gave while the main one was down.
+- **A kept answer costs nothing** and is not a call: it adds nothing to the budget's usage. The run history shows it as
+  "from cache", and it is counted in `hermod_ai_cache_hits_total{provider,model}`.
+- **Budgets still apply.** With the kill switch on or a budget spent, a node is refused even when its answer is
+  in the cache.
+- **Kept in memory only**, on each replica by itself: at most 10,000 answers and 64 MiB, the least recently
+  used dropped first, none over 256 KiB. A restart empties it.
+
+With a temperature above 0 the provider would vary its answers; the cache repeats the first one.
+
 ## Budgets and the kill switch
 
 Each vhost can limit what its AI nodes and agents spend, on the **AI Budget** page or through the API. A limit
@@ -254,7 +302,8 @@ of 0 (or none) is no limit.
 - **Workflow caps**: a monthly token or cost limit for one workflow, inside the vhost's.
 - **Prices** per million input and output tokens, per model. Hermod holds no price list. Model `*` prices every
   model the list does not name, and a cost limit cannot be saved without it, so no call goes uncounted. The
-  currency is only a label.
+  currency is only a label. A dated version of a model (`name-2026-11-01`, `name-20261101`) has the price of
+  `name` unless it is listed itself.
 - **Kill switch**: while it is on, every AI call in the vhost is refused. It keeps the limits and the usage.
 
 Months are calendar months in UTC. Usage is stored in the `ai_budgets` and `ai_usage` tables (SQL) or

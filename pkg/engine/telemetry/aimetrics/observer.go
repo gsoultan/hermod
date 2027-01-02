@@ -100,6 +100,10 @@ func Label(s string) string {
 // call it observes.
 func Observe(_ context.Context, rec llm.CallRecord) {
 	provider, model := Label(rec.Provider), Label(rec.Model)
+	if rec.Cached {
+		telemetry.AICacheHits.WithLabelValues(provider, model).Inc()
+		return
+	}
 	telemetry.AICalls.WithLabelValues(provider, model, Outcome(rec)).Inc()
 	if rec.Usage.InputTokens > 0 {
 		telemetry.AITokens.WithLabelValues(provider, model, "input").Add(float64(rec.Usage.InputTokens))

@@ -11,7 +11,15 @@
 package registry
 
 import (
+	"context"
+	"errors"
+
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/aibudget"
+	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/estimate"
+	"github.com/gsoultan/hermod/pkg/llm"
 )
 
 // AIBudget is the vhosts' AI spending policy over whatever storage the
@@ -28,6 +36,53 @@ func (r *Registry) AIBudget() *aibudget.Service {
 		r.aiBudget = aibudget.NewService(func() any { return r.store() }, notify, registryLogger{r})
 	})
 	return r.aiBudget
+}
+
+// AIEstimate is the size of a call an AI node would make, and what the vhost's
+// prices make of it: MinCostMicros for the input alone, MaxCostMicros if the
+// answer is as long as the node allows.
+type AIEstimate struct {
+	estimate.Call
+	Priced        bool   `json:"priced"`
+	Currency      string `json:"currency,omitempty"`
+	MinCostMicros int64  `json:"min_cost_micros"`
+	MaxCostMicros int64  `json:"max_cost_micros"`
+}
+
+// EstimateAI says what running the named AI node on msg would cost, without
+// calling the provider and without writing anything. The node is set up as a
+// preview of it is, so the two read the same settings and secrets.
+func (r *Registry) EstimateAI(ctx context.Context, nodeType string, config map[string]any, msg hermod.Message) (AIEstimate, error) {
+	previewCtx, end := r.previewContext(ctx, ctx)
+	defer end()
+	config, _, err := r.expandNodeConfig(previewCtx, msg, config)
+	if err != nil {
+		return AIEstimate{}, err
+	}
+	call, err := genai.Size(r.withNodeContext(previewCtx), nodeType, config, msg)
+	if err != nil {
+		return AIEstimate{}, err
+	}
+	out := AIEstimate{Call: call}
+	price := func(output int64) (llm.Cost, error) {
+		return r.AIBudget().Estimate(ctx, messageVHost(msg), call.Model, llm.Usage{InputTokens: call.InputTokens, OutputTokens: output})
+	}
+	low, err := price(0)
+	if errors.Is(err, storage.ErrAIBudgetsUnsupported) {
+		return out, nil // no prices to be had: the tokens are still worth showing
+	}
+	if err != nil {
+		return AIEstimate{}, err
+	}
+	high, err := price(call.MaxOutputTokens)
+	if err != nil {
+		return AIEstimate{}, err
+	}
+	out.Priced, out.Currency = low.Priced, low.Currency
+	if !call.Cached {
+		out.MinCostMicros, out.MaxCostMicros = low.Micros, high.Micros
+	}
+	return out, nil
 }
 
 // registryLogger forwards to the registry's logger as it is at the time of

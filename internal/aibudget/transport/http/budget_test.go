@@ -205,7 +205,8 @@ func TestWorkerCheckAndUsage(t *testing.T) {
 
 	w = call(h.WorkerUsage, worker, http.MethodPost, "",
 		`{"vhost":"tenant-b","workflow_id":"wf-9","provider":"openai","model":"m","input_tokens":4,"output_tokens":6}`)
-	if w.Code != http.StatusNoContent {
+	// Nobody priced tenant-b's calls, and the worker is told so.
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"cost":{}}` {
 		t.Fatalf("usage = %d %s", w.Code, w.Body)
 	}
 	u, _ := store.GetAIUsage(t.Context(), "tenant-b", h.service().Period(), "wf-9")
@@ -214,5 +215,20 @@ func TestWorkerCheckAndUsage(t *testing.T) {
 	}
 	if w := call(h.WorkerUsage, worker, http.MethodPost, "", `{"vhost":"tenant-b","input_tokens":-5}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("negative usage = %d, want 400", w.Code)
+	}
+}
+
+// A worker has no prices, so the cost its run history shows is the one the
+// control plane answers with.
+func TestWorkerUsageAnswersWithTheCost(t *testing.T) {
+	h, _ := newAPI(t)
+	if w := call(h.PutBudget, editorA, http.MethodPut, "tenant-a", budgetBody); w.Code != http.StatusOK {
+		t.Fatalf("PUT budget = %d %s", w.Code, w.Body)
+	}
+	w := call(h.WorkerUsage, worker, http.MethodPost, "",
+		`{"vhost":"tenant-a","provider":"openai","model":"m","input_tokens":100,"output_tokens":10}`)
+	// 100 x 3 + 10 x 15, in millionths.
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"cost":{"micros":450,"currency":"USD","priced":true}}` {
+		t.Fatalf("usage = %d %s", w.Code, w.Body)
 	}
 }

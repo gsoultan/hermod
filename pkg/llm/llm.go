@@ -112,6 +112,13 @@ type ChatResponse struct {
 	ToolCalls  []ToolCall
 	StopReason StopReason
 	Usage      Usage
+	// Cost is what the vhost's prices make of Usage; set by WithBudget.
+	Cost Cost
+	// Cached marks an answer given again from a cache: no call was made, so
+	// Usage and Cost are zero.
+	Cached bool
+	// Fallback marks an answer that came from a fallback connection.
+	Fallback bool
 	// Model is the model that actually answered (it can differ from the one
 	// asked for when a fallback served the call).
 	Model     string
@@ -133,7 +140,9 @@ type EmbedRequest struct {
 type EmbedResponse struct {
 	Vectors [][]float32
 	Usage   Usage
-	Model   string
+	// Cost is what the vhost's prices make of Usage; set by WithBudget.
+	Cost  Cost
+	Model string
 }
 
 // Provider is a chat model endpoint.

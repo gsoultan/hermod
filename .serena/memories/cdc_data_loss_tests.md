@@ -27,3 +27,6 @@ need `HERMOD_INTEGRATION=1` and `POSTGRES_DSN` / `MYSQL_DSN`.
   dead connection on its own time), so a drop right away fails with 55006 (object_in_use).
   Drop a slot "while Hermod is down" through `r.dropSlotWhileDown()`, which waits for
   `active = false` first; never `pg_drop_replication_slot` straight after `kill`.
+- canal.Close calls `OnPosSynced` itself (nil header, forced) on the closing goroutine, without
+  waiting for the reader. The MySQL handler ignores that call: it raced the reader's `opened`
+  flag, and mid-transaction it saved the BEGIN as the resume position (`begin_event_test.go`).

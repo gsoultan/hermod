@@ -311,3 +311,17 @@ func TestAIConnectionIssuesComeFromTheVHostsSettings(t *testing.T) {
 		t.Fatalf("issues = %+v", issues)
 	}
 }
+
+func TestAINodeIssues_AnswerCache(t *testing.T) {
+	issues := func(ttl string) []ValidationIssue {
+		return aiIssues(storage.WorkflowNode{ID: "c", Type: "transformation", Config: map[string]any{
+			"transType": "ai_prompt", "provider": "ollama", "prompt": "x", "cacheAnswers": true, "cacheTTL": ttl,
+		}})
+	}
+	if ok := issues("2h"); len(ok) != 0 {
+		t.Fatalf("valid answer cache: %+v", ok)
+	}
+	if bad := issues("2"); len(bad) != 1 || bad[0].Severity != "error" || !strings.Contains(bad[0].Message, "cacheTTL") {
+		t.Fatalf("invalid answer cache: %+v", bad)
+	}
+}

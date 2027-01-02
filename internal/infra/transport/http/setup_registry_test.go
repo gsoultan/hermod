@@ -76,6 +76,13 @@ func TestFinalizeInitialSetupGivesTheRegistryItsStorage(t *testing.T) {
 	if startErr != nil && strings.Contains(startErr.Error(), "registry storage is not initialized") {
 		t.Fatalf("registry still has no storage after setup: %v", startErr)
 	}
+
+	// Traces and logs go to the log store, a second field. Setup used to leave
+	// it nil, so a fresh install showed no run history and no costs until it
+	// was restarted.
+	if reg.GetLogStorage() == nil {
+		t.Fatal("registry has no log storage after setup: no run is recorded until a restart")
+	}
 }
 
 // The worker is what actually runs workflows once the registry can find them.

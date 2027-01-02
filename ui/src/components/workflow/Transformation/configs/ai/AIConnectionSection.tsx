@@ -1,5 +1,5 @@
 import { FormRow } from '@/components/common/FormRow'
-import { Accordion, Alert, Autocomplete, Divider, NumberInput, Select, Stack, Text } from '@mantine/core'
+import { Accordion, Alert, Autocomplete, Divider, NumberInput, Select, Stack, Switch, Text } from '@mantine/core'
 import { TextInput } from '@/components/shared/ReferenceInputs'
 import { IconInfoCircle } from '@tabler/icons-react'
 import { useStepProvider } from '@/lib/aiConnections'
@@ -26,6 +26,8 @@ export interface AISectionProps {
 interface AIConnectionSectionProps extends AISectionProps {
   /** Embedding calls take no token limit or temperature. */
   embedding?: boolean
+  /** False for a node that keeps no answers (ai_agent). */
+  cacheable?: boolean
   /** What the node's `timeout` bounds, when it is not one call (ai_agent: the whole run). */
   timeoutHint?: { placeholder: string; description: string; error?: string }
 }
@@ -63,7 +65,7 @@ const asFallback = (patch: AICloudValues) =>
  * Keys are the camelCase ones genai.connection and genai.callOptions read; the
  * fallback connection uses the same keys prefixed with `fallback`.
  */
-export function AIConnectionSection({ config, nodeId, updateNodeConfig, embedding = false, timeoutHint }: AIConnectionSectionProps) {
+export function AIConnectionSection({ config, nodeId, updateNodeConfig, embedding = false, cacheable = true, timeoutHint }: AIConnectionSectionProps) {
   const set = (patch: Record<string, unknown>) => updateNodeConfig(nodeId, patch)
   const provider: string | undefined = config.provider || undefined
   const fallback: string | undefined = config.fallbackProvider || undefined
@@ -75,6 +77,8 @@ export function AIConnectionSection({ config, nodeId, updateNodeConfig, embeddin
   const timeoutError = timeout && !GO_DURATION.test(timeout)
     ? 'The timeout needs a unit, like 60s or 2m.'
     : timeoutHint?.error
+  const cacheOn = config.cacheAnswers === true || config.cacheAnswers === 'true'
+  const cacheTTL = str(config.cacheTTL).trim()
 
   return (
     <Stack gap="md">
@@ -218,6 +222,36 @@ export function AIConnectionSection({ config, nodeId, updateNodeConfig, embeddin
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
+
+        {cacheable && (
+          <Accordion.Item value="cache">
+            <Accordion.Control>Answer cache</Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <Switch
+                  label="Reuse answers"
+                  description={
+                    embedding
+                      ? 'The same text gets the same vector again, without paying for another call.'
+                      : 'The same question with the same settings gets the same answer again, without paying for another call.'
+                  }
+                  checked={cacheOn}
+                  onChange={(e) => set({ cacheAnswers: e.currentTarget.checked })}
+                />
+                {cacheOn && (
+                  <TextInput
+                    label="Keep answers for"
+                    placeholder="1h"
+                    value={str(config.cacheTTL)}
+                    onChange={(e) => set({ cacheTTL: e.currentTarget.value })}
+                    error={cacheTTL && !GO_DURATION.test(cacheTTL) ? 'The time needs a unit, like 30m or 24h.' : undefined}
+                    description="E.g. 30m or 24h, at most 168h. Answers are kept in memory, so a restart empties the cache."
+                  />
+                )}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
         <Accordion.Item value="fallback">
           <Accordion.Control>Fallback provider</Accordion.Control>

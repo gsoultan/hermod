@@ -21,6 +21,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/estimate"
 	"github.com/gsoultan/hermod/pkg/llm/connections"
 )
 
@@ -187,5 +188,45 @@ func TestSavedConnection_SharesItsLimit(t *testing.T) {
 	}
 	if other.Slots == a.Slots {
 		t.Error("two vhosts share one limit")
+	}
+}
+
+// The answer cache and the estimate read the connection on their own, so they
+// have to read a saved one too.
+func TestSavedConnection_IsSizedAndKept(t *testing.T) {
+	f := newFakeLLM(t, "first", "second")
+	hosted := connections.Connection{Name: "main", Provider: "openai_compatible", BaseURL: f.srv.URL, Model: "glm-4.6:cloud"}
+	settings := func(p connections.Policy) fakeConnections {
+		return fakeConnections{byVHost: map[string]connections.Settings{
+			"tenant-kept": {Residency: p, Connections: []connections.Connection{hosted}},
+		}}
+	}
+	useConnections(t, settings(connections.Policy{}))
+	cfg := map[string]any{"prompt": "same question", "connection": "main", "cacheAnswers": true}
+
+	msg := message.AcquireMessage()
+	msg.SetVHost("tenant-kept")
+	size, err := Size(t.Context(), "ai_prompt", cfg, msg)
+	if err != nil || size.Provider != "openai_compatible" || size.Model != "glm-4.6:cloud" || size.Cached {
+		t.Fatalf("Size = %+v, %v; want the connection's provider and model", size, err)
+	}
+	for range 2 {
+		got, err := runIn(t, "tenant-kept", cfg)
+		if err != nil || got.Data()["ai_output"] != "first" {
+			t.Fatalf("got %v, %v", got, err)
+		}
+	}
+	if f.calls() != 1 {
+		t.Fatalf("%d calls, want the second answer from the cache", f.calls())
+	}
+
+	// A rule set after the answer was kept stops it like any other call.
+	SetConnections(settings(connections.Policy{Restricted: true}))
+	var refused *connections.ResidencyError
+	if _, err := runIn(t, "tenant-kept", cfg); !errors.As(err, &refused) {
+		t.Fatalf("err = %v, want the residency rule's", err)
+	}
+	if _, err := Size(t.Context(), "ai_prompt", cfg, msg); !errors.As(err, &refused) || errors.Is(err, estimate.ErrCaptured) {
+		t.Fatalf("Size err = %v, want the residency rule's", err)
 	}
 }

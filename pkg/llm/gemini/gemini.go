@@ -27,6 +27,9 @@ import (
 // DefaultBaseURL is the public Gemini API.
 const DefaultBaseURL = "https://generativelanguage.googleapis.com"
 
+// DefaultMaxTokens is used when neither the request nor Config says.
+const DefaultMaxTokens = 8192
+
 // Config is one Gemini endpoint.
 type Config struct {
 	BaseURL          string
@@ -51,7 +54,7 @@ func New(cfg Config) *Provider {
 		cfg.BaseURL = DefaultBaseURL
 	}
 	if cfg.DefaultMaxTokens == 0 {
-		cfg.DefaultMaxTokens = 8192
+		cfg.DefaultMaxTokens = DefaultMaxTokens
 	}
 	if cfg.Name == "" {
 		cfg.Name = name

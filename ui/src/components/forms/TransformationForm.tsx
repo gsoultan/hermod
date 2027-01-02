@@ -3,6 +3,8 @@ import { FormRow } from '@/components/common/FormRow';
 import { TextInput, Select, Stack, Alert, Divider, Text, Group, ActionIcon, Button, Code, Badge, Grid, Card, ScrollArea, Box, Modal, Loader, Tooltip as MantineTooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { apiFetch } from '@/api';
+import { PreviewCost } from '../workflow/Transformation/PreviewCost';
+import { previewCallsAI } from '@/lib/aiCost';
 import { usePreviewTransformation } from '../../pages/workflows/WorkflowEditor/hooks/usePreviewTransformation';
 import { useTargetSchema } from '../../pages/workflows/WorkflowEditor/hooks/useTargetSchema';
 import { useWorkflowStore } from '../../pages/workflows/WorkflowEditor/store/useWorkflowStore';
@@ -253,8 +255,11 @@ export function TransformationForm({ selectedNode, updateNodeConfig, onRunSimula
   // A preview runs the node for real. For a node that writes to a database,
   // re-running it after every change executed the statement at each pause in
   // typing: a finished INSERT wrote a row each time and an unfinished one
-  // raised error toasts. That node previews when Run Preview is pressed.
-  const previewsOnDemand = transType === 'execute_sql';
+  // raised error toasts. A node that calls an AI provider is billed for every
+  // run, so a pause in typing cost money. Those preview when Run Preview is
+  // pressed.
+  const callsAI = previewCallsAI(transType, selectedNode?.data);
+  const previewsOnDemand = transType === 'execute_sql' || callsAI;
 
   // With nothing to run on, the last result describes an input that is gone,
   // so the preview starts over instead of showing it.
@@ -676,6 +681,15 @@ export function TransformationForm({ selectedNode, updateNodeConfig, onRunSimula
             onFetchSample={onRefreshFields}
             fetchingSample={isRefreshing}
             runsOnDemand={previewsOnDemand}
+            cost={callsAI && (
+              <PreviewCost
+                transType={transType}
+                config={selectedNode.data}
+                input={incomingPayload}
+                result={previewResult}
+                vhost={editorVHost}
+              />
+            )}
             // execute_sql has no targetField; what it produces is the rows its
             // statement returns, under resultField.
             targetField={

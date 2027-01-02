@@ -160,8 +160,9 @@ func Fallback(primary Provider, others ...Provider) Provider {
 			resp ChatResponse
 			err  error
 		)
-		for _, p := range chain {
+		for i, p := range chain {
 			resp, err = p.Chat(ctx, req)
+			resp.Fallback = i > 0
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return resp, ctxErr
 			}
@@ -183,7 +184,9 @@ type CallRecord struct {
 	Usage      Usage
 	Latency    time.Duration
 	StopReason StopReason
-	Err        error
+	// Cached marks an answer given again from a cache: no call was made.
+	Cached bool
+	Err    error
 }
 
 // Observer receives a CallRecord after every call. It must not block.
@@ -222,8 +225,9 @@ type Budget interface {
 	// more calls may be made.
 	Allow(ctx context.Context) error
 	// Record adds a finished call's usage. The record names the provider and
-	// the model that answered, so a budget can price what it is told.
-	Record(ctx context.Context, rec CallRecord)
+	// the model that answered, so a budget can price what it is told. It
+	// returns what the call cost, or the zero Cost when it cannot say.
+	Record(ctx context.Context, rec CallRecord) Cost
 }
 
 // WithBudget refuses calls once b says the budget is spent, and records the
@@ -259,7 +263,9 @@ func (b *budgeted) Chat(ctx context.Context, req ChatRequest) (ChatResponse, err
 		if resp.Model != "" {
 			rec.Model = resp.Model
 		}
-		b.budget.Record(ctx, rec)
+		if cost := b.budget.Record(ctx, rec); cost.Priced {
+			resp.Cost = cost
+		}
 	}
 	return resp, err
 }
@@ -278,7 +284,9 @@ func (b *budgeted) Embed(ctx context.Context, req EmbedRequest) (EmbedResponse, 
 		if resp.Model != "" {
 			rec.Model = resp.Model
 		}
-		b.budget.Record(ctx, rec)
+		if cost := b.budget.Record(ctx, rec); cost.Priced {
+			resp.Cost = cost
+		}
 	}
 	return resp, err
 }

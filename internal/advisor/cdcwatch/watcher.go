@@ -420,6 +420,8 @@ func Headline(label string, h Holder) string {
 		return label + ": the SQL Server capture job is not running"
 	case h.State == StateLost:
 		return fmt.Sprintf("%s: replication slot %q can no longer be read", label, h.Name)
+	case h.State == StateBehind && h.BlockedBy != nil:
+		return fmt.Sprintf("%s: an open transaction keeps %s of change log", label, bytesText(max(h.HeldBytes, 0)))
 	case h.State == StateBehind:
 		return fmt.Sprintf("%s: %q is behind, holding %s of change log", label, h.Name, bytesText(max(h.HeldBytes, 0)))
 	case h.HeldBytes > 0:

@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -27,7 +28,11 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod"
+	"github.com/gsoultan/hermod/pkg/comm/transformer"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/answers"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/estimate"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 	"github.com/gsoultan/hermod/pkg/llm"
 	"github.com/gsoultan/hermod/pkg/llm/connect"
@@ -83,10 +88,11 @@ func (installedBudget) Allow(ctx context.Context) error {
 	return nil
 }
 
-func (installedBudget) Record(ctx context.Context, rec llm.CallRecord) {
+func (installedBudget) Record(ctx context.Context, rec llm.CallRecord) llm.Cost {
 	if b := budget.Load(); b != nil {
-		b.b.Record(ctx, rec)
+		return b.b.Record(ctx, rec)
 	}
+	return llm.Cost{}
 }
 
 // vhostProvider runs every call in the scope of the vhost the engine stamped
@@ -98,9 +104,15 @@ type vhostProvider struct {
 	vhost string
 }
 
-func (v vhostProvider) scope(ctx context.Context) context.Context {
+func (v vhostProvider) scope(ctx context.Context) context.Context { return inVHost(ctx, v.vhost) }
+
+// inVHost returns ctx in the scope of vhost, unchanged when vhost is "".
+func inVHost(ctx context.Context, vhost string) context.Context {
+	if vhost == "" {
+		return ctx
+	}
 	s := llm.ScopeFrom(ctx)
-	s.VHost = v.vhost
+	s.VHost = vhost
 	return llm.WithScope(ctx, s)
 }
 
@@ -182,6 +194,31 @@ func connection(config map[string]any, msg hermod.Message, prefix string) connec
 	return s
 }
 
+// connectionSpec is the node's connection with its fallback, if it has one:
+// each is a saved connection or one of the node's own, and each has been
+// checked against the vhost's data residency rule.
+func connectionSpec(config map[string]any, msg hermod.Message) (connect.Spec, error) {
+	settings, err := vhostSettings(messageVHost(msg))
+	if err != nil {
+		return connect.Spec{}, err
+	}
+	spec, err := resolveSpec(config, msg, "", messageVHost(msg), settings)
+	if err != nil {
+		return connect.Spec{}, err
+	}
+	if spec.Kind == "" {
+		return connect.Spec{}, errors.New("no AI provider configured")
+	}
+	fb, err := resolveSpec(config, msg, "fallback", messageVHost(msg), settings)
+	if err != nil {
+		return connect.Spec{}, fmt.Errorf("fallback: %w", err)
+	}
+	if fb.Kind != "" {
+		spec.Fallbacks = []connect.Spec{fb}
+	}
+	return spec, nil
+}
+
 // ProviderFor returns the provider a node's config names, and the model to
 // ask for. A fallback connection is configured with the fallback* keys
 // (fallbackProvider, fallbackModel, fallbackApiKey, fallbackBaseUrl).
@@ -194,45 +231,31 @@ func connection(config map[string]any, msg hermod.Message, prefix string) connec
 // Every call through it is checked against, and counted in, the budget
 // SetBudget installed, in the scope of msg's vhost.
 func ProviderFor(config map[string]any, msg hermod.Message) (llm.Provider, string, error) {
-	p, model, err := cachedProvider(config, msg)
+	spec, err := connectionSpec(config, msg)
+	if err != nil {
+		return nil, "", err
+	}
+	p, err := cachedProvider(spec)
 	if err != nil {
 		return nil, "", err
 	}
 	if vhost := messageVHost(msg); vhost != "" {
-		return vhostProvider{Provider: p, vhost: vhost}, model, nil
+		return vhostProvider{Provider: p, vhost: vhost}, spec.Model, nil
 	}
-	return p, model, nil
+	return p, spec.Model, nil
 }
 
-func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, string, error) {
-	settings, err := vhostSettings(messageVHost(msg))
-	if err != nil {
-		return nil, "", err
-	}
-	spec, err := resolveSpec(config, msg, "", messageVHost(msg), settings)
-	if err != nil {
-		return nil, "", err
-	}
-	if spec.Kind == "" {
-		return nil, "", errors.New("no AI provider configured")
-	}
-	fb, err := resolveSpec(config, msg, "fallback", messageVHost(msg), settings)
-	if err != nil {
-		return nil, "", fmt.Errorf("fallback: %w", err)
-	}
-	if fb.Kind != "" {
-		spec.Fallbacks = []connect.Spec{fb}
-	}
-
+// cachedProvider returns the provider for spec, built once and then shared.
+func cachedProvider(spec connect.Spec) (llm.Provider, error) {
 	key := cacheKey(spec)
 	providersMu.Lock()
 	defer providersMu.Unlock()
 	if p, ok := providers[key]; ok {
-		return p, spec.Model, nil
+		return p, nil
 	}
 	built, err := connect.Build(spec)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	// The budget sits inside the observer, so a refused call is still
 	// counted, under the budget_exceeded outcome.
@@ -241,7 +264,7 @@ func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, st
 		clear(providers)
 	}
 	providers[key] = p
-	return p, spec.Model, nil
+	return p, nil
 }
 
 // cacheKey digests a connection. The key only ever appears hashed.
@@ -272,15 +295,11 @@ func callOptions(config map[string]any) (maxTokens int, temperature *float64, ti
 	return maxTokens, temperature, timeout
 }
 
-// chat runs one request for a node, bounded by the node's timeout.
-func chat(ctx context.Context, config map[string]any, msg hermod.Message, req llm.ChatRequest) (llm.ChatResponse, error) {
-	p, model, err := ProviderFor(config, msg)
-	if err != nil {
-		return llm.ChatResponse{}, err
-	}
-	maxTokens, temperature, timeout := callOptions(config)
+// withOptions fills in what the node's settings say and req leaves open.
+func withOptions(config map[string]any, req llm.ChatRequest) llm.ChatRequest {
+	maxTokens, temperature, _ := callOptions(config)
 	if req.Model == "" {
-		req.Model = model
+		req.Model = strings.TrimSpace(core.GetConfigString(config, "model"))
 	}
 	if req.MaxTokens == 0 {
 		req.MaxTokens = maxTokens
@@ -288,10 +307,168 @@ func chat(ctx context.Context, config map[string]any, msg hermod.Message, req ll
 	if req.Temperature == nil {
 		req.Temperature = temperature
 	}
+	return req
+}
+
+// ask answers req for a node: from the answer cache when the node keeps its
+// answers and has been asked the same before, and through call otherwise.
+//
+// call makes the request and checks the answer. Only an answer it accepts is
+// kept, so a node never repeats one it would refuse. The caller reads a kept
+// answer exactly as it reads a fresh one.
+func ask(ctx context.Context, config map[string]any, msg hermod.Message, req llm.ChatRequest,
+	call func(context.Context, llm.ChatRequest) (llm.ChatResponse, error),
+) (llm.ChatResponse, error) {
+	req = withOptions(config, req)
+	c, err := openCache(config, msg, req)
+	if err != nil {
+		return llm.ChatResponse{}, err
+	}
+	if size := estimate.From(ctx); size != nil {
+		c.size(size, req.Model, llm.EstimateRequestTokens(req))
+		if size.MaxOutputTokens = int64(req.MaxTokens); size.MaxOutputTokens == 0 {
+			_, n := connect.Defaults(c.kind)
+			size.MaxOutputTokens = int64(n)
+		}
+		return llm.ChatResponse{}, estimate.ErrCaptured
+	}
+	if kept, ok, err := c.get(ctx, msg); err != nil {
+		return llm.ChatResponse{}, err
+	} else if ok {
+		return llm.ChatResponse{Text: kept.Text, StopReason: llm.StopEnd, Provider: kept.Provider, Model: kept.Model, Cached: true}, nil
+	}
+	resp, err := call(ctx, req)
+	// A cut-off answer is not what was asked for, and a fallback's is what
+	// was settled for while the node's own connection was down.
+	if err == nil && resp.StopReason == llm.StopEnd && !resp.Fallback {
+		c.put(answers.Entry{Text: resp.Text, Provider: resp.Provider, Model: resp.Model})
+	}
+	return resp, err
+}
+
+// kept holds every node's answers; see package answers for the bounds.
+var kept = answers.New(10_000, 64<<20)
+
+// nodeCache is the answer cache as one request of one node sees it.
+type nodeCache struct {
+	on    bool
+	key   string
+	ttl   time.Duration
+	vhost string
+	kind  string
+	// model is the connection's own, asked for when the node names none.
+	model string
+}
+
+// openCache reads the node's cache settings, and its connection, for req. The
+// key covers all an answer depends on: the vhost, the connection with its
+// credential and fallback, and the whole request.
+func openCache(config map[string]any, msg hermod.Message, req any) (nodeCache, error) {
+	ttl, on, err := answers.Parse(config)
+	if err != nil {
+		return nodeCache{}, err
+	}
+	// A connection that cannot be used, or that the vhost's data residency
+	// rule no longer allows, is refused here, kept answer or not.
+	spec, err := connectionSpec(config, msg)
+	if err != nil {
+		return nodeCache{}, err
+	}
+	if _, err := cachedProvider(spec); err != nil {
+		return nodeCache{}, err
+	}
+	c := nodeCache{on: on, ttl: ttl, vhost: messageVHost(msg), kind: spec.Kind, model: spec.Model}
+	if !on {
+		return c, nil
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nodeCache{}, err
+	}
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%q\x00%s\x00%T\x00", c.vhost, cacheKey(spec), req)
+	_, _ = h.Write(body)
+	c.key = hex.EncodeToString(h.Sum(nil))
+	return c, nil
+}
+
+// get returns the kept answer, counting it on msg. An answer is given only
+// where a call would be allowed: turning AI off, or a spent budget, stops a
+// node whether or not it has been asked before.
+func (c nodeCache) get(ctx context.Context, msg hermod.Message) (answers.Entry, bool, error) {
+	if !c.on {
+		return answers.Entry{}, false, nil
+	}
+	e, ok := kept.Get(c.key)
+	if !ok {
+		return answers.Entry{}, false, nil
+	}
+	ctx = inVHost(ctx, c.vhost)
+	if err := (installedBudget{}).Allow(ctx); err != nil {
+		observe(ctx, llm.CallRecord{Provider: e.Provider, Model: e.Model, Err: err})
+		return answers.Entry{}, false, err
+	}
+	usage.CountHit(msg)
+	observe(ctx, llm.CallRecord{Provider: e.Provider, Model: e.Model, Cached: true})
+	return e, true, nil
+}
+
+func (c nodeCache) put(e answers.Entry) {
+	if c.on {
+		kept.Put(c.key, e, c.ttl)
+	}
+}
+
+// size describes the call that is only being sized.
+func (c nodeCache) size(out *estimate.Call, model string, tokens int64) {
+	if model == "" {
+		model = c.model
+	}
+	if model == "" {
+		model, _ = connect.Defaults(c.kind)
+	}
+	out.Provider, out.Model, out.InputTokens = connect.Normalise(c.kind), model, tokens
+	if c.on {
+		_, out.Cached = kept.Get(c.key)
+	}
+}
+
+// Size returns the size of the call the named node would make for msg, without
+// making it. It is for the nodes that make one call: an agent's are not known
+// until it has run.
+func Size(ctx context.Context, node string, config map[string]any, msg hermod.Message) (estimate.Call, error) {
+	ctx, size := estimate.Capture(ctx)
+	var err error
+	switch node {
+	case "ai_classify":
+		_, err = Classify(ctx, msg, config)
+	case "ai_prompt", "ai_extract", "ai_embed":
+		t, ok := transformer.Get(node)
+		if !ok {
+			return estimate.Call{}, estimate.ErrUnsupported
+		}
+		_, err = t.Transform(ctx, msg, config)
+	default:
+		return estimate.Call{}, estimate.ErrUnsupported
+	}
+	if !errors.Is(err, estimate.ErrCaptured) {
+		return estimate.Call{}, err
+	}
+	return *size, nil
+}
+
+// chat runs one request for a node, bounded by the node's timeout.
+func chat(ctx context.Context, config map[string]any, msg hermod.Message, req llm.ChatRequest) (llm.ChatResponse, error) {
+	p, _, err := ProviderFor(config, msg)
+	if err != nil {
+		return llm.ChatResponse{}, err
+	}
+	_, _, timeout := callOptions(config)
+	req = withOptions(config, req)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, err := p.Chat(ctx, req)
-	addUsage(msg, resp.Usage)
+	usage.Count(msg, resp.Usage, resp.Cost)
 	if err != nil {
 		return resp, err
 	}
@@ -301,56 +478,24 @@ func chat(ctx context.Context, config map[string]any, msg hermod.Message, req ll
 	return resp, nil
 }
 
-// Metadata keys under which a message carries the language model usage of
-// every AI node it has passed through. Each node's trace step records the
-// message's metadata, so a run's token totals are readable from its trace.
-// Counts only: no prompt, answer or key is ever written here.
-const (
-	MetaAICalls        = "_hermod_ai_calls"
-	MetaAIInputTokens  = "_hermod_ai_input_tokens"  //nolint:gosec // a metadata key naming a token count, not a credential
-	MetaAIOutputTokens = "_hermod_ai_output_tokens" //nolint:gosec // a metadata key naming a token count, not a credential
-)
-
-// Usage is the model usage a message has accumulated.
-type Usage struct {
-	Calls        int64 `json:"calls"`
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
-}
-
-// UsageOf reads the usage a message has accumulated.
-func UsageOf(msg hermod.Message) Usage {
-	get := func(key string) int64 {
-		v, _ := hermod.MetadataValue(msg, key)
-		n, _ := strconv.ParseInt(v, 10, 64)
-		return n
-	}
-	return Usage{Calls: get(MetaAICalls), InputTokens: get(MetaAIInputTokens), OutputTokens: get(MetaAIOutputTokens)}
-}
-
-// addUsage adds one call to the usage msg carries. A call that failed before
-// the provider answered still counts as a call.
-func addUsage(msg hermod.Message, u llm.Usage) {
-	if msg == nil {
-		return
-	}
-	cur := UsageOf(msg)
-	msg.SetMetadata(MetaAICalls, strconv.FormatInt(cur.Calls+1, 10))
-	msg.SetMetadata(MetaAIInputTokens, strconv.FormatInt(cur.InputTokens+u.InputTokens, 10))
-	msg.SetMetadata(MetaAIOutputTokens, strconv.FormatInt(cur.OutputTokens+u.OutputTokens, 10))
-}
-
 // writeUsage records a call's usage in the field the node names, if any.
 func writeUsage(msg hermod.Message, config map[string]any, resp llm.ChatResponse) {
 	field := core.GetConfigString(config, "usageField")
 	if field == "" {
 		return
 	}
-	msg.SetData(field, map[string]any{
+	out := map[string]any{
 		"provider":      resp.Provider,
 		"model":         resp.Model,
 		"input_tokens":  resp.Usage.InputTokens,
 		"output_tokens": resp.Usage.OutputTokens,
 		"latency_ms":    resp.Latency.Milliseconds(),
-	})
+		"cached":        resp.Cached,
+	}
+	// Left out, rather than zero, when the vhost has no price for the model.
+	if resp.Cost.Priced {
+		out["cost"] = resp.Cost.Amount()
+		out["currency"] = resp.Cost.Currency
+	}
+	msg.SetData(field, out)
 }

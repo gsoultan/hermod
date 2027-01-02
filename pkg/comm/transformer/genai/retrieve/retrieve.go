@@ -29,7 +29,6 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/transformer/core"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
-	"github.com/gsoultan/hermod/pkg/llm"
 )
 
 func init() {
@@ -95,7 +94,7 @@ func (t *Transformer) Transform(ctx context.Context, msg hermod.Message, config 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	vector, err := embed(ctx, config, msg, text)
+	vector, err := genai.EmbedText(ctx, config, msg, text, true)
 	if err != nil {
 		return nil, fmt.Errorf("ai_retrieve: %w", err)
 	}
@@ -139,28 +138,6 @@ func queryText(config map[string]any, msg hermod.Message) string {
 		return ""
 	}
 	return evaluator.ResolveTemplateMsg(core.GetConfigString(config, "query"), msg)
-}
-
-func embed(ctx context.Context, config map[string]any, msg hermod.Message, text string) ([]float32, error) {
-	p, model, err := genai.ProviderFor(config, msg)
-	if err != nil {
-		return nil, err
-	}
-	e, ok := p.(llm.Embedder)
-	if !ok {
-		return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
-	}
-	resp, err := e.Embed(ctx, llm.EmbedRequest{Model: model, Inputs: []string{text}, Query: true})
-	if err != nil {
-		if errors.Is(err, llm.ErrUnsupported) {
-			return nil, fmt.Errorf("%s cannot produce embeddings", p.Name())
-		}
-		return nil, err
-	}
-	if len(resp.Vectors) != 1 || len(resp.Vectors[0]) == 0 {
-		return nil, errors.New("the provider returned no vector")
-	}
-	return resp.Vectors[0], nil
 }
 
 func openStore(config map[string]any, msg hermod.Message) (store, error) {
