@@ -7,6 +7,8 @@ import { notifications } from '@mantine/notifications'
 import { IconAlertCircle, IconCircleCheck, IconCircleX, IconHourglass, IconPencil, IconPlayerPlay, IconSparkles } from '@tabler/icons-react'
 import { useConfirm } from '@/components/common/ConfirmProvider'
 import { CopyAll, DiagnosisCard, Findings } from '@/components/diagnosis/DiagnosisCard'
+import { RobotRunDetails } from '@/components/workflow/RobotRun/RobotRunDetails'
+import { StepPictures } from '@/components/workflow/RobotRun/StepPictures'
 import { formatDateTime } from '@/utils/dateUtils'
 import { callDepth } from '@/lib/subflow'
 import { formatCacheHits, formatCost } from '@/lib/aiCost'
@@ -194,6 +196,8 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
             </Alert>
           ))}
         {step.wait && <WaitNote wait={step.wait} editorHref={editorHref} />}
+        <RobotRunDetails data={step.output} />
+        {!!step.pictures?.length && <StepPictures pictures={step.pictures} />}
         {step.output && (
           <ScrollArea.Autosize mah={240} type="auto">
             <Code block>{JSON.stringify(step.output, null, 2)}</Code>

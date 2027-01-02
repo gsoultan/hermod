@@ -20,13 +20,15 @@ import (
 // Importing this package is how the binary gets its node types; a type that
 // is missing here fails at runtime, on the first message, not at build time.
 func TestImportingNodesRegistersTheAINodes(t *testing.T) {
-	for _, nodeType := range []string{"ai_classify", "ai_agent", "approval", "sink"} {
+	for _, nodeType := range []string{"ai_classify", "ai_agent", "browser_robot", "approval", "sink"} {
 		if _, ok := interfaces.GetNodeExecutor(nodeType); !ok {
 			t.Errorf("node type %q is not registered", nodeType)
 		}
 	}
-	ex, _ := interfaces.GetNodeExecutor("ai_agent")
-	if _, ok := ex.(interfaces.ApprovalResumer); !ok {
-		t.Error("ai_agent must resume from its own approvals")
+	for _, nodeType := range []string{"ai_agent", "browser_robot"} {
+		ex, _ := interfaces.GetNodeExecutor(nodeType)
+		if _, ok := ex.(interfaces.ApprovalResumer); !ok {
+			t.Errorf("%s must resume from its own approvals", nodeType)
+		}
 	}
 }

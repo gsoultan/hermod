@@ -1541,6 +1541,9 @@ func (r *Registry) ResumeApproval(ctx context.Context, app storage.Approval, bra
 	// Reconstruct message
 	m := message.AcquireMessage()
 	m.SetID(app.MessageID)
+	// The steps still to run read this vhost's secrets, as they did before the
+	// message was held.
+	m.SetVHost(wf.VHost)
 	m.SetAfter(app.Payload)
 	for k, v := range app.Metadata {
 		m.SetMetadata(k, v)
@@ -1636,7 +1639,23 @@ func (r *Registry) resumeApprovalAt(ctx context.Context, app storage.Approval, b
 	// context is already cancelled; the resumed node's own work (model calls,
 	// tool calls) has to outlive that, bounded by the node's own timeout.
 	rctx := context.WithValue(context.WithoutCancel(ctx), hermod.RegistryKey, r)
-	out, nodeBranch, err := resumer.ResumeApproval(rctx, r, app.WorkflowID, node, m, app, branch)
+	// The node reads its settings as it did when it ran: with the references
+	// in them resolved.
+	expanded, err := r.withExpandedConfig(rctx, node, m)
+	if err != nil {
+		r.broadcastLog(app.WorkflowID, "error", fmt.Sprintf("Node %s error on resume: %v", r.getNodeName(*node), err))
+		r.replayLost(ctx, app.WorkflowID, node, eng, m, err)
+		return
+	}
+	traced := r.tracedBefore(rctx, app, eng, m)
+	if traced {
+		rctx = hermod.WithStepWait(rctx)
+	}
+	start := time.Now()
+	out, nodeBranch, err := resumer.ResumeApproval(rctx, r, app.WorkflowID, expanded, m, app, branch)
+	if traced {
+		r.recordResumedStep(rctx, app, start, m, out, err)
+	}
 	defer func() {
 		for _, pm := range out {
 			if pm != m {
@@ -1656,6 +1675,53 @@ func (r *Registry) resumeApprovalAt(ctx context.Context, app storage.Approval, b
 			}
 		}
 	}
+}
+
+// tracedBefore reports whether the run app was asked in has a trace, so that
+// what the node does after the decision belongs in it: the workflow samples
+// this message, or it was started by hand, which is always recorded.
+func (r *Registry) tracedBefore(ctx context.Context, app storage.Approval, eng *pkgengine.Engine, m hermod.Message) bool {
+	if !r.hasLogStorage() {
+		return false
+	}
+	if eng != nil && eng.WillTrace(m) {
+		return true
+	}
+	r.mu.RLock()
+	ls, _ := r.logStore().(interface {
+		GetMessageTrace(ctx context.Context, workflowID, messageID string) (storage.MessageTrace, error)
+	})
+	r.mu.RUnlock()
+	if ls == nil {
+		return false
+	}
+	_, err := ls.GetMessageTrace(ctx, app.WorkflowID, app.MessageID)
+	return err == nil
+}
+
+// recordResumedStep adds what the node did after the decision to the run's
+// trace, as a second step of the same node.
+func (r *Registry) recordResumedStep(ctx context.Context, app storage.Approval, start time.Time, m hermod.Message, out []hermod.Message, err error) {
+	payload := m
+	if len(out) > 0 && out[0] != nil {
+		payload = out[0]
+	}
+	step := hermod.TraceStep{
+		NodeID:    app.NodeID,
+		Timestamp: time.Now(),
+		Duration:  time.Since(start),
+		After:     payload.ToMap(),
+		Lineage:   "approval_resumed",
+		Wait:      hermod.StepWaitFrom(ctx),
+		Pictures:  hermod.StepPicturesFrom(ctx),
+	}
+	if err != nil {
+		step.Error = err.Error()
+		step.Diagnosis = hermod.DiagnosisOf(err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	r.RecordStep(ctx, app.WorkflowID, app.MessageID, step)
 }
 
 // --- Test Workflow ---

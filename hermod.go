@@ -477,6 +477,10 @@ type TraceStep struct {
 	// Diagnosis is what Hermod found about why the step failed, laid out;
 	// nil when its error carried none (see Diagnosed).
 	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
+	// Pictures are what a step that works on a screen saw, oldest first. They
+	// are kept beside the payload, never in it, so they do not travel on with
+	// the message.
+	Pictures []Picture `json:"pictures,omitempty"`
 }
 
 // TraceRecorder defines the interface for recording message traces.

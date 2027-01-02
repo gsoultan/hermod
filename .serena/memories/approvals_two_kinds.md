@@ -21,3 +21,6 @@ The old `/activity?tab=approvals` redirects to `/approvals?tab=held` (`retiredHu
 Releases page still shows its own Waiting-for-you cards (ReleaseCard, WaitingRow, VHostRequests are
 exported and reused). The promote dialog's sent screen says who approves where, and links an admin
 who may decide from here straight to Approvals.
+
+Besides the Approval step, an AI agent's write and a Browser Robot's submit are held messages
+([browser_robot_step](browser_robot_step.md)). `ListApprovals` counts pages from 1, in SQL and MongoDB.

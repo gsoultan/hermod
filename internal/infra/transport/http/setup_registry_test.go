@@ -18,7 +18,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/engine/registry"
 	"github.com/gsoultan/hermod/internal/storage"
@@ -82,6 +84,12 @@ func TestFinalizeInitialSetupGivesTheRegistryItsStorage(t *testing.T) {
 	// was restarted.
 	if reg.GetLogStorage() == nil {
 		t.Fatal("registry has no log storage after setup: no run is recorded until a restart")
+	}
+	// Run history goes to the log storage, a field of its own. It was left
+	// empty, so until a restart every run said "Run not found".
+	reg.RecordStep(t.Context(), "wf", "run-1", hermod.TraceStep{NodeID: "src", Timestamp: time.Now()})
+	if trace, err := h.Storage.GetMessageTrace(t.Context(), "wf", "run-1"); err != nil || len(trace.Steps) != 1 {
+		t.Errorf("a run's step was not kept after setup: %+v, %v", trace, err)
 	}
 }
 

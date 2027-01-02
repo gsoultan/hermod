@@ -5,6 +5,7 @@ import type { ComponentType } from 'react'
 import { describe, it, expect } from 'vitest'
 import { ConditionNode } from '@/pages/workflows/WorkflowEditor/nodes/ConditionNode'
 import { ApprovalNode } from '@/pages/workflows/WorkflowEditor/nodes/ApprovalNode'
+import { BrowserRobotNode } from '@/pages/workflows/WorkflowEditor/nodes/BrowserRobotNode'
 import { AIClassifyNode } from '@/pages/workflows/WorkflowEditor/nodes/AIClassifyNode'
 import { DeduplicateNode, ForeachNode, RouterNode, SwitchNode } from '@/pages/workflows/WorkflowEditor/nodes/MiscNodes'
 
@@ -31,6 +32,7 @@ describe('steps with several ways out', () => {
   it.each([
     ['Condition', ConditionNode, {}, [['true', 'True'], ['false', 'False']]],
     ['Approval', ApprovalNode, {}, [['approved', 'Approved'], ['rejected', 'Rejected']]],
+    ['Browser Robot', BrowserRobotNode, {}, [['done', 'Done'], ['rejected', 'Rejected']]],
     ['Switch', SwitchNode, { cases: [{ label: 'eu' }, { label: '' }] }, [['eu', 'eu'], ['case_1', 'case_1'], ['default', 'default']]],
     ['Router', RouterNode, { rules: [{ label: 'big orders' }] }, [['big orders', 'big orders'], ['default', 'default']]],
     ['AI Classify', AIClassifyNode, { labels: 'billing' }, [['billing', 'billing'], ['unsure', 'unsure']]],

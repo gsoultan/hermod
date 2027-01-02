@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gsoultan/hermod/internal/engine/registry/nodes/browser"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/llm/connect"
 	"github.com/gsoultan/hermod/pkg/llm/connections"
@@ -90,6 +91,13 @@ func checkStep(s connections.Settings, config map[string]any, prefix string) str
 	return ""
 }
 
+// callsModel reports whether a step of this kind asks a model. A browser robot
+// does only when it works towards a goal; in steps mode a connection left in
+// its settings is never used.
+func callsModel(kind string, config map[string]any) bool {
+	return strings.HasPrefix(kind, "ai_") || kind == browser.NodeType && setting(config, "", "mode") == browser.ModeGoal
+}
+
 // eachStep visits the settings of every AI step of wf, and of every AI step
 // an agent has as a tool.
 func eachStep(wf storage.Workflow, visit func(nodeID string, config map[string]any)) {
@@ -98,7 +106,7 @@ func eachStep(wf storage.Workflow, visit func(nodeID string, config map[string]a
 		if kind == "" {
 			kind = n.Type
 		}
-		if !strings.HasPrefix(kind, "ai_") {
+		if !callsModel(kind, n.Config) {
 			continue
 		}
 		visit(n.ID, n.Config)

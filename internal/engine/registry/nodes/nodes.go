@@ -26,6 +26,7 @@ import (
 	// build time.
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/ai"
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/ai/agent"
+	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/browser"
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/control"
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/core"
 	_ "github.com/gsoultan/hermod/internal/engine/registry/nodes/flow"

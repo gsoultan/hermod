@@ -40,6 +40,16 @@ services:
       - hermod-ml:/var/lib/hermod-ml
     # Not published on the host: only Hermod, on this network, calls it.
 
+  # For Browser Robot steps (docs/browser-robots.md). To use them, uncomment
+  # this service and add to hermod's environment:
+  #   HERMOD_BROWSER_URL: http://chrome:9222
+  # Publish no port for it: whoever reaches 9222 controls the browser.
+  #
+  # chrome:
+  #   image: chromedp/headless-shell:stable
+  #   restart: unless-stopped
+  #   shm_size: 1gb
+
 volumes:
   hermod:
   hermod-ml:

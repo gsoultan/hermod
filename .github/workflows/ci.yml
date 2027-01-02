@@ -122,6 +122,14 @@ jobs:
             -run 'HeavySyncLoad|FailbackUnderLoad|RestartCycles|DoesNotLeakGoroutines|SurvivesControlPlaneOutage|TestHeavyLoad|AcrossRandomTopologies' \
             ./internal/engine/worker/ ./internal/engine/registry/
 
+      # The browser robot against a real Chrome, which the runner image ships.
+      # These skip under -short; a runner without a browser fails here rather
+      # than passing without having tested anything.
+      - name: Test (browser robot, real Chrome)
+        env:
+          HERMOD_TEST_BROWSER: required
+        run: go test -race -count=1 -timeout 5m ./pkg/browser/
+
       # internal/test/scale: what one more workflow costs, and what thousands
       # of workflows on shared sources and sinks do to delivery. Kept small
       # here so it guards against regressions without becoming the slowest
