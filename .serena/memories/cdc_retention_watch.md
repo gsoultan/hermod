@@ -41,7 +41,8 @@ Slots and capture instances are never dropped or changed by Hermod.
   behind one; not reported yet.
 - `hermod_postgres_slot_lag_bytes` is confirmed-based, not WAL held: GetLag measures,
   `hermod.SlotLagReporter` (forwarded by every source wrapper) names the slot, the runner's health
-  check publishes it and removes it when unreachable or stopped (`pkg/engine/slot_lag.go`).
+  check publishes it and removes it when unreachable (`pkg/engine/slot_lag.go`). The stop closes the
+  gauge itself: nothing waits for a health check under way, which can hang in the source.
 - Watcher: one per API process (started in `api.NewServer`, stopped in `Stop`; `internal/api/cdcwatch.go`).
   Groups sources by `TargetOf` (credential-free `engine|host:port|db`), checks each database once
   per scan over a single pooler-safe probe connection (app name `hermod-cdcwatch`), closed after.

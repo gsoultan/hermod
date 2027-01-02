@@ -46,7 +46,7 @@ export function PreviewCost({ transType, config, input, result, vhost }: Preview
   const { data: estimate, error } = useQuery({
     queryKey: ['ai-estimate', settled],
     queryFn: ({ signal }) => estimateAI(JSON.parse(settled), signal),
-    enabled: canEstimate(transType) && !!input && !!config.provider,
+    enabled: canEstimate(transType) && !!input && !!(config.connection || config.provider),
     retry: false,
     // A budget page edit changes the price, so an estimate is never reused.
     staleTime: 0,

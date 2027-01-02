@@ -39,7 +39,7 @@ var vhostPrefixedCollections = []string{
 
 // vhostCollections have the vhost's name as their whole _id: one document
 // per vhost.
-var vhostCollections = []string{mlQuotasCollection, aiBudgetsCollection}
+var vhostCollections = []string{mlQuotasCollection, aiBudgetsCollection, aiSettingsCollection}
 
 // UpdateVHost saves the vhost's name and description, and carries a new name
 // to everything kept under the old one: workflows, sources, sinks, users'

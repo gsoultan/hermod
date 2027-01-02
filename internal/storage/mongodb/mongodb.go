@@ -951,6 +951,9 @@ func (s *mongoStorage) DeleteVHost(ctx context.Context, id string) error {
 		if err := s.DeleteAIBudgets(ctx, vhost.Name); err != nil {
 			return err
 		}
+		if err := s.DeleteAISettings(ctx, vhost.Name); err != nil {
+			return err
+		}
 		if err := s.DeleteAgents(ctx, vhost.Name); err != nil {
 			return err
 		}

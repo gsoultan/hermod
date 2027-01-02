@@ -40,7 +40,7 @@ type Runner struct {
 	// lagState is only touched from the health-check path, which runs on a
 	// single goroutine, so it needs no lock of its own.
 	lagState lagState
-	// slotLag is touched only from the health-check path too.
+	// slotLag is published by the health check and closed by the stop.
 	slotLag slotLagGauge
 }
 
@@ -274,6 +274,9 @@ func (r *Runner) Start(ctx context.Context) (err error) {
 
 	// Wait for context to be done instead of blocking synchronously
 	<-r.ctx.Done()
+	// Not left to the health check: nothing waits for one that is under way,
+	// and it can hang in the source.
+	r.slotLag.close(r.engine.workflowID)
 
 	// The source is closed only once the drain below is over (see
 	// closeSourceOnShutdown), not here.

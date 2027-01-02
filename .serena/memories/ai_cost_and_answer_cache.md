@@ -11,7 +11,8 @@
 - `storage.AIBudget.Price` tries the exact id, then the id without its snapshot date, then `*`. Providers answer
   with dated ids, not the one asked for.
 - **Answer cache** (`genai/answers`, `ask` in `genai/client.go`): in memory because no state store expires keys.
-  The key covers vhost, connection with key and fallback, and the whole request; the node re-reads a kept text
+  The cache resolves the connection (`connectionSpec`) before it looks, so a data residency rule that changed
+  stops a kept answer too. The key covers vhost, connection with key and fallback, and the whole request; the node re-reads a kept text
   exactly as a fresh one (one write path). A hit still asks `Budget.Allow`, so the kill switch stops it.
 - **Estimates** (`genai/estimate`, `genai.Size`, `Registry.EstimateAI`): the node runs its own code in a capture
   context and stops at the call. Only nodes that stop may be in `Size`'s switch; any other would run for real.

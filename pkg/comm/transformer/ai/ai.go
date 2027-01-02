@@ -22,11 +22,13 @@ import (
 	"time"
 
 	"github.com/gsoultan/hermod/pkg/comm/transformer"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/infra/httpclient"
 	"github.com/gsoultan/hermod/pkg/llm"
+	"github.com/gsoultan/hermod/pkg/llm/connect"
 )
 
 func init() {
@@ -88,6 +90,12 @@ func (t *AITransformer) Transform(ctx context.Context, msg hermod.Message, confi
 		}
 	}
 
+	// This step calls its server itself rather than through genai.ProviderFor,
+	// so the vhost's data residency rule is checked here.
+	if err := genai.CheckResidency(msg, connect.Spec{Kind: residencyKind(provider, endpoint), BaseURL: endpoint, Model: model}); err != nil {
+		return nil, fmt.Errorf("AI transformation failed: %w", err)
+	}
+
 	// Prepare data for the prompt
 	dataBytes, _ := json.Marshal(msg.Data())
 	fullPrompt := fmt.Sprintf("%s\n\nData: %s", prompt, string(dataBytes))
@@ -123,6 +131,15 @@ func (t *AITransformer) Transform(ctx context.Context, msg hermod.Message, confi
 	}
 
 	return msg, nil
+}
+
+// residencyKind is the provider an endpoint belongs to: this step's "openai"
+// is any server that speaks OpenAI's API once an endpoint is set.
+func residencyKind(provider, endpoint string) string {
+	if provider == "openai" && !strings.HasPrefix(endpoint, "https://api.openai.com/") {
+		return "openai_compatible"
+	}
+	return provider
 }
 
 func (t *AITransformer) callOpenAI(ctx context.Context, endpoint, apiKey, model, prompt string) (string, error) {

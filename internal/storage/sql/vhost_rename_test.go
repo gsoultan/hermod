@@ -51,6 +51,7 @@ func seedVHostContents(t *testing.T, s *sqlStorage, vhost string) {
 	must("schedule", s.PutMLSchedule(ctx, storage.MLSchedule{VHost: vhost, Kind: storage.MLScheduleDatasetRefresh, Name: "orders", Schedule: "@daily", Spec: []byte(`{}`)}))
 	must("feedback", s.AddMLFeedback(ctx, []storage.MLFeedbackEvent{{VHost: vhost, Model: "churn", RecommendationID: "rec-1", ItemID: "i1", Outcome: "accepted", At: at}}))
 	must("budget", s.PutAIBudget(ctx, sampleBudget(vhost)))
+	must("AI settings", s.PutAISettings(ctx, sampleAISettings(vhost)))
 	_, err = s.AddAIUsage(ctx, vhost, "2026-11", "wf-"+vhost, storage.AIUsageDelta{InputTokens: 10})
 	must("usage", err)
 	must("dead letter", s.PutDeadLetter(ctx, sampleDeadLetter("dl-"+vhost, vhost, "wf-"+vhost, at)))
@@ -107,6 +108,8 @@ func countVHostContents(t *testing.T, s *sqlStorage, vhost string) map[string]bo
 	}
 	_, err = s.GetAIBudget(ctx, vhost)
 	found["budget"] = err == nil
+	_, err = s.GetAISettings(ctx, vhost)
+	found["AI settings"] = err == nil
 	if usage, err := s.ListAIUsage(ctx, vhost, "2026-11"); err == nil {
 		found["usage"] = len(usage) > 0
 	}
@@ -127,7 +130,7 @@ func countVHostContents(t *testing.T, s *sqlStorage, vhost string) map[string]bo
 
 var vhostContents = []string{
 	"workflow", "source", "sink", "secret", "model", "prediction log", "script", "blob", "job",
-	"quotas", "schedule", "feedback", "budget", "usage", "dead letter", "dashboard sample",
+	"quotas", "schedule", "feedback", "budget", "AI settings", "usage", "dead letter", "dashboard sample",
 	"audit log", "retention",
 }
 

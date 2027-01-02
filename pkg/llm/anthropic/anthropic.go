@@ -41,11 +41,17 @@ type Config struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	// Name labels the provider in errors and usage; empty means "anthropic".
+	Name string
+	// Options reach Claude on another platform, such as Vertex AI. They bring
+	// that platform's address and credentials, so APIKey stays empty.
+	Options []option.RequestOption
 }
 
 // Provider is safe for concurrent use.
 type Provider struct {
 	client sdk.Client
+	name   string
 	hasKey bool
 }
 
@@ -63,11 +69,16 @@ func New(cfg Config) *Provider {
 	if cfg.HTTPClient != nil {
 		opts = append(opts, option.WithHTTPClient(cfg.HTTPClient))
 	}
-	return &Provider{client: sdk.NewClient(opts...), hasKey: cfg.APIKey != ""}
+	opts = append(opts, cfg.Options...)
+	p := &Provider{client: sdk.NewClient(opts...), name: cfg.Name, hasKey: cfg.APIKey != "" || len(cfg.Options) > 0}
+	if p.name == "" {
+		p.name = name
+	}
+	return p
 }
 
 // Name implements llm.Provider.
-func (p *Provider) Name() string { return name }
+func (p *Provider) Name() string { return p.name }
 
 // Chat implements llm.Provider. Temperature is ignored: current Claude models
 // reject sampling parameters.
@@ -94,10 +105,11 @@ func (p *Provider) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatRespo
 	start := time.Now()
 	msg, err := p.client.Messages.New(ctx, params)
 	if err != nil {
-		return llm.ChatResponse{}, mapError(ctx, err)
+		return llm.ChatResponse{}, mapError(ctx, p.name, err)
 	}
 
 	out := fromMessage(msg)
+	out.Provider = p.name
 	out.Latency = time.Since(start)
 	return out, nil
 }
@@ -132,7 +144,6 @@ func fromMessage(msg *sdk.Message) llm.ChatResponse {
 	out := llm.ChatResponse{
 		Usage:     llm.Usage{InputTokens: msg.Usage.InputTokens, OutputTokens: msg.Usage.OutputTokens},
 		Model:     msg.Model,
-		Provider:  name,
 		RequestID: msg.ID,
 	}
 	var text strings.Builder
@@ -224,7 +235,7 @@ func stopReason(r sdk.StopReason) llm.StopReason {
 // maxErrorMessage bounds the provider text copied into an error.
 const maxErrorMessage = 2 << 10
 
-func mapError(ctx context.Context, err error) error {
+func mapError(ctx context.Context, name string, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}

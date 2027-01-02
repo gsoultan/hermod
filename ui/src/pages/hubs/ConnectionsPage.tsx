@@ -12,16 +12,18 @@ const SourcesPage = lazy(async () => ({ default: (await import('../sources/Sourc
 const SinksPage = lazy(async () => ({ default: (await import('../sinks/SinksPage')).SinksPage }));
 const AgentsPage = lazy(async () => ({ default: (await import('../agents/AgentsPage')).AgentsPage }));
 const AddAgentModal = lazy(async () => ({ default: (await import('../agents/AddAgentModal')).AddAgentModal }));
+const AIConnectionsPage = lazy(async () => ({ default: (await import('../ai/AIConnectionsPage')).AIConnectionsPage }));
 const CommunityMarketplace = lazy(async () => ({ default: (await import('../Marketplace/CommunityMarketplace')).CommunityMarketplace }));
 
 const PANELS: Record<string, ComponentType> = {
   sources: SourcesPage,
   sinks: SinksPage,
   agents: AgentsPage,
+  ai: AIConnectionsPage,
   community: CommunityMarketplace,
 };
 
-/** Sources, sinks, the agents that read devices, and the community connectors, in one place. */
+/** Sources, sinks, the agents that read devices, the AI connections, and the community connectors, in one place. */
 export function ConnectionsPage() {
   const tabs = connectionsTabs(getSessionRole());
   const [tab, setTab] = useHubTab(tabs);
