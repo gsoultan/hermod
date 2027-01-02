@@ -1,5 +1,6 @@
 import { Alert, Badge, Box, Code, Group, Paper, Stack, Text } from '@mantine/core'
 import { IconAlertTriangle, IconHandStop, IconRobot } from '@tabler/icons-react'
+import { formatMoney } from '@/lib/aiCost'
 import {
   findTranscripts,
   pendingToolCall,
@@ -98,7 +99,8 @@ function Transcript({ field, t }: { field: string; t: AgentTranscript }) {
           </Badge>
           <Text size="xs" c="dimmed">
             {t.steps ?? 0} {t.steps === 1 ? 'step' : 'steps'} · {fmt(t.usage?.input_tokens)} in /{' '}
-            {fmt(t.usage?.output_tokens)} out tokens · <Code>{field}</Code>
+            {fmt(t.usage?.output_tokens)} out tokens
+            {t.usage?.cost !== undefined && ` · ${formatMoney(t.usage.cost, t.usage.currency)}`} · <Code>{field}</Code>
           </Text>
         </Group>
         {t.error && (

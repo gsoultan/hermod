@@ -57,11 +57,17 @@ func Classify(ctx context.Context, msg hermod.Message, config map[string]any) (C
 		return Classification{}, errors.New("ai_classify: at least one label is required")
 	}
 	system, schema := classifyRequest(labels, core.GetConfigString(config, "instructions"))
-	resp, err := chat(ctx, config, msg, llm.ChatRequest{
+	resp, err := ask(ctx, config, msg, llm.ChatRequest{
 		System:         system,
 		Messages:       []llm.Message{{Role: llm.RoleUser, Text: "Input:\n" + inputJSON(msg, config)}},
 		ResponseSchema: schema,
 		MaxTokens:      1024,
+	}, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+		resp, err := chat(ctx, config, msg, req)
+		if err == nil {
+			_, err = parseJSONObject(resp.Text)
+		}
+		return resp, err
 	})
 	if err != nil {
 		return Classification{}, fmt.Errorf("ai_classify: %w", err)

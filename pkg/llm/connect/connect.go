@@ -69,7 +69,9 @@ func compatiblePresets() []string {
 // keyless are kinds that normally run without an API key.
 var keyless = map[string]bool{"ollama": true, "openai_compatible": true}
 
-func normalise(kind string) string {
+// Normalise returns the Kind a connection's kind stands for: an alias, such as
+// "claude", becomes the name this package knows it by.
+func Normalise(kind string) string {
 	switch k := strings.ToLower(strings.TrimSpace(kind)); k {
 	case "claude":
 		return "anthropic"
@@ -79,6 +81,20 @@ func normalise(kind string) string {
 		return "gemini"
 	default:
 		return k
+	}
+}
+
+// Defaults returns what a connection of this kind asks for when neither it nor
+// the request says: the model, "" when one has to be named, and the cap on an
+// answer's tokens.
+func Defaults(kind string) (model string, maxTokens int) {
+	switch Normalise(kind) {
+	case "anthropic":
+		return anthropic.DefaultModel, anthropic.DefaultMaxTokens
+	case "gemini":
+		return "", gemini.DefaultMaxTokens
+	default:
+		return "", openai.DefaultMaxTokens
 	}
 }
 
@@ -106,7 +122,7 @@ func Build(s Spec) (llm.Provider, error) {
 }
 
 func buildOne(s Spec, isFallback bool) (llm.Provider, error) {
-	kind := normalise(s.Kind)
+	kind := Normalise(s.Kind)
 	if s.APIKey == "" && !keyless[kind] {
 		return nil, fmt.Errorf("%s: an API key is required", kind)
 	}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"time"
 )
 
@@ -60,6 +61,9 @@ type AIWorkflowCap struct {
 	MonthlyTokens int64   `json:"monthly_tokens,omitempty"`
 	MonthlyCost   float64 `json:"monthly_cost,omitempty"`
 }
+
+// snapshotDate is the date a provider puts at the end of a model's snapshot.
+var snapshotDate = regexp.MustCompile(`[-@](\d{8}|\d{4}-\d{2}-\d{2})$`)
 
 // AnyModel is the price entry for models the price list does not name.
 const AnyModel = "*"
@@ -115,15 +119,23 @@ func (b AIBudget) WorkflowCap(workflowID string) (AIWorkflowCap, bool) {
 	return AIWorkflowCap{}, false
 }
 
-// Price returns the price of model: its own entry, else the "*" entry.
+// Price returns the price of model: its own entry, else the entry of the model
+// it is a dated snapshot of, else the "*" entry. Providers answer as the
+// snapshot that served the call ("name-20261101" when asked for "name"), and a
+// price list names the model.
 func (b AIBudget) Price(model string) (AIModelPrice, bool) {
 	var fallback *AIModelPrice
+	undated := snapshotDate.ReplaceAllString(model, "")
 	for i := range b.Prices {
 		switch b.Prices[i].Model {
 		case model:
 			return b.Prices[i], true
-		case AnyModel:
+		case undated:
 			fallback = &b.Prices[i]
+		case AnyModel:
+			if fallback == nil {
+				fallback = &b.Prices[i]
+			}
 		}
 	}
 	if fallback != nil {
