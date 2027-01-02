@@ -71,6 +71,11 @@ type MySQLSource struct {
 	// server identifies the server the binlog position belongs to, so a
 	// position is never followed on another one after a failover.
 	server string
+	// gtidFrom is where the set in acks.executed becomes true, for a flow
+	// that started before GTIDs were kept: the set is the server's own, which
+	// already holds changes up to here that are still to be read. Empty once
+	// the source has read that far. See readGTIDs.
+	gtidFrom mysql.Position
 
 	// done is closed by Close, and is what lets a row handler blocked on a full
 	// buffer give up instead of holding the reader open forever.
@@ -252,45 +257,38 @@ func (m *MySQLSource) init(ctx context.Context) error {
 		canalCfg.ReadTimeout = binlogReadTimeout
 
 		// A resumed reader whose binlog was purged fails with error 1236,
-		// which looks like an outage and is retried forever. Say what it is
-		// instead, until a person chooses to re-read or accept the gap.
-		if err := m.followServer(ctx); err != nil {
+		// which looks like an outage and is retried forever, and one on
+		// another server reads unrelated changes. Say what it is instead,
+		// until a person chooses to re-read or accept the gap.
+		start, err := m.startPoint(ctx)
+		if err != nil {
 			return err
-		}
-		if m.ackedPos.Name != "" {
-			oldest, err := oldestBinlog(ctx, m.db)
-			if err != nil {
-				return fmt.Errorf("failed to list the binary logs the server keeps: %w", err)
-			}
-			start, missing := binlogResume(m.ackedPos, oldest, m.acceptedGap)
-			if missing {
-				return binlogGap(m.ackedPos, oldest)
-			}
-			m.ackedPos = start
 		}
 
 		c, err := canal.NewCanal(canalCfg)
 		if err != nil {
 			return fmt.Errorf("failed to create canal: %w", err)
 		}
+		// Closing canal reports back through the handler, which takes m.mu.
+		defer func() {
+			if m.canal != c {
+				go c.Close()
+			}
+		}()
 
 		m.ackGen++
 		m.acks.reset()
 		c.SetEventHandler(&mysqlEventHandler{source: m, gen: m.ackGen})
-		m.canal = c
 
-		// Where to start, in order of preference. Never the zero Position:
-		// canal passes it straight through as an empty binlog filename, which
-		// the server answers with the oldest file it still holds.
-		start := m.ackedPos
-		resumed := start.Name != ""
-		if !resumed {
+		// Never the zero Position: canal passes it straight through as an
+		// empty binlog filename, which the server answers with the oldest
+		// file it still holds.
+		if m.ackedPos.Name == "" && !start.resumed {
 			pos, err := c.GetMasterPos()
 			if err != nil {
 				return fmt.Errorf("failed to read the current binlog position, which is where "+
 					"a first run has to start: %w", err)
 			}
-			start = pos
 
 			// Record it as the resume floor straight away, rather than waiting
 			// for the first acknowledged change. Everything strictly before
@@ -303,9 +301,23 @@ func (m *MySQLSource) init(ctx context.Context) error {
 			// a source that backfilled a quiet table and was then restarted
 			// would call GetMasterPos again and silently skip everything
 			// written while it was down.
-			m.ackedPos = start
+			m.ackedPos = pos
 		}
-		m.currentFile = start.Name
+		if start.learn {
+			// The server's set was read before this position, so the set holds
+			// nothing later than it.
+			upTo, err := c.GetMasterPos()
+			if err != nil {
+				return fmt.Errorf("failed to read the current binlog position: %w", err)
+			}
+			m.gtidFrom = upTo
+		}
+		// Only now that nothing above can fail: a set kept from a start that
+		// did not happen would count changes as read that never were.
+		m.acks.executed = start.executed
+		m.canal = c
+		from, set, resumed := m.ackedPos, start.set, start.resumed
+		m.currentFile = from.Name
 
 		wantBackfill := m.initialLoad && !m.initialLoadStarted && !m.initialLoadComplete &&
 			(!resumed || m.initialLoadPending)
@@ -337,11 +349,11 @@ func (m *MySQLSource) init(ctx context.Context) error {
 			if backfillCtx.Err() != nil {
 				return
 			}
-			m.log("INFO", "Starting binlog reader", "file", start.Name, "position", start.Pos,
-				"resumed", resumed)
+			m.log("INFO", "Starting binlog reader", "file", from.Name, "position", from.Pos,
+				"gtids", gtidText(set), "resumed", resumed)
 			// c, not m.canal: the field is read from other goroutines and there
 			// is no reason to reach for it when the value is already in hand.
-			if err := c.RunFrom(start); err != nil {
+			if err := runCanal(c, from, set); err != nil {
 				select {
 				case <-m.done:
 					// Shutting down. The reader stopping is what was asked for,
@@ -365,6 +377,84 @@ func (m *MySQLSource) init(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// startAt is where a reader begins.
+type startAt struct {
+	// set is the GTIDs already read, when the reader follows them; nil to
+	// start from the acknowledged file and offset.
+	set *mysql.MysqlGTIDSet
+	// executed is what acks.executed starts from: nil when the server is not
+	// followed by GTID.
+	executed *mysql.MysqlGTIDSet
+	// resumed is false for a source that starts from now.
+	resumed bool
+	// learn is true when the source reads by file and offset until it knows
+	// its GTIDs: see gtidFrom.
+	learn bool
+}
+
+// startPoint decides where to read from on the server now answering, or
+// returns the gap that keeps it from going on. The caller holds m.mu.
+func (m *MySQLSource) startPoint(ctx context.Context) (startAt, error) {
+	now, err := serverIdentity(ctx, m.db)
+	if err != nil {
+		return startAt{}, fmt.Errorf("failed to read which MySQL server this is: %w", err)
+	}
+	srv, err := readGTIDServer(ctx, m.db, now)
+	if err != nil {
+		return startAt{}, fmt.Errorf("failed to read the server's GTIDs: %w", err)
+	}
+	set, err := m.resumeByGTID(ctx, srv)
+	if err != nil {
+		return startAt{}, err
+	}
+	if set != nil {
+		m.server = now
+		return startAt{set: cloneGTIDs(set), executed: set, resumed: true}, nil
+	}
+
+	if err := m.followServer(now); err != nil {
+		return startAt{}, err
+	}
+	m.server = now
+	resumed := m.ackedPos.Name != ""
+	if resumed {
+		oldest, err := oldestBinlog(ctx, m.db)
+		if err != nil {
+			return startAt{}, fmt.Errorf("failed to list the binary logs the server keeps: %w", err)
+		}
+		from, missing := binlogResume(m.ackedPos, oldest, m.acceptedGap)
+		if missing {
+			return startAt{}, binlogGap(m.ackedPos, oldest)
+		}
+		m.ackedPos = from
+	}
+	m.acks.executed, m.gtidFrom = nil, mysql.Position{}
+	if srv == nil {
+		return startAt{resumed: resumed}, nil
+	}
+	// A first run reads by GTID at once. A server that has committed nothing
+	// has an empty set, which canal takes for no set at all.
+	if !resumed && !noGTIDs(srv.executed) {
+		return startAt{set: cloneGTIDs(srv.executed), executed: srv.executed}, nil
+	}
+	return startAt{executed: srv.executed, resumed: resumed, learn: true}, nil
+}
+
+// runCanal reads the binlog until the reader stops.
+func runCanal(c *canal.Canal, from mysql.Position, set *mysql.MysqlGTIDSet) error {
+	if set != nil {
+		return c.StartFromGTID(set)
+	}
+	return c.RunFrom(from)
+}
+
+func gtidText(set *mysql.MysqlGTIDSet) string {
+	if set == nil {
+		return ""
+	}
+	return set.String()
 }
 
 // runInitialLoad carries across the rows already in the watched tables.
@@ -423,13 +513,42 @@ type mysqlEventHandler struct {
 	// synced position. Only the reader's goroutine touches it: canal.Close
 	// calls OnPosSynced from another one, which returns before reaching this.
 	opened bool
+	// tx is the transaction being read. Only the reader's goroutine touches it.
+	tx gtid
 }
 
 // OnGTID marks the start of a transaction: the next statement canal reports
-// as synced is its BEGIN.
-func (h *mysqlEventHandler) OnGTID(*replication.EventHeader, mysql.BinlogGTIDEvent) error {
+// as synced is its BEGIN. It also ends the one before, if nothing else did:
+// canal does not report a statement it cannot parse, and any other query may
+// be a SAVEPOINT with more of the transaction after it.
+func (h *mysqlEventHandler) OnGTID(_ *replication.EventHeader, e mysql.BinlogGTIDEvent) error {
 	h.opened = true
+	m := h.source
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h.finishTx()
+	if ev, ok := e.(*replication.GTIDEvent); ok && ev.GNO != 0 {
+		if sid, err := uuid.FromBytes(ev.SID); err == nil {
+			h.tx = gtid{sid: sid, gno: ev.GNO}
+		}
+	}
+	if safe, ok := m.acks.advance(); ok {
+		m.moveAcked(safe)
+	}
 	return nil
+}
+
+// finishTx records that the transaction being read is over. Callers hold mu.
+func (h *mysqlEventHandler) finishTx() {
+	if h.gen == h.source.ackGen {
+		h.source.acks.finished(h.tx)
+	}
+	h.tx = gtid{}
+}
+
+// endsTx reports whether an event can only follow a whole transaction.
+func endsTx(header *replication.EventHeader) bool {
+	return header != nil && (header.EventType == replication.XID_EVENT || header.EventType == replication.ROTATE_EVENT)
 }
 
 // beginOfTransaction reports whether a synced position is the BEGIN that
@@ -482,6 +601,9 @@ func (h *mysqlEventHandler) OnPosSynced(header *replication.EventHeader, pos mys
 	defer m.mu.Unlock()
 	if h.gen != m.ackGen {
 		return nil
+	}
+	if endsTx(header) {
+		h.finishTx()
 	}
 	m.acks.synced(pos)
 	if safe, ok := m.acks.advance(); ok {
@@ -695,13 +817,18 @@ func parseBinlogSeq(raw string) (gen, seq uint64, ok bool) {
 func (m *MySQLSource) GetState() map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ackedPos.Name == "" && !m.initialLoadComplete && !m.initialLoadStarted {
+	read := m.readGTIDs()
+	if m.ackedPos.Name == "" && noGTIDs(read) && !m.initialLoadComplete && !m.initialLoadStarted {
 		return nil
 	}
-	state := make(map[string]string, 4)
+	state := make(map[string]string, 5)
 	if m.ackedPos.Name != "" {
 		state["binlog_file"] = m.ackedPos.Name
 		state["binlog_pos"] = strconv.FormatUint(uint64(m.ackedPos.Pos), 10)
+	}
+	// Absent when unknown, never empty: an empty set says nothing was read.
+	if !noGTIDs(read) {
+		state[gtidSetKey] = read.String()
 	}
 	// Reported separately from the position because it has to survive the case
 	// where there is none: a backfill moves no binlog position, so without this
@@ -734,6 +861,11 @@ func (m *MySQLSource) SetState(state map[string]string) {
 		m.initialLoadPending = true
 	}
 	m.server = state["server"]
+	if raw := state[gtidSetKey]; raw != "" {
+		if set, err := parseGTIDs(raw); err == nil {
+			m.acks.executed, m.gtidFrom = set, mysql.Position{}
+		}
+	}
 }
 
 func (m *MySQLSource) IsReady(ctx context.Context) error {

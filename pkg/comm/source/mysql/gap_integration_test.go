@@ -88,7 +88,7 @@ func TestPurgedBinlogStopsTheSourceUntilAccepted(t *testing.T) {
 
 	third := NewMySQLSource(dsn, true)
 	third.SetState(state)
-	third.SetAcceptedGap(gap.OldestKept)
+	third.SetAcceptedGap(gap.Key())
 	t.Cleanup(func() { _ = third.Close() })
 	readCtx, readCancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer readCancel()

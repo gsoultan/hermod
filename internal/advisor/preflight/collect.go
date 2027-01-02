@@ -129,6 +129,7 @@ func readMySQL(ctx context.Context, db *sql.DB) (myFacts, error) {
 	}
 	f.LogBin = strings.EqualFold(vars["log_bin"], "ON")
 	f.Format, f.RowImage = vars["binlog_format"], vars["binlog_row_image"]
+	f.GTIDMode = vars["gtid_mode"]
 	f.ExpireSeconds = expireSeconds(vars)
 
 	var user, host string
@@ -153,7 +154,7 @@ func readMySQL(ctx context.Context, db *sql.DB) (myFacts, error) {
 
 func globalVariables(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	rows, err := db.QueryContext(ctx, "SHOW GLOBAL VARIABLES WHERE Variable_name IN "+
-		"('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_expire_logs_seconds', 'expire_logs_days')")
+		"('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_expire_logs_seconds', 'expire_logs_days', 'gtid_mode')")
 	if err != nil {
 		return nil, err
 	}

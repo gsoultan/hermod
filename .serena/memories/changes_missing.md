@@ -17,6 +17,9 @@ a person chooses, on the flow page.
     the server it reads in its state. MySQL: `@@server_uuid`, or `server_id N` on
     MariaDB (no uuid; error 1193); a resumed position on another server is a gap,
     accepted by `server:<new>`, continuing from the new server's current position.
+    That is only without GTIDs: with `gtid_mode = ON` the source follows the failover
+    (see mysql_gtid_failover.md) and its gaps are keyed `gtid:<unread set>` (purged),
+    `rewound:<saved set>` (restored or reset) or `server:<uuid>` (shares no history).
     PostgreSQL: state `{server: "system N, timeline T", slot}`; a *persistent* slot
     it read before that is now absent is a gap (a non-persistent slot is dropped on
     every stop, so not). Without that the source made a fresh slot at the WAL head.

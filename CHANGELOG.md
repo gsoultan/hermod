@@ -60,6 +60,20 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - See [docs/connectors.md](docs/connectors.md) for what happens when short is busy, unreachable
   or refuses.
 
+### Added — a MySQL flow goes on by itself after a failover
+
+- **With `gtid_mode = ON`, a MySQL source follows a failover without stopping.** It remembers
+  which transactions it has read by their GTIDs, and goes on from there on whichever replica took
+  over. Before, every failover stopped the flow with *Changes missing* until someone chose how to
+  continue. A flow that is already running starts keeping GTIDs once it has caught up; nothing
+  needs to be set.
+- **It still stops when going on would skip changes**: the new primary had already purged binary
+  logs the flow had not read, the address now leads to an unrelated server, or the server was
+  restored from a backup or reset.
+- **Test Connection warns when `gtid_mode` is not `ON`**, with the commands that turn it on
+  without a restart.
+- See [docs/mysql-cdc.md](docs/mysql-cdc.md).
+
 ### Fixed — Stopping a MySQL change capture source could save a position inside a transaction
 
 - **A source stopped in the middle of a transaction keeps the last safe position.** Closing the
