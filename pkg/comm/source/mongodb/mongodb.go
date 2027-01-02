@@ -139,6 +139,9 @@ type MongoDBSource struct {
 	// takes over as soon as one real change is acknowledged; this only has to
 	// cover the gap before that.
 	streamStart *bson.Timestamp
+	// acceptedGap is the lost position a person agreed to continue past; see
+	// SetAcceptedGap.
+	acceptedGap string
 }
 
 // SetLogger installs the logger the engine propagates to sources that accept
@@ -277,16 +280,7 @@ func (m *MongoDBSource) init(ctx context.Context) error {
 		}
 	}
 
-	var stream *mongo.ChangeStream
-	var err error
-	if m.collection != "" {
-		stream, err = client.Database(m.database).Collection(m.collection).Watch(ctx, mongo.Pipeline{}, opts)
-	} else if m.database != "" {
-		stream, err = client.Database(m.database).Watch(ctx, mongo.Pipeline{}, opts)
-	} else {
-		stream, err = client.Watch(ctx, mongo.Pipeline{}, opts)
-	}
-
+	stream, err := m.openAt(ctx, client, opts, resumeFrom, startAt)
 	if err != nil {
 		return fmt.Errorf("failed to start change stream: %w", err)
 	}
@@ -317,6 +311,19 @@ func (m *MongoDBSource) init(ctx context.Context) error {
 		go m.runInitialLoad(backfillCtx, m.initialLoadDone)
 	}
 	return nil
+}
+
+// watch opens a change stream on what the source is configured to follow: one
+// collection, one database or the whole deployment.
+func (m *MongoDBSource) watch(ctx context.Context, client *mongo.Client, opts *options.ChangeStreamOptionsBuilder) (*mongo.ChangeStream, error) {
+	switch {
+	case m.collection != "":
+		return client.Database(m.database).Collection(m.collection).Watch(ctx, mongo.Pipeline{}, opts)
+	case m.database != "":
+		return client.Database(m.database).Watch(ctx, mongo.Pipeline{}, opts)
+	default:
+		return client.Watch(ctx, mongo.Pipeline{}, opts)
+	}
 }
 
 // runInitialLoad carries across the documents that were already in the
@@ -475,7 +482,10 @@ func (m *MongoDBSource) Read(ctx context.Context) (hermod.Message, error) {
 			continue
 		}
 
-		if stream.Next(ctx) {
+		// TryNext rather than Next: Next goes on waiting inside the driver until
+		// something changes, so nothing here would learn how far a stream with
+		// no changes has read. Both wait on the server the same way.
+		if stream.TryNext(ctx) {
 			var event bson.M
 			if err := stream.Decode(&event); err != nil {
 				return nil, fmt.Errorf("failed to decode change stream event: %w", err)
@@ -546,6 +556,11 @@ func (m *MongoDBSource) Read(ctx context.Context) (hermod.Message, error) {
 			m.stream = nil
 			m.mu.Unlock()
 			return nil, fmt.Errorf("change stream error: %w", err)
+		}
+
+		if stream.ID() != 0 {
+			m.keepUp(stream.ResumeToken())
+			continue
 		}
 
 		m.mu.Lock()
@@ -741,7 +756,7 @@ func (m *MongoDBSource) GetState() map[string]string {
 		state["resume_token"] = hex.EncodeToString(m.lastResumeToken)
 	}
 	if m.streamStart != nil {
-		state["stream_start_time"] = fmt.Sprintf("%d.%d", m.streamStart.T, m.streamStart.I)
+		state["stream_start_time"] = timestampText(*m.streamStart)
 	}
 	// Reported separately from the resume token because it has to survive the
 	// case where there is no token: acknowledging a backfill moves no stream
@@ -770,9 +785,8 @@ func (m *MongoDBSource) SetState(state map[string]string) {
 		m.initialLoadComplete = true
 	}
 	if raw, ok := state["stream_start_time"]; ok {
-		var t, i uint32
-		if _, err := fmt.Sscanf(raw, "%d.%d", &t, &i); err == nil && t > 0 {
-			m.streamStart = &bson.Timestamp{T: t, I: i}
+		if ts, ok := parseTimestamp(raw); ok {
+			m.streamStart = &ts
 		}
 	}
 }

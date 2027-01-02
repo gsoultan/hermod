@@ -43,6 +43,34 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - **Seeing since when needs `pg_read_all_stats`** for other roles' sessions. Without it the
   session is still named, and the check says which grant shows the rest.
 
+### Added — a warning before a stopped flow loses its place
+
+- **A stopped MySQL, MongoDB or Oracle LogMiner flow is flagged before its unread changes
+  are deleted**, not only after. Home, the Connections badge, the source's Diagnosis tab and your
+  notification channels say how long is left, once half of the time the database keeps its change
+  log is used up, and again as an error at 80%. Oracle does not say when a backup job will delete
+  archived redo, so there the warning gives no time.
+- The Diagnosis tab now also works for MongoDB and Oracle LogMiner sources. MongoDB needs read
+  access to `local`; without it the tab says so.
+
+### Fixed — a running MongoDB flow on a quiet collection lost its place
+
+- The place a MongoDB flow saves moved only when a change arrived. On a collection with no changes,
+  the oplog moved on past it, and the next restart stopped with *Changes missing* although nothing
+  was missing. The saved place now moves with the server while the flow runs, and never past a change
+  that was not delivered yet.
+
+### Fixed — MongoDB and Oracle flows say when changes are missing
+
+- **A MongoDB flow stopped for longer than the oplog reaches back** failed every read with error 286
+  and retried for ever, shown as a source that would not reconnect. **An Oracle LogMiner flow whose
+  archived redo was deleted first** did the same, connected to a pluggable database with an
+  unrelated-looking `ORA-65040`. Both now stop with *Changes missing*, as SQL Server, PostgreSQL and
+  MySQL do: the flow page, Home and the alert channels say what is gone and since when, and an Editor
+  chooses to re-read and continue or to continue with the gap.
+- Continuing starts from the oldest change the database still has. On MongoDB that needs read access
+  to `local.oplog.rs`; without it, and through `mongos`, it starts from now, and the message says so.
+
 ### Fixed — `hermod_postgres_slot_lag_bytes` was never set
 
 - The metric was declared but always empty. It now shows, per workflow and slot, the WAL written

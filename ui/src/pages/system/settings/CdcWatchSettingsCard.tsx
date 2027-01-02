@@ -44,7 +44,7 @@ function SettingsForm({ initial }: { initial: CdcWatchSettings }) {
         <Title order={4}>Change capture warnings</Title>
       </Group>
       <Text size="sm" c="dimmed" mb="md">
-        Replication slots, capture jobs and binlog readers on your source databases, Hermod's and other programs'.
+        Replication slots, capture jobs and binlog readers on your source databases, Hermod's and other programs', and flows about to lose their place in a change log that is not kept for them.
         One message per problem, again only if it gets worse, and one when it is cleared.
       </Text>
       <Stack gap="md">

@@ -156,6 +156,9 @@ type logMiner struct {
 	// position is not reported until it is zero after the load finished:
 	// a restart before then must load again rather than skip unsent rows.
 	snapInFlight int
+	// acceptedGap is the SCN whose missing changes a person agreed to
+	// continue past; see SetAcceptedGap.
+	acceptedGap string
 
 	queue []hermod.Message
 	snap  *lmSnapshot
@@ -624,30 +627,60 @@ func isMissingLog(err error) bool {
 	return strings.Contains(s, "ORA-01291") || strings.Contains(s, "ORA-01292")
 }
 
+// errNoLogCovers is a window no redo log on disk holds any part of.
+var errNoLogCovers = errors.New("no online or archived redo log covers it")
+
+// errGapSkipped is startSession's answer when it moved the reader past redo a
+// person accepted losing: this window is not to be mined, the next one is.
+var errGapSkipped = errors.New("oracle logminer: moved past an accepted gap")
+
+// startSession starts LogMiner on [start, end]. When it cannot because the
+// redo from start on was deleted, it says that changes are missing.
 func (lm *logMiner) startSession(ctx context.Context, start, end uint64) error {
+	missingLog, err := lm.startMining(ctx, start, end)
+	if err == nil || !missingLog {
+		return err
+	}
+	skipped, gapErr := lm.checkGap(ctx, start)
+	switch {
+	case gapErr != nil && !errors.Is(gapErr, hermod.ErrChangesMissing):
+		return errors.Join(err, gapErr)
+	case gapErr != nil:
+		return gapErr
+	case skipped:
+		// Let LogMiner look for the logs itself again: a PDB cannot have them
+		// registered for it, and only got that far because one was missing.
+		lm.explicitLogs = false
+		return errGapSkipped
+	}
+	return err
+}
+
+// startMining starts LogMiner, registering the log files itself where the
+// database does not find them. missingLog reports whether Oracle, at either
+// attempt, said that a log it needs is not there; it means nothing on success.
+func (lm *logMiner) startMining(ctx context.Context, start, end uint64) (missingLog bool, err error) {
 	const startStmt = "BEGIN DBMS_LOGMNR.START_LOGMNR(STARTSCN => :1, ENDSCN => :2, OPTIONS => DBMS_LOGMNR.DICT_FROM_ONLINE_CATALOG); END;"
 	if !lm.explicitLogs {
 		_, err := lm.conn.ExecContext(ctx, startStmt, int64(start), int64(end))
 		if err == nil {
-			return nil
+			return false, nil
 		}
 		if !isMissingLog(err) {
-			return fmt.Errorf("oracle logminer: start: %w", err)
+			return false, fmt.Errorf("oracle logminer: start: %w", err)
 		}
+		missingLog = true
 		// Not a PDB that finds its own logs (19c, a non-CDB, or CDB$ROOT):
 		// register the files covering the window ourselves from now on.
 		lm.explicitLogs = true
 	}
 	if err := lm.addLogFiles(ctx, start, end); err != nil {
-		return err
+		return missingLog || errors.Is(err, errNoLogCovers), err
 	}
 	if _, err := lm.conn.ExecContext(ctx, startStmt, int64(start), int64(end)); err != nil {
-		if isMissingLog(err) {
-			return fmt.Errorf("oracle logminer: SCN %d is no longer in the online or archived redo logs, so changes since then cannot be read; reset the source's state to start again from now (and run an initial load if rows must not be missed): %w", start, err)
-		}
-		return fmt.Errorf("oracle logminer: start: %w", err)
+		return isMissingLog(err), fmt.Errorf("oracle logminer: start at SCN %d: %w", start, err)
 	}
-	return nil
+	return false, nil
 }
 
 type lmLogFile struct{ thread, seq, name string }
@@ -700,7 +733,7 @@ func (lm *logMiner) addLogFiles(ctx context.Context, start, end uint64) error {
 		}
 	}
 	if len(files) == 0 {
-		return fmt.Errorf("oracle logminer: no online or archived redo log covers SCN %d", start)
+		return fmt.Errorf("oracle logminer: SCN %d: %w", start, errNoLogCovers)
 	}
 	for i, f := range files {
 		opt := "DBMS_LOGMNR.ADDFILE"
@@ -732,6 +765,9 @@ func (lm *logMiner) mine(ctx context.Context) error {
 	head := end == cur
 
 	if err := lm.startSession(ctx, start, end); err != nil {
+		if errors.Is(err, errGapSkipped) {
+			return nil
+		}
 		return err
 	}
 	committed, ddl, err := lm.readContents(ctx, start)

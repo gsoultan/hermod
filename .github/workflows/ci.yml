@@ -1350,8 +1350,10 @@ jobs:
       # it is for every other MongoDB test.
       - name: Start a MongoDB replica set for change streams
         run: |
+          # A 1 MB oplog, so the missing-changes test can make it drop a
+          # position. The default is 5% of the disk, which it could not fill.
           docker run -d --name mongo-rs -p 27018:27017 mongo:7 \
-            mongod --replSet rs0 --bind_ip_all
+            mongod --replSet rs0 --bind_ip_all --oplogSize 1
           for i in $(seq 1 30); do
             docker exec mongo-rs mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1 && break
             sleep 2
@@ -1469,6 +1471,17 @@ jobs:
           go test -tags=integration -count=1 -timeout 15m
           -run '^TestBranchingWorkflowUnderConcurrentLoad$'
           ./internal/engine/registry/
+
+      # After the integration pass above, not in it: these tests delete the binlog and roll
+      # the oplog over, which would take the place away from a source test that
+      # another package runs at the same time on the same server.
+      - name: Test (integration, change log running out)
+        env:
+          CDCWATCH_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          CDCWATCH_MONGODB_URI: mongodb://127.0.0.1:27018/?directConnection=true
+        run: >-
+          go test -tags=integration -race -count=1 -timeout 10m
+          -run 'PlaceOnARealServer' ./internal/advisor/cdcwatch/
 
   # The browser E2E job that used to live here is gone, and so is the last spec
   # in it. production_grade.spec.ts was the only one left: its UI half was
