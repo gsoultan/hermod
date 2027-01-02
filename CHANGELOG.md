@@ -13,6 +13,31 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   limit. On some runs it took the runner down after 50 minutes and left no log. It now runs once.
   `scripts/security-check.sh` still scans by default; CI passes `--skip-vuln`.
 
+### Added — what AI steps cost, and an answer cache
+
+- **Every run and step shows its AI cost**, from the prices on the AI Budget page, next to its tokens.
+  The agent's calls and Retrieve's embeddings are now in the run history too; they were missing.
+- **The editor shows what a preview of an AI step will cost before you run it**, and what it did cost
+  after.
+- **An AI step can keep its answers** (Answer cache, off by default) and repeat one instead of paying
+  for the same question twice. The kill switch and spent budgets still stop it.
+- New metrics: `hermod_ai_cost_total` and `hermod_ai_cache_hits_total`.
+- See [docs/ai-automation.md](docs/ai-automation.md#what-a-call-costs).
+
+### Changed — AI steps preview only when you press Run Preview
+
+- An AI step used to run again a second after every edit, and each of those runs was a paid call.
+
+### Fixed — a dated model version was charged at the wrong price
+
+- A provider that answers as `name-2026-11-01` is now priced as `name`. It was priced as `*`, or not at
+  all, so a cost limit could be passed without notice.
+
+### Fixed — a fresh install recorded no runs until it restarted
+
+- After first-run setup, runs, traces and the per-workflow log stayed empty until the server was
+  restarted. They are now recorded from the start.
+
 ### Added — what holds a replication slot back
 
 - **Hermod names the transaction that keeps a PostgreSQL slot from moving on.** A transaction

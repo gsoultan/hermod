@@ -17,13 +17,12 @@ package executions
 import (
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
-	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 )
 
 // Run statuses.
@@ -46,7 +45,7 @@ type Step struct {
 	DurationMs int64     `json:"duration_ms"`
 	Error      string    `json:"error,omitempty"`
 	// AI is the language model usage of this step's own calls.
-	AI genai.Usage `json:"ai"`
+	AI usage.Usage `json:"ai"`
 	// Output is the message as the step left it; only on a single run.
 	Output map[string]any `json:"output,omitempty"`
 	// Wait is how long the step waited its turn for a connection, and
@@ -108,7 +107,7 @@ type Execution struct {
 	// WaitMs is how much of the run its steps spent waiting their turn.
 	WaitMs     int64       `json:"wait_ms,omitempty"`
 	ErrorCount int         `json:"error_count"`
-	AI         genai.Usage `json:"ai"`
+	AI         usage.Usage `json:"ai"`
 	Steps      []Step      `json:"steps"`
 }
 
@@ -126,7 +125,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 	slices.SortStableFunc(steps, func(a, b hermod.TraceStep) int { return a.Timestamp.Compare(b.Timestamp) })
 
 	var start, end time.Time
-	cums := make([]genai.Usage, len(steps))
+	cums := make([]usage.Usage, len(steps))
 	for i, s := range steps {
 		_, isNode := nodes[s.NodeID]
 		began, ended := span(s, isNode)
@@ -142,7 +141,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 		if n, ok := nodes[s.NodeID]; ok {
 			step.NodeType = nodeType(n)
 			step.Label, _ = n.Config["label"].(string)
-			step.AI = delta(cums[i], baseline(steps, cums, i, preds[s.NodeID], nodes))
+			step.AI = cums[i].Sub(baseline(steps, cums, i, preds[s.NodeID], nodes))
 		}
 		if withOutput {
 			step.Output = s.After
@@ -154,7 +153,7 @@ func FromTrace(wf storage.Workflow, t storage.MessageTrace, withOutput bool) Exe
 		if s.Error != "" {
 			ex.ErrorCount++
 		}
-		ex.AI = add(ex.AI, step.AI)
+		ex.AI = ex.AI.Add(step.AI)
 		ex.Steps = append(ex.Steps, step)
 	}
 	ex.StepCount = len(ex.Steps)
@@ -261,8 +260,8 @@ func status(ex Execution) string {
 // a fan-out's branches from counting each other's calls. When no predecessor
 // step was traced (a step dropped under load), the most recent earlier step of
 // a known node stands in.
-func baseline(steps []hermod.TraceStep, cums []genai.Usage, i int, preds []string, nodes map[string]storage.WorkflowNode) genai.Usage {
-	fallback, found := genai.Usage{}, false
+func baseline(steps []hermod.TraceStep, cums []usage.Usage, i int, preds []string, nodes map[string]storage.WorkflowNode) usage.Usage {
+	fallback, found := usage.Usage{}, false
 	for j := i - 1; j >= 0; j-- {
 		if slices.Contains(preds, steps[j].NodeID) {
 			return cums[j]
@@ -274,23 +273,11 @@ func baseline(steps []hermod.TraceStep, cums []genai.Usage, i int, preds []strin
 	return fallback
 }
 
-func delta(cur, base genai.Usage) genai.Usage {
-	return genai.Usage{
-		Calls:        max(cur.Calls-base.Calls, 0),
-		InputTokens:  max(cur.InputTokens-base.InputTokens, 0),
-		OutputTokens: max(cur.OutputTokens-base.OutputTokens, 0),
-	}
-}
-
-func add(a, b genai.Usage) genai.Usage {
-	return genai.Usage{Calls: a.Calls + b.Calls, InputTokens: a.InputTokens + b.InputTokens, OutputTokens: a.OutputTokens + b.OutputTokens}
-}
-
 // usageIn reads the AI usage counters out of a step's stored payload. The
 // metadata map is map[string]any once it has been through JSON and
 // map[string]string when it has not.
-func usageIn(after map[string]any) genai.Usage {
-	get := func(key string) int64 {
+func usageIn(after map[string]any) usage.Usage {
+	return usage.Read(func(key string) string {
 		var v string
 		switch md := after["metadata"].(type) {
 		case map[string]any:
@@ -298,10 +285,8 @@ func usageIn(after map[string]any) genai.Usage {
 		case map[string]string:
 			v = md[key]
 		}
-		n, _ := strconv.ParseInt(v, 10, 64)
-		return n
-	}
-	return genai.Usage{Calls: get(genai.MetaAICalls), InputTokens: get(genai.MetaAIInputTokens), OutputTokens: get(genai.MetaAIOutputTokens)}
+		return v
+	})
 }
 
 // nodeType is the node's type, or the transformation it runs.

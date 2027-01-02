@@ -63,8 +63,9 @@ func TestWorkerStorageChecksAIBudgetThroughTheAPI(t *testing.T) {
 	}
 
 	rec := llm.CallRecord{Provider: "openai", Model: "m", Usage: llm.Usage{InputTokens: 3, OutputTokens: 4}}
-	if err := remote.RecordAIUsage(t.Context(), "fine", "wf-1", rec); err != nil {
-		t.Fatalf("RecordAIUsage: %v", err)
+	// This control plane is of a release that answers 204, without a cost.
+	if cost, err := remote.RecordAIUsage(t.Context(), "fine", "wf-1", rec); err != nil || cost.Priced {
+		t.Fatalf("RecordAIUsage = %+v, %v", cost, err)
 	}
 	if usage["vhost"] != "fine" || usage["workflow_id"] != "wf-1" || usage["model"] != "m" || usage["output_tokens"] != float64(4) {
 		t.Fatalf("usage sent = %v", usage)
@@ -84,7 +85,7 @@ func TestWorkerAIBudgetFailsClosed(t *testing.T) {
 	if !errors.As(err, &be) || be.Limit != llm.LimitUnavailable {
 		t.Fatalf("err = %v, want LimitUnavailable", err)
 	}
-	if err := remote.RecordAIUsage(t.Context(), "v", "", llm.CallRecord{}); err == nil {
+	if _, err := remote.RecordAIUsage(t.Context(), "v", "", llm.CallRecord{}); err == nil {
 		t.Fatal("a failed usage report was not reported")
 	}
 }

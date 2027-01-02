@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -432,5 +433,35 @@ func TestAgent_CallsAreMadeInTheWorkflowScope(t *testing.T) {
 		if s.WorkflowID != "wf-budget" {
 			t.Fatalf("call %d scope = %+v, want workflow wf-budget", i, s)
 		}
+	}
+}
+
+// The run history reads a run's tokens and cost off the message. The agent
+// used to leave its calls out, so the most expensive step of a run showed as
+// having used nothing.
+func TestAgent_CallsAreCountedOnTheMessage(t *testing.T) {
+	priced := func(turn func(llm.ChatRequest) llm.ChatResponse) func(llm.ChatRequest) llm.ChatResponse {
+		return func(r llm.ChatRequest) llm.ChatResponse {
+			resp := turn(r)
+			resp.Cost = llm.Cost{Micros: 1500, Currency: "USD", Priced: true}
+			return resp
+		}
+	}
+	p := &scriptedProvider{turns: []func(llm.ChatRequest) llm.ChatResponse{
+		priced(call("c1", "find_customer", `{"email":"ada@example.com"}`)),
+		priced(say("done")),
+	}}
+	msg := inputMessage(t, nil)
+	if _, _, err := newNode(p).Execute(t.Context(), newFakeNodeContext(), "wf", agentNode(nil), msg); err != nil {
+		t.Fatal(err)
+	}
+	want := usage.Usage{Calls: 2, InputTokens: 20, OutputTokens: 10, PricedCalls: 2, CostMicros: 3000, Currency: "USD"}
+	if got := usage.Of(msg); got != want {
+		t.Fatalf("usage on the message = %+v, want %+v", got, want)
+	}
+	tr, _ := msg.Data()[DefaultTranscriptField].(map[string]any)
+	u, _ := tr["usage"].(map[string]any)
+	if u["cost"] != 0.003 || u["currency"] != "USD" {
+		t.Fatalf("transcript usage = %v, want the cost of both calls", u)
 	}
 }
