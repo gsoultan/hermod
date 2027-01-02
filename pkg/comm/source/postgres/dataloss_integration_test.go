@@ -299,12 +299,15 @@ func (r *lossRig) start() {
 	r.child, r.exited = cmd, exited
 }
 
+// waitSlot waits until Hermod holds the slot and the slot captures changes. A
+// slot is active during its creation too, but only has a confirmed position once
+// that is done; rows committed before then are not streamed.
 func (r *lossRig) waitSlot() {
 	const within = 30 * time.Second
 	r.t.Helper()
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		if scalar(r.t, r.db, "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"+r.slot+"' AND active") == "1" {
+		if scalar(r.t, r.db, "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"+r.slot+"' AND active AND confirmed_flush_lsn IS NOT NULL") == "1" {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -483,6 +486,30 @@ func TestDataLossHermodKilledRepeatedly(t *testing.T) {
 	close(stop)
 	<-writing
 	r.expectAllArrive(90 * time.Second)
+}
+
+// TestDataLossRigWaitsForTheSlotToCapture covers the rig itself. PostgreSQL shows
+// a slot as active while it is still being created, and a row committed then is
+// before the slot's starting point, so it is never streamed. waitSlot used to
+// return in that window on a slow runner, and the tests here then reported a
+// data loss that Hermod did not cause.
+func TestDataLossRigWaitsForTheSlotToCapture(t *testing.T) {
+	r := newLossRig(t)
+	// Creating a slot waits for every transaction that was already writing.
+	tx, err := r.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), "SELECT pg_current_xact_id()"); err != nil {
+		t.Fatalf("assign a transaction id: %v", err)
+	}
+	r.start()
+	release := time.AfterFunc(3*time.Second, func() { _ = tx.Rollback() })
+	defer release.Stop()
+	r.waitSlot()
+	r.insert(1)
+	r.expectAllArrive(30 * time.Second)
 }
 
 // Hermod crashes while a large transaction is being streamed to it.

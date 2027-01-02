@@ -30,3 +30,7 @@ need `HERMOD_INTEGRATION=1` and `POSTGRES_DSN` / `MYSQL_DSN`.
 - canal.Close calls `OnPosSynced` itself (nil header, forced) on the closing goroutine, without
   waiting for the reader. The MySQL handler ignores that call: it raced the reader's `opened`
   flag, and mid-transaction it saved the BEGIN as the resume position (`begin_event_test.go`).
+- "Slot is active" does not mean "slot captures". PostgreSQL shows a slot as active while it is
+  still being created, with `confirmed_flush_lsn` NULL, and never streams a row committed in that
+  window. `waitSlot` needs both; `TestDataLossRigWaitsForTheSlotToCapture` holds creation open to
+  prove it. "DATA LOSS: 1 of 1 rows" right after a start was this race, not a loss in Hermod.
