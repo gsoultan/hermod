@@ -1,0 +1,225 @@
+{
+  "name": "AI Knowledge Base: Keep It in Sync",
+  "description": "Every change to your documents table is cut into pieces, turned into vectors and stored in pgvector, replacing the document's old pieces; a deleted document is removed. Use it with the AI Knowledge Base: Answer Questions template. Create the kb_chunks table first (the SQL is in docs/ai-automation.md), and set the OPENAI_API_KEY, DOCS_DB_PASSWORD and VECTOR_DB_PASSWORD secrets in your vhost.",
+  "icon": "IconDatabase",
+  "color": "teal",
+  "data": {
+    "workflow": {
+      "id": "ai-knowledge-base-sync",
+      "name": "AI Knowledge Base",
+      "nodes": [
+        {
+          "id": "src_docs",
+          "type": "source",
+          "ref_id": "ai-kb-docs-cdc",
+          "config": {
+            "label": "Documents CDC"
+          },
+          "x": 80,
+          "y": 220
+        },
+        {
+          "id": "doc_id",
+          "type": "transformation",
+          "config": {
+            "label": "Document Id as Text",
+            "transType": "set",
+            "column.doc_id": "concat(source.id, '')"
+          },
+          "x": 340,
+          "y": 220
+        },
+        {
+          "id": "clear",
+          "type": "transformation",
+          "config": {
+            "label": "Remove Old Pieces",
+            "transType": "execute_sql",
+            "sourceId": "ai-kb-vectors-query",
+            "queryTemplate": "DELETE FROM kb_chunks WHERE doc_id = {{.doc_id}}",
+            "timeout": "30s"
+          },
+          "x": 600,
+          "y": 220
+        },
+        {
+          "id": "deleted",
+          "type": "condition",
+          "config": {
+            "label": "Still There?",
+            "conditions": [
+              {
+                "field": "operation",
+                "operator": "!=",
+                "value": "delete"
+              }
+            ]
+          },
+          "x": 860,
+          "y": 220
+        },
+        {
+          "id": "split",
+          "type": "transformation",
+          "config": {
+            "label": "Cut Into Pieces",
+            "transType": "lua",
+            "script": "-- Cut the body into pieces of about 1,500 characters, at paragraphs where it can.\nlocal limit = 1500\nlocal chunks, current = {}, \"\"\nlocal function flush()\n  if current:match(\"%S\") then chunks[#chunks + 1] = current end\n  current = \"\"\nend\nlocal text = msg.body or \"\"\ntext = text .. \"\\n\\n\"\nfor paragraph in text:gmatch(\"(.-)\\n%s*\\n\") do\n  if #current + #paragraph > limit then flush() end\n  for word in paragraph:gmatch(\"%S+%s*\") do\n    if #current + #word > limit then flush() end\n    current = current .. word\n  end\n  current = current .. \"\\n\\n\"\nend\nflush()\nmsg.chunks = chunks"
+          },
+          "x": 1120,
+          "y": 220
+        },
+        {
+          "id": "each",
+          "type": "foreach",
+          "config": {
+            "label": "Each Piece",
+            "arrayPath": "chunks"
+          },
+          "x": 1380,
+          "y": 220
+        },
+        {
+          "id": "piece",
+          "type": "transformation",
+          "config": {
+            "label": "Piece Fields",
+            "transType": "advanced",
+            "column.id": "concat(source.doc_id, '-', source._index)",
+            "column.doc_id": "source.doc_id",
+            "column.title": "source.title",
+            "column.content": "source._item"
+          },
+          "x": 1640,
+          "y": 220
+        },
+        {
+          "id": "embed",
+          "type": "transformation",
+          "config": {
+            "label": "Turn Into a Vector",
+            "transType": "ai_embed",
+            "provider": "openai",
+            "model": "text-embedding-3-small",
+            "apiKey": "{{secret(\"OPENAI_API_KEY\")}}",
+            "text": "{{.title}}\n\n{{.content}}",
+            "targetField": "embedding",
+            "retry": {
+              "maxAttempts": 3,
+              "backoff": "2s",
+              "maxBackoff": "30s"
+            }
+          },
+          "x": 1900,
+          "y": 220
+        },
+        {
+          "id": "store",
+          "type": "sink",
+          "ref_id": "ai-kb-vectors",
+          "config": {
+            "label": "Knowledge Base"
+          },
+          "x": 2160,
+          "y": 220
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source_id": "src_docs",
+          "target_id": "doc_id"
+        },
+        {
+          "id": "e2",
+          "source_id": "doc_id",
+          "target_id": "clear"
+        },
+        {
+          "id": "e3",
+          "source_id": "clear",
+          "target_id": "deleted"
+        },
+        {
+          "id": "e4",
+          "source_id": "deleted",
+          "target_id": "split",
+          "source_handle": "true"
+        },
+        {
+          "id": "e5",
+          "source_id": "split",
+          "target_id": "each"
+        },
+        {
+          "id": "e6",
+          "source_id": "each",
+          "target_id": "piece"
+        },
+        {
+          "id": "e7",
+          "source_id": "piece",
+          "target_id": "embed"
+        },
+        {
+          "id": "e8",
+          "source_id": "embed",
+          "target_id": "store"
+        }
+      ]
+    },
+    "sources": [
+      {
+        "id": "ai-kb-docs-cdc",
+        "name": "Documents Database (CDC)",
+        "type": "postgres",
+        "active": true,
+        "config": {
+          "host": "localhost",
+          "port": "5432",
+          "user": "hermod",
+          "password": "secret:DOCS_DB_PASSWORD",
+          "dbname": "docs",
+          "tables": "public.documents",
+          "use_cdc": "true",
+          "slot_name": "hermod_ai_kb",
+          "publication_name": "hermod_ai_kb"
+        }
+      },
+      {
+        "id": "ai-kb-vectors-query",
+        "name": "Knowledge Base Database",
+        "type": "postgres",
+        "active": true,
+        "config": {
+          "host": "localhost",
+          "port": "5432",
+          "user": "hermod",
+          "password": "secret:VECTOR_DB_PASSWORD",
+          "dbname": "knowledge",
+          "use_cdc": "false"
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "id": "ai-kb-vectors",
+        "name": "Knowledge Base Vectors",
+        "type": "pgvector",
+        "active": true,
+        "config": {
+          "host": "localhost",
+          "port": "5432",
+          "user": "hermod",
+          "password": "secret:VECTOR_DB_PASSWORD",
+          "dbname": "knowledge",
+          "table": "kb_chunks",
+          "vector_column": "embedding",
+          "id_column": "id",
+          "use_existing_table": "true",
+          "column_mappings": "[{\"source_field\": \"id\", \"target_column\": \"id\", \"data_type\": \"TEXT\", \"is_primary_key\": true}, {\"source_field\": \"doc_id\", \"target_column\": \"doc_id\", \"data_type\": \"TEXT\"}, {\"source_field\": \"title\", \"target_column\": \"title\", \"data_type\": \"TEXT\", \"is_nullable\": true}, {\"source_field\": \"content\", \"target_column\": \"content\", \"data_type\": \"TEXT\"}, {\"source_field\": \"embedding\", \"target_column\": \"embedding\", \"data_type\": \"VECTOR(1536)\"}]"
+        }
+      }
+    ]
+  }
+}

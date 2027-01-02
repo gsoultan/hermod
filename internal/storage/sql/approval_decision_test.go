@@ -12,6 +12,7 @@ package sql
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -105,5 +106,30 @@ func TestListApprovals_VHostsLimitsToThoseWorkflows(t *testing.T) {
 	}
 	if ids := got([]string{}); len(ids) != 1 || !ids["wd"] {
 		t.Fatalf("no vhosts: %v (want only the shared default)", ids)
+	}
+}
+
+// Pages count from 1, as the API sends them. Page 1 used to skip a whole page,
+// so the Approvals page said nothing was waiting until more than 30 were.
+func TestApprovalPagesStartAtTheFirst(t *testing.T) {
+	s, _ := newTraceStorage(t)
+	created := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	for i, id := range []string{"oldest", "middle", "newest"} {
+		if err := s.CreateApproval(t.Context(), storage.Approval{ID: id, WorkflowID: "wf", Status: "pending", CreatedAt: created.Add(time.Duration(i) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for page, want := range map[int]string{0: "newest,middle", 1: "newest,middle", 2: "oldest", 3: ""} {
+		apps, total, err := s.ListApprovals(t.Context(), storage.ApprovalFilter{CommonFilter: storage.CommonFilter{Page: page, Limit: 2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, len(apps))
+		for i, a := range apps {
+			ids[i] = a.ID
+		}
+		if got := strings.Join(ids, ","); got != want || total != 3 {
+			t.Errorf("page %d = %q of %d, want %q of 3", page, got, total, want)
+		}
 	}
 }

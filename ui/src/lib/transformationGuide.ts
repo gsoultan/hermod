@@ -266,6 +266,16 @@ const GUIDES: Record<string, TransformationGuide> = {
     what: 'Asks an AI model to pull structured fields out of each record, checked against a JSON Schema.',
     firstStep: 'Choose the provider and model, then describe the fields in the schema.',
   },
+  ai_summarize: {
+    title: 'Summarize',
+    what: 'Asks an AI model for a short summary of each record and writes it to a field.',
+    firstStep: 'Choose the provider and model, then the style and length.',
+  },
+  ai_translate: {
+    title: 'Translate',
+    what: 'Translates text fields of each record with an AI model, beside the originals or in their place.',
+    firstStep: 'Choose the provider and model, then the fields and the language.',
+  },
   ai_embed: {
     title: 'AI embed',
     what: 'Turns a field of each record into a vector for semantic search.',

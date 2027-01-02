@@ -3,6 +3,7 @@ import { type Node, type Edge } from '@xyflow/react';
 import { useWorkflowStore } from '../store/useWorkflowStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getAllFieldsWithTypes, deepMergeSim, preparePayload, getValByPath, type FieldInfo } from '@/utils/transformationUtils';
+import { translatedFields } from '@/components/workflow/Transformation/configs/ai/translatedFields';
 import { ownPayloadOf } from '../sampleCapture';
 import { staleSimulationNodes } from '../simulation/simulationPath';
 import {
@@ -246,6 +247,12 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
         });
       };
 
+      // A Translate step writes each translation beside its original.
+      const addTranslations = (config: Record<string, unknown>) => {
+        if (config.transType !== 'ai_translate') return;
+        translatedFields(config).forEach((f) => addInferred(isCDC ? `after.${f}` : f, 'string (inferred)'));
+      };
+
       const collectInferredFields = (nodeId: string) => {
         if (visitedTransformations.has(nodeId)) return;
         visitedTransformations.add(nodeId);
@@ -276,6 +283,7 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
             addInferred(config.resultField || config.result_field || '_fanout', 'array (inferred)');
           }
           addSetColumns(config);
+          addTranslations(config);
           const targetField = config.targetField || config.target_field;
           if (targetField) {
             const path = isCDC ? `after.${targetField}` : targetField;
@@ -292,6 +300,7 @@ export function useNodeContext(selectedNode: Node | null, testResults: any[] | n
             if (Array.isArray(steps)) {
               steps.forEach((s: any) => {
                 addSetColumns(s);
+                addTranslations(s);
                 if (s.targetField) {
                   const path = isCDC ? `after.${s.targetField}` : s.targetField;
                   if (!availableFields.find(f => f.path === path)) {

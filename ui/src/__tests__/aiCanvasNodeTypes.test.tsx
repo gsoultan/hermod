@@ -22,7 +22,7 @@ describe('ai_classify on the canvases', () => {
 })
 
 describe('AI node guides', () => {
-  it.each(['ai_prompt', 'ai_extract', 'ai_embed', 'ai_classify'])('%s is described in plain words', (key) => {
+  it.each(['ai_prompt', 'ai_extract', 'ai_summarize', 'ai_translate', 'ai_embed', 'ai_classify'])('%s is described in plain words', (key) => {
     const g = guideFor(key)
     expect(g.what).not.toBe('')
     expect(g.title).not.toContain('_')
@@ -33,6 +33,8 @@ describe('AI transformations on the canvas', () => {
   it.each([
     ['ai_prompt', 'AI Prompt'],
     ['ai_extract', 'AI Extract'],
+    ['ai_summarize', 'Summarize'],
+    ['ai_translate', 'Translate'],
     ['ai_embed', 'AI Embed'],
   ])('a %s node is labelled %s, not "Transformation"', (transType, label) => {
     render(

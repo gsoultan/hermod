@@ -189,8 +189,8 @@ func TestAITemplatesAreImportReadyAndKeepKeysInSecrets(t *testing.T) {
 			}
 		})
 	}
-	if ai < 3 {
-		t.Fatalf("found %d AI templates, want at least 3", ai)
+	if ai < 8 {
+		t.Fatalf("found %d AI templates, want at least 8", ai)
 	}
 }
 

@@ -94,6 +94,18 @@ describe('previewing an AI node', () => {
     await waitFor(() => expect(screen.getByTestId('preview-cost')).toHaveTextContent('a prompt is required'), { timeout: 4000 })
   })
 
+  it.each(['ai_summarize', 'ai_translate'])('%s runs only on demand and is estimated', async (transType) => {
+    let previews = 0
+    server.use(
+      http.post('/api/transformations/estimate', () => HttpResponse.json(estimate())),
+      http.post('/api/transformations/test', () => { previews++; return HttpResponse.json({}) }),
+    )
+    openNode(transType, { fields: 'text', targetLanguage: 'French' })
+    expect(await screen.findByText(/One run costs between/, {}, { timeout: 4000 })).toBeInTheDocument()
+    await act(() => new Promise((r) => setTimeout(r, 1300)))
+    expect(previews).toBe(0)
+  })
+
   it('asks for no estimate of a node whose calls are not known beforehand', async () => {
     let asked = 0
     server.use(http.post('/api/transformations/estimate', () => { asked++; return HttpResponse.json(estimate()) }))

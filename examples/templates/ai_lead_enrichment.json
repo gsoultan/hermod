@@ -1,0 +1,188 @@
+{
+  "name": "AI Lead Enrichment",
+  "description": "Each new lead in your CRM database is looked up at a company data API. AI writes what the company does and how well it fits, and the lead's Description and Rating are updated in Salesforce. Set the company API's address on the lookup step and describe your ideal customer in the prompt. Needs the ANTHROPIC_API_KEY, COMPANY_API_KEY, CRM_DB_PASSWORD, SALESFORCE_CLIENT_SECRET, SALESFORCE_PASSWORD and SALESFORCE_SECURITY_TOKEN secrets in your vhost.",
+  "icon": "IconSearch",
+  "color": "blue",
+  "data": {
+    "workflow": {
+      "id": "ai-lead-enrichment",
+      "name": "AI Lead Enrichment",
+      "nodes": [
+        {
+          "id": "src_leads",
+          "type": "source",
+          "ref_id": "ai-lead-crm-cdc",
+          "config": {
+            "label": "CRM Leads CDC"
+          },
+          "x": 80,
+          "y": 220
+        },
+        {
+          "id": "new_lead",
+          "type": "condition",
+          "config": {
+            "label": "New Lead With a Website?",
+            "conditions": [
+              {
+                "field": "operation",
+                "operator": "=",
+                "value": "create"
+              },
+              {
+                "field": "website",
+                "operator": "!=",
+                "value": ""
+              },
+              {
+                "field": "salesforce_id",
+                "operator": "!=",
+                "value": ""
+              }
+            ]
+          },
+          "x": 340,
+          "y": 220
+        },
+        {
+          "id": "company",
+          "type": "transformation",
+          "config": {
+            "label": "Look Up the Company",
+            "transType": "api_lookup",
+            "method": "GET",
+            "url": "https://company-api.example.com/v1/companies",
+            "queryParams": "{\"website\": \"{{.website}}\"}",
+            "authType": "bearer",
+            "token": "{{secret(\"COMPANY_API_KEY\")}}",
+            "targetField": "company_profile",
+            "timeout": "10s",
+            "maxRetries": "2",
+            "ttl": "24h",
+            "onMiss": "passthrough"
+          },
+          "x": 600,
+          "y": 220
+        },
+        {
+          "id": "score",
+          "type": "transformation",
+          "config": {
+            "label": "Summarize and Score",
+            "transType": "ai_prompt",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "apiKey": "{{secret(\"ANTHROPIC_API_KEY\")}}",
+            "system": "You qualify sales leads. Use only facts present in the input. When the company profile is missing, say so and score from the lead alone.",
+            "prompt": "Our ideal customer: a company with 50 to 1,000 employees that runs its own databases.\n\nAnswer with JSON: {\"company_summary\": \"two sentences on what the company does\", \"rating\": \"Hot|Warm|Cold\", \"reason\": \"one sentence on why it fits or not\"}.",
+            "includeData": true,
+            "inputFields": [
+              "company",
+              "website",
+              "job_title",
+              "company_profile"
+            ],
+            "maskPII": true,
+            "outputMode": "json",
+            "targetField": "lead",
+            "maxTokens": "1000",
+            "retry": {
+              "maxAttempts": 3,
+              "backoff": "2s",
+              "maxBackoff": "30s"
+            }
+          },
+          "x": 860,
+          "y": 220
+        },
+        {
+          "id": "fields",
+          "type": "transformation",
+          "config": {
+            "label": "Salesforce Fields",
+            "transType": "advanced",
+            "column.Id": "source.salesforce_id",
+            "column.Rating": "source.lead.rating",
+            "column.Description": "{{.lead.company_summary}} {{.lead.reason}}"
+          },
+          "x": 1120,
+          "y": 220
+        },
+        {
+          "id": "salesforce",
+          "type": "sink",
+          "ref_id": "ai-lead-salesforce",
+          "config": {
+            "label": "Update Salesforce Lead"
+          },
+          "x": 1380,
+          "y": 220
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source_id": "src_leads",
+          "target_id": "new_lead"
+        },
+        {
+          "id": "e2",
+          "source_id": "new_lead",
+          "target_id": "company",
+          "source_handle": "true"
+        },
+        {
+          "id": "e3",
+          "source_id": "company",
+          "target_id": "score"
+        },
+        {
+          "id": "e4",
+          "source_id": "score",
+          "target_id": "fields"
+        },
+        {
+          "id": "e5",
+          "source_id": "fields",
+          "target_id": "salesforce"
+        }
+      ]
+    },
+    "sources": [
+      {
+        "id": "ai-lead-crm-cdc",
+        "name": "CRM Database (CDC)",
+        "type": "postgres",
+        "active": true,
+        "config": {
+          "host": "localhost",
+          "port": "5432",
+          "user": "hermod",
+          "password": "secret:CRM_DB_PASSWORD",
+          "dbname": "crm",
+          "tables": "public.leads",
+          "use_cdc": "true",
+          "slot_name": "hermod_ai_leads",
+          "publication_name": "hermod_ai_leads"
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "id": "ai-lead-salesforce",
+        "name": "Salesforce Leads",
+        "type": "salesforce",
+        "active": true,
+        "config": {
+          "client_id": "your-connected-app-client-id",
+          "client_secret": "secret:SALESFORCE_CLIENT_SECRET",
+          "username": "integration@example.com",
+          "password": "secret:SALESFORCE_PASSWORD",
+          "security_token": "secret:SALESFORCE_SECURITY_TOKEN",
+          "object": "Lead",
+          "operation": "update"
+        }
+      }
+    ]
+  }
+}

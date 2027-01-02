@@ -41,7 +41,8 @@ var descriptions = map[string]string{
 	"ai_classify": `Language-model classifier and router. config: {"provider","model","apiKey":"{{secret(\"NAME\")}}",` +
 		`"labels":"billing,bug,refund","instructions","threshold","targetField"}. Each label is an outgoing ` +
 		`branch: use the label as the edge's source_handle, plus "unsure" below the threshold.`,
-	"approval": `Human approval gate: pauses the record until someone approves or rejects it. Branches: "approved", "rejected".`,
+	"approval": `Human approval gate: pauses the record until someone approves or rejects it. Branches: "approved", "rejected". config: {"brief":"{{.summary}}"}, ` +
+		`a template shown to the person deciding.`,
 	"browser_robot": `Works a website in a headless browser, for systems that have no API. config: {"mode":"steps|goal",` +
 		`"allowedHosts":["erp.example.com"],"startUrl":"https://erp.example.com/login","steps":[{"action":` +
 		`"goto|click|fill|select|press|wait|read|read_table|screenshot","selector":"<CSS selector, never a template>",` +
@@ -158,7 +159,15 @@ var descriptions = map[string]string{
 		`{"field","keyBy","method":"zscore|iqr","threshold":3,"windowType":"count|time","size":50,"window":"1h",` +
 		`"minEvents":10,"scoreField","flagField","persistent":false}. Writes <field>_anomaly_score and <field>_is_anomaly.`,
 	"transformation:ai_prompt": `Generates text or JSON with a language model. config: {"provider","model",` +
-		`"apiKey":"{{secret(\"NAME\")}}","prompt":"Summarise {{text}}","system","outputMode":"text|json","targetField"}.`,
+		`"apiKey":"{{secret(\"NAME\")}}","prompt":"Answer this question: {{.question}}","system","outputMode":"text|json","targetField"}.`,
+	"transformation:ai_summarize": `Writes a short summary of the record with a language model. config: {"provider","model",` +
+		`"apiKey":"{{secret(\"NAME\")}}","inputFields":"body (empty sends every field)","style":"paragraph|bullets|headline",` +
+		`"length":"3 (sentences or bullets)","focus":"what it must cover","language":"(empty keeps the input's)",` +
+		`"targetField":"summary"}.`,
+	"transformation:ai_translate": `Translates text fields of the record with a language model. config: {"provider","model",` +
+		`"apiKey":"{{secret(\"NAME\")}}","fields":"title,body","targetLanguage":"English","sourceLanguage":"(empty detects it)",` +
+		`"instructions","suffix":"_translated","replace":false}. Writes title_translated and body_translated; replace true ` +
+		`overwrites the fields instead.`,
 	"transformation:api_lookup": "Fetches data from an HTTP API and merges it into the record.",
 	"transformation:audit":      "Adds execution metadata (workflow, time, node) to the record.",
 	"transformation:short_link": `Makes a short link for an address in the record on the user's own short server (a URL ` +

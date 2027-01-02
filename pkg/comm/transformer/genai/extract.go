@@ -60,19 +60,29 @@ func (t *ExtractTransformer) Transform(ctx context.Context, msg hermod.Message, 
 		ResponseSchema: schema,
 	}
 
-	resp, err := ask(ctx, config, msg, req, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
-		return extract(ctx, config, msg, req, validator)
-	})
+	obj, resp, err := askForObject(ctx, msg, config, req, validator)
 	if err != nil {
 		return nil, fmt.Errorf("ai_extract: %w", err)
-	}
-	obj, problems := validate(validator, resp.Text)
-	if problems != "" {
-		return nil, fmt.Errorf("ai_extract: the answer did not match the schema: %s", problems)
 	}
 	writeObject(msg, core.GetConfigString(config, "targetField"), obj)
 	writeUsage(msg, config, resp)
 	return msg, nil
+}
+
+// askForObject returns a JSON object that satisfies validator, from the answer
+// cache or from the model, with the response that held it.
+func askForObject(ctx context.Context, msg hermod.Message, config map[string]any, req llm.ChatRequest, validator *gojsonschema.Schema) (map[string]any, llm.ChatResponse, error) {
+	resp, err := ask(ctx, config, msg, req, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+		return extract(ctx, config, msg, req, validator)
+	})
+	if err != nil {
+		return nil, resp, err
+	}
+	obj, problems := validate(validator, resp.Text)
+	if problems != "" {
+		return nil, resp, fmt.Errorf("the answer did not match the schema: %s", problems)
+	}
+	return obj, resp, nil
 }
 
 // extract asks for an object matching the schema, and once more, with what was

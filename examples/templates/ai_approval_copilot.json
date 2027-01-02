@@ -1,0 +1,117 @@
+{
+  "name": "AI Approval Copilot",
+  "description": "A change request arrives on a webhook. AI writes what changes and what could go wrong, and the person approving reads that first, above the raw request. Only an approved change is sent on. Set the ANTHROPIC_API_KEY and CHANGE_WEBHOOK_URL secrets in your vhost before starting.",
+  "icon": "IconGitBranch",
+  "color": "violet",
+  "data": {
+    "workflow": {
+      "id": "ai-approval-copilot",
+      "name": "AI Approval Copilot",
+      "nodes": [
+        {
+          "id": "src_change",
+          "type": "source",
+          "ref_id": "ai-change-inbound",
+          "config": {
+            "label": "Change Request In"
+          },
+          "x": 80,
+          "y": 220
+        },
+        {
+          "id": "brief",
+          "type": "transformation",
+          "config": {
+            "label": "What Changes and the Risk",
+            "transType": "ai_summarize",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "apiKey": "{{secret(\"ANTHROPIC_API_KEY\")}}",
+            "style": "bullets",
+            "length": "5",
+            "focus": "what changes, who or what it affects, what could go wrong, and whether it can be undone. Say so when the request leaves any of these out.",
+            "maskPII": true,
+            "targetField": "risk_brief",
+            "maxTokens": "1000",
+            "retry": {
+              "maxAttempts": 3,
+              "backoff": "2s",
+              "maxBackoff": "30s"
+            }
+          },
+          "x": 340,
+          "y": 220
+        },
+        {
+          "id": "approve",
+          "type": "approval",
+          "config": {
+            "label": "Approve the Change",
+            "brief": "{{.risk_brief}}",
+            "form": {
+              "fields": [
+                {
+                  "name": "reason",
+                  "type": "textarea",
+                  "label": "Reason for your decision"
+                }
+              ]
+            }
+          },
+          "x": 600,
+          "y": 220
+        },
+        {
+          "id": "apply",
+          "type": "sink",
+          "ref_id": "ai-change-webhook",
+          "config": {
+            "label": "Carry Out the Change"
+          },
+          "x": 860,
+          "y": 220
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source_id": "src_change",
+          "target_id": "brief"
+        },
+        {
+          "id": "e2",
+          "source_id": "brief",
+          "target_id": "approve"
+        },
+        {
+          "id": "e3",
+          "source_id": "approve",
+          "target_id": "apply",
+          "source_handle": "approved"
+        }
+      ]
+    },
+    "sources": [
+      {
+        "id": "ai-change-inbound",
+        "name": "Change Request Webhook",
+        "type": "webhook",
+        "active": true,
+        "config": {
+          "path": "/api/webhooks/change-requests"
+        }
+      }
+    ],
+    "sinks": [
+      {
+        "id": "ai-change-webhook",
+        "name": "Change Webhook",
+        "type": "http",
+        "active": true,
+        "config": {
+          "url": "secret:CHANGE_WEBHOOK_URL"
+        }
+      }
+    ]
+  }
+}

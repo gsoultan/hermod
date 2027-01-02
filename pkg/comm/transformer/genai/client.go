@@ -9,8 +9,8 @@
 // There is no warranty of any kind; it is provided "AS IS".
 
 // Package genai holds the workflow nodes that call a large language model:
-// ai_prompt, ai_extract and ai_embed. Every call goes through pkg/llm, so any
-// provider it supports (Claude, OpenAI, Gemini, DeepSeek, Ollama, ...) works
+// ai_prompt, ai_extract, ai_summarize, ai_translate and ai_embed. Every call
+// goes through pkg/llm, so any provider it supports (Claude, OpenAI, Gemini, DeepSeek, Ollama, ...) works
 // in every node.
 package genai
 
@@ -442,7 +442,7 @@ func Size(ctx context.Context, node string, config map[string]any, msg hermod.Me
 	switch node {
 	case "ai_classify":
 		_, err = Classify(ctx, msg, config)
-	case "ai_prompt", "ai_extract", "ai_embed":
+	case "ai_prompt", "ai_extract", "ai_summarize", "ai_translate", "ai_embed":
 		t, ok := transformer.Get(node)
 		if !ok {
 			return estimate.Call{}, estimate.ErrUnsupported

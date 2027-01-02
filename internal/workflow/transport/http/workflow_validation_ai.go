@@ -26,15 +26,20 @@ import (
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/memory"
 )
 
-// aiNodeTypes are the nodes that call a language model, with the setting
+// aiSetting is a setting an AI node cannot run without.
+type aiSetting struct{ key, what string }
+
+// aiNodeTypes are the nodes that call a language model, with the settings
 // each cannot run without.
-var aiNodeTypes = map[string]struct{ key, what string }{
-	"ai_prompt":   {"prompt", "a prompt"},
-	"ai_extract":  {"schema", "a JSON Schema"},
-	"ai_classify": {"labels", "at least one label"},
-	"ai_embed":    {"", ""},
-	"ai_agent":    {"", ""},
-	"ai_retrieve": {"", ""},
+var aiNodeTypes = map[string][]aiSetting{
+	"ai_prompt":    {{"prompt", "a prompt"}},
+	"ai_extract":   {{"schema", "a JSON Schema"}},
+	"ai_classify":  {{"labels", "at least one label"}},
+	"ai_translate": {{"fields", "at least one field to translate"}, {"targetLanguage", "a language to translate into"}},
+	"ai_summarize": nil,
+	"ai_embed":     nil,
+	"ai_agent":     nil,
+	"ai_retrieve":  nil,
 }
 
 // keylessAIProviders run without an API key.
@@ -46,7 +51,7 @@ var keylessAIProviders = map[string]bool{"ollama": true, "openai_compatible": tr
 func aiNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 	for _, n := range wf.Nodes {
 		nodeType := nodeTransformationType(n)
-		req, isAI := aiNodeTypes[nodeType]
+		required, isAI := aiNodeTypes[nodeType]
 		if !isAI {
 			continue
 		}
@@ -62,7 +67,10 @@ func aiNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 			})
 			continue
 		}
-		if req.key != "" && isMissing(n.Config[req.key]) {
+		for _, req := range required {
+			if !isMissing(n.Config[req.key]) {
+				continue
+			}
 			issues = append(issues, ValidationIssue{
 				Severity:       "error",
 				Message:        fmt.Sprintf("AI node '%s' (%s) needs %s.", n.ID, nodeType, req.what),

@@ -23,10 +23,10 @@ export interface AIEstimate {
 }
 
 /** A preview of these nodes calls an AI provider, which the vhost pays for. */
-const CALLS_AI = new Set(['ai_prompt', 'ai_extract', 'ai_classify', 'ai_embed', 'ai_retrieve', 'ai_agent', 'mimir_ask'])
+const CALLS_AI = new Set(['ai_prompt', 'ai_extract', 'ai_summarize', 'ai_translate', 'ai_classify', 'ai_embed', 'ai_retrieve', 'ai_agent', 'mimir_ask'])
 
 /** Nodes that make one call the editor can preview, so its size is known before it is made. */
-const ESTIMABLE = new Set(['ai_prompt', 'ai_extract', 'ai_embed'])
+const ESTIMABLE = new Set(['ai_prompt', 'ai_extract', 'ai_summarize', 'ai_translate', 'ai_embed'])
 
 /** Whether previewing this node calls an AI provider: the node itself, or a step of a Pipeline. */
 export function previewCallsAI(transType: string, config: Record<string, unknown> | undefined): boolean {

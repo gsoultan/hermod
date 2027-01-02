@@ -31,6 +31,8 @@ export function transformationLabel(transType: string | undefined): string {
     case 'dq_scorer': return 'Data Quality Scorer';
     case 'ai_prompt': return 'AI Prompt';
     case 'ai_extract': return 'AI Extract';
+    case 'ai_summarize': return 'Summarize';
+    case 'ai_translate': return 'Translate';
     case 'ai_embed': return 'AI Embed';
     case 'ai_retrieve': return 'AI Retrieve';
     case 'flatten': return 'Flatten';
