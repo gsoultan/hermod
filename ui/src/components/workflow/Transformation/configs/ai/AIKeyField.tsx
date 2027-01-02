@@ -3,7 +3,7 @@ import { Alert, Anchor, Autocomplete, Button, Code, Stack, Text } from '@mantine
 import { IconAlertTriangle, IconKey } from '@tabler/icons-react'
 import { SecretNamesContext } from '@/components/shared/TemplateField'
 import { SECRET_NAME_PATTERN, secretNameRule } from '@/lib/vhostSecrets'
-import { isPlaintextKey, requiresApiKey, secretNameFromKey, secretToken } from './aiProviders'
+import { isPlaintextKey, keyHint, requiresApiKey, secretNameFromKey, secretToken } from './aiProviders'
 
 interface AIKeyFieldProps {
   /** The config key holding the key: `apiKey`, `fallbackApiKey`, or ai_retrieve's `storeApiKey`. */
@@ -16,6 +16,10 @@ interface AIKeyFieldProps {
   required?: boolean
   /** Example secret name for the placeholder. */
   example?: string
+  /** What keeps the reference: a step of a workflow, or a saved connection. */
+  holder?: 'node' | 'connection'
+  /** Shown instead of the name rule, such as "choose one". */
+  error?: string | null
 }
 
 /**
@@ -27,8 +31,9 @@ interface AIKeyFieldProps {
  * arrived in an imported workflow — is called out and can be cleared, the
  * same thing workflow validation warns about.
  */
-export function AIKeyField({ configKey, label, provider, value, onChange, required, example = 'OPENAI_API_KEY' }: AIKeyFieldProps) {
+export function AIKeyField({ configKey, label, provider, value, onChange, required, example = 'OPENAI_API_KEY', holder = 'node', error }: AIKeyFieldProps) {
   const isRequired = required ?? requiresApiKey(provider)
+  const hint = required === undefined ? keyHint(provider) : ''
   const secretNames = useContext(SecretNamesContext)
   const name = secretNameFromKey(value)
   const plaintext = isPlaintextKey(value)
@@ -69,14 +74,14 @@ export function AIKeyField({ configKey, label, provider, value, onChange, requir
         value={name}
         onChange={(v) => onChange({ [configKey]: secretToken(v) })}
         required={isRequired}
-        error={invalid ? `A secret name uses ${secretNameRule.charAt(0).toLowerCase()}${secretNameRule.slice(1)}` : undefined}
+        error={invalid ? `A secret name uses ${secretNameRule.charAt(0).toLowerCase()}${secretNameRule.slice(1)}` : error}
         description={
           <>
             The name of a secret saved on the{' '}
             <Anchor href="/secrets" target="_blank" size="xs" inherit>
               Secrets
             </Anchor>{' '}
-            page for this workflow&apos;s vhost. The node stores <Code>{'{{secret.NAME}}'}</Code>, never the key.
+            page for {holder === 'node' ? 'this workflow’s' : 'the same'} vhost. {hint && `${hint} `}The {holder} stores <Code>{'{{secret.NAME}}'}</Code>, never the key.
             {!isRequired && ' Optional for this provider.'}
           </>
         }

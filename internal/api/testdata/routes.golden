@@ -22,6 +22,7 @@ DELETE /api/sinks/{id}
 DELETE /api/sources/{id}
 DELETE /api/users/{id}
 DELETE /api/vhosts/{id}
+DELETE /api/vhosts/{vhost}/ai/connections/{name}
 DELETE /api/vhosts/{vhost}/ml/datasets/{name}
 DELETE /api/vhosts/{vhost}/ml/datasets/{name}/refresh
 DELETE /api/vhosts/{vhost}/ml/models/{name}
@@ -104,6 +105,7 @@ GET /api/vhosts/
 GET /api/vhosts/{id}
 GET /api/vhosts/{vhost}/agents
 GET /api/vhosts/{vhost}/ai/budget
+GET /api/vhosts/{vhost}/ai/connections
 GET /api/vhosts/{vhost}/lineage
 GET /api/vhosts/{vhost}/lineage/impact
 GET /api/vhosts/{vhost}/ml/datasets
@@ -129,6 +131,7 @@ GET /api/vhosts/{vhost}/retention
 GET /api/vhosts/{vhost}/secrets
 GET /api/webhooks/requests
 GET /api/webhooks/{path...}
+GET /api/worker/vhosts/{vhost}/ai/settings
 GET /api/worker/vhosts/{vhost}/secrets/{name}
 GET /api/workers
 GET /api/workers/recommend
@@ -292,6 +295,7 @@ POST /api/utils/token
 POST /api/vhosts
 POST /api/vhosts/
 POST /api/vhosts/{vhost}/agents
+POST /api/vhosts/{vhost}/ai/connections/test
 POST /api/vhosts/{vhost}/ml/datasets/{name}/mimir
 POST /api/vhosts/{vhost}/ml/datasets/{name}/query
 POST /api/vhosts/{vhost}/ml/jobs/{id}/cancel
@@ -360,7 +364,9 @@ PUT /api/users/{id}
 PUT /api/users/{id}/password
 PUT /api/vhosts/{id}
 PUT /api/vhosts/{vhost}/ai/budget
+PUT /api/vhosts/{vhost}/ai/connections/{name}
 PUT /api/vhosts/{vhost}/ai/kill-switch
+PUT /api/vhosts/{vhost}/ai/residency
 PUT /api/vhosts/{vhost}/ml/datasets/{name}/file
 PUT /api/vhosts/{vhost}/ml/datasets/{name}/refresh
 PUT /api/vhosts/{vhost}/ml/models/{name}

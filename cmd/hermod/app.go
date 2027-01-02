@@ -39,6 +39,9 @@ func setupRegistry(store, logStore storage.Storage, logger hermod.Logger, o *Opt
 	// ...and checked against, then counted in, its vhost's AI budget: the
 	// kill switch, the monthly vhost budget and the per-workflow caps.
 	genai.SetBudget(reg.AIBudget())
+	// ...over its vhost's saved AI connections, and only to where its vhost's
+	// data residency rule lets data go.
+	genai.SetConnections(reg.AIConnections())
 
 	cfg, err := config.LoadConfig(o.configPath)
 	if err != nil {

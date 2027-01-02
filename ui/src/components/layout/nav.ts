@@ -156,6 +156,7 @@ export function connectionsTabs(_role: Role): HubTab[] {
     { value: 'sources', label: 'Sources' },
     { value: 'sinks', label: 'Sinks' },
     { value: 'agents', label: 'Agents' },
+    { value: 'ai', label: 'AI connections' },
     { value: 'community', label: 'Community' },
   ]
 }

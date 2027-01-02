@@ -50,10 +50,10 @@ const STORE_KEYS: Record<RetrieveStore, { key: string; message: string }[]> = {
 /**
  * What workflow validation (workflow_validation_ai.go: aiNodeIssues and
  * retrieveNodeIssues) reports for an ai_retrieve node, in the same order.
- * Without a provider it stops there, as the backend does.
+ * Without a provider or a saved connection it stops there, as the backend does.
  */
 export function retrieveIssues(config: Record<string, unknown>): NodeIssue[] {
-  if (isMissing(config.provider)) {
+  if (isMissing(config.connection) && isMissing(config.provider)) {
     return [{ severity: 'error', message: 'Choose the AI provider that embeds the query.', field: 'provider' }]
   }
   const issues: NodeIssue[] = []
@@ -68,8 +68,8 @@ export function retrieveIssues(config: Record<string, unknown>): NodeIssue[] {
   if (isMissing(config.query) && isMissing(config.queryField)) {
     issues.push({ severity: 'error', message: 'Write a query or name the field that holds it.', field: 'query' })
   }
-  const provider = String(config.provider).trim().toLowerCase()
-  if (isPlaintextKey(config.apiKey) && provider !== 'ollama' && provider !== 'openai_compatible') {
+  const provider = String(config.provider ?? '').trim().toLowerCase()
+  if (isMissing(config.connection) && isPlaintextKey(config.apiKey) && provider !== 'ollama' && provider !== 'openai_compatible') {
     issues.push({
       severity: 'warning',
       message: 'The API key is stored in the workflow. Use a vhost secret instead.',

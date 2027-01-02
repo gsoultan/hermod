@@ -61,6 +61,7 @@ var routeDirs = []string{
 	"internal/advisor/transport/http",
 	"internal/agenthub/transport/http",
 	"internal/aibudget/transport/http",
+	"internal/aiconnection/transport/http",
 	"internal/api",
 	"internal/approval/transport/http",
 	"internal/auth/transport/http",

@@ -359,6 +359,9 @@ find a claim that outruns the code, fix the claim.
 - [Vhost enforcement on actions](vhost_enforcement_on_actions.md) — `inVHost`,
   `VHostScope`, `AgentOnly`: toggle, delete, logs and streams are held to the
   caller's vhosts, and a route guard test keeps new `{id}` routes wrapped.
+- [AI connections and residency](ai_connections_and_residency.md) — a vhost's
+  saved AI providers, referenced by name, and the rule on where its data may
+  go; every new AI caller must pass the gate.
 - [A vhost's own secrets](vhost_secrets.md) — saved from the Secrets page,
   encrypted, read by that vhost's workflows first and the global manager after.
   The engine marks each message with its workflow's vhost (not data, not

@@ -18,6 +18,19 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
 - New metrics: `hermod_ai_cost_total` and `hermod_ai_cache_hits_total`.
 - See [docs/ai-automation.md](docs/ai-automation.md#what-a-call-costs).
 
+### Added — saved AI connections, data residency, Bedrock and Vertex
+
+- **Save an AI provider once and choose it by name.** Connections has an AI connections tab: a
+  provider with its address, model and key secret, a test button, and the flows that use it.
+  Every AI step, the agent, fallbacks and Describe an automation can use one.
+- **Limit where a virtual host sends data for AI.** An administrator allows any provider, only
+  self-hosted servers, or self-hosted servers and named regions. A step that is not allowed is
+  refused before anything is sent, and its flow does not start. Nothing is limited until you say so.
+- **Amazon Bedrock and Google Vertex AI** are providers in every AI step, with a region you choose.
+- **Upgrade the control plane before remote workers.** A new worker refuses AI calls while the
+  control plane is older, because it cannot read the rule.
+- See [docs/ai-automation.md](docs/ai-automation.md#saved-ai-connections).
+
 ### Changed — AI steps preview only when you press Run Preview
 
 - An AI step used to run again a second after every edit, and each of those runs was a paid call.

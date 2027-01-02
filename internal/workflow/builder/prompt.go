@@ -43,6 +43,12 @@ func systemPrompt(kinds []Kind, req Request) string {
 	}
 	writeRefs(&b, "Available sources", req.Sources)
 	writeRefs(&b, "Available sinks", req.Sinks)
+	if len(req.Connections) > 0 {
+		b.WriteString("\nSaved AI connections. In every AI node's config write \"connection\":\"<one of these names>\" and leave out provider, model and apiKey:\n")
+		for _, name := range req.Connections {
+			fmt.Fprintf(&b, "- %s\n", oneLine(name))
+		}
+	}
 	return b.String()
 }
 
