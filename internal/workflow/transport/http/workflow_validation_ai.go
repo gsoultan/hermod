@@ -11,6 +11,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gsoultan/hermod/internal/aiconnection"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/internal/workflow/redact"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/answers"
@@ -54,12 +56,13 @@ func aiNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 			continue
 		}
 		str := func(k string) string { s, _ := n.Config[k].(string); return strings.TrimSpace(s) }
+		saved := str("connection") != ""
 		provider := strings.ToLower(str("provider"))
-		if provider == "" {
+		if provider == "" && !saved {
 			issues = append(issues, ValidationIssue{
 				Severity:       "error",
 				Message:        fmt.Sprintf("AI node '%s' has no provider.", n.ID),
-				Recommendation: "Choose the AI provider (Claude, OpenAI, Gemini, DeepSeek, Ollama, ...) and model in the node's settings.",
+				Recommendation: "Choose a saved AI connection, or an AI provider (Claude, OpenAI, Gemini, DeepSeek, Ollama, ...) and model, in the node's settings.",
 				NodeID:         n.ID,
 			})
 			continue
@@ -87,9 +90,38 @@ func aiNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 		if issue, bad := answerCacheIssue(n, nodeType); bad {
 			issues = append(issues, issue)
 		}
-		if issue, bad := apiKeyIssue(n.ID, str("apiKey"), provider); bad {
+		if issue, bad := apiKeyIssue(n.ID, str("apiKey"), provider); bad && !saved {
 			issues = append(issues, issue)
 		}
+	}
+	return issues
+}
+
+// aiConnectionIssues reports the AI steps the vhost's settings stop: a saved
+// connection it does not have, or a provider its data residency rule does not
+// allow. Settings that cannot be read report nothing here; the calls
+// themselves are refused until they can be.
+func (h *WorkflowHandler) aiConnectionIssues(ctx context.Context, wf storage.Workflow) (issues []ValidationIssue) {
+	var svc *aiconnection.Service
+	switch {
+	case h.Registry != nil:
+		svc = h.Registry.AIConnections()
+	case h.Storage != nil:
+		svc = aiconnection.NewService(func() any { return h.Storage })
+	default:
+		return nil
+	}
+	settings, err := svc.AISettings(ctx, wf.VHost)
+	if err != nil {
+		return nil
+	}
+	for _, p := range aiconnection.CheckWorkflow(settings, wf) {
+		issues = append(issues, ValidationIssue{
+			Severity:       "error",
+			Message:        fmt.Sprintf("AI step '%s': %s.", p.NodeID, p.Message),
+			Recommendation: "Choose a connection this vhost has and its data residency rule allows, under Connections, AI connections.",
+			NodeID:         p.NodeID,
+		})
 	}
 	return issues
 }

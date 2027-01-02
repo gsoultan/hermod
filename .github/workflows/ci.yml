@@ -337,8 +337,15 @@ jobs:
       # tests the main suite already covers; that is the point — the value is in
       # a single place that fails when a security claim stops being true, rather
       # than the claim quietly outliving its enforcement.
+      #
+      # --skip-vuln because the Govulncheck step above has already gated on that
+      # scan. Repeating it here, without that step's memory limit or time limit,
+      # is what took the runner down on some runs: 50 minutes, then "lost
+      # communication with the server" and no log. The time limit is for the same
+      # reason as the one above; the step takes about 10 minutes.
       - name: Security checks
-        run: ./scripts/security-check.sh
+        timeout-minutes: 25
+        run: ./scripts/security-check.sh --skip-vuln
       # dev.sh teardown has to reap processes that no longer hold a port; one
       # that survived a run for hours poisoned the next run's log with errors
       # from a database it was no longer using. --stop touches no container
@@ -368,6 +375,10 @@ jobs:
       # it to failing closed without needing a real scan.
       - name: Vulnerability gate fails closed
         run: ./scripts/govulncheck_test.sh
+      # Holds security-check.sh to scanning by default, and to leaving the scan
+      # out only when asked, as the Security checks step does.
+      - name: Security check options
+        run: ./scripts/security-check_test.sh
       # The one-command hermod-ml install, against a stand-in docker and
       # curl: the image tag, the token it generates and prints, and its
       # refusals (no daemon, an existing worker, the -dl image on arm64).
@@ -487,6 +498,7 @@ jobs:
             ui/__tests__/expression_field_target_e2e.spec.ts \
             ui/__tests__/fuzzy_and_term_settings_e2e.spec.ts \
             ui/__tests__/vhost_secrets_e2e.spec.ts \
+            ui/__tests__/ai_connections_e2e.spec.ts \
             ui/__tests__/edge_flow_direction_e2e.spec.ts \
             ui/__tests__/flow_header_row_e2e.spec.ts
       - name: Stop Hermod
@@ -1350,8 +1362,10 @@ jobs:
       # it is for every other MongoDB test.
       - name: Start a MongoDB replica set for change streams
         run: |
+          # A 1 MB oplog, so the missing-changes test can make it drop a
+          # position. The default is 5% of the disk, which it could not fill.
           docker run -d --name mongo-rs -p 27018:27017 mongo:7 \
-            mongod --replSet rs0 --bind_ip_all
+            mongod --replSet rs0 --bind_ip_all --oplogSize 1
           for i in $(seq 1 30); do
             docker exec mongo-rs mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1 && break
             sleep 2
@@ -1426,6 +1440,31 @@ jobs:
         # peak affordable.
         run: go test -tags=integration -race -short -count=1 -timeout 30m ./...
 
+      # MySQL failover by GTID needs two servers of its own, one replicating
+      # from the other, whose binary logs the tests reset. Started here rather
+      # than as services so they hold no memory during the pass above. The
+      # tests turn GTIDs and the replication on themselves.
+      - name: Test (integration, MySQL failover by GTID)
+        env:
+          HERMOD_INTEGRATION: "1"
+          MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          MYSQL_GTID_DSN: root:root@tcp(127.0.0.1:3317)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_DSN: root:root@tcp(127.0.0.1:3318)/hermod_it?parseTime=true
+          MYSQL_GTID_REPLICA_SOURCE: mysql-gtid-a:3306
+        run: |
+          docker network create mysql-gtid
+          for s in a:3317 b:3318; do
+            docker run -d --name "mysql-gtid-${s%%:*}" --network mysql-gtid -p "${s##*:}:3306" \
+              -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=hermod_it mysql:8.4
+          done
+          # Over TCP: the server the image runs to initialise itself listens
+          # on its socket only, and would answer too early.
+          for s in a b; do
+            timeout 120 sh -c "until docker exec mysql-gtid-$s mysqladmin ping -h 127.0.0.1 -uroot -proot --silent; do sleep 2; done"
+          done
+          go test -tags=integration -race -count=1 -timeout 10m -run GTID ./pkg/comm/source/mysql/
+          docker rm -f mysql-gtid-a mysql-gtid-b
+
       # The branching load test, which the -short pass above skips: 300
       # concurrent producers into a Postgres CDC source and a RabbitMQ source,
       # through a split and merge of lookups and an HTTP API, out to a Postgres
@@ -1444,6 +1483,17 @@ jobs:
           go test -tags=integration -count=1 -timeout 15m
           -run '^TestBranchingWorkflowUnderConcurrentLoad$'
           ./internal/engine/registry/
+
+      # After the integration pass above, not in it: these tests delete the binlog and roll
+      # the oplog over, which would take the place away from a source test that
+      # another package runs at the same time on the same server.
+      - name: Test (integration, change log running out)
+        env:
+          CDCWATCH_MYSQL_DSN: root:root@tcp(127.0.0.1:3306)/hermod_it?parseTime=true
+          CDCWATCH_MONGODB_URI: mongodb://127.0.0.1:27018/?directConnection=true
+        run: >-
+          go test -tags=integration -race -count=1 -timeout 10m
+          -run 'PlaceOnARealServer' ./internal/advisor/cdcwatch/
 
   # The browser E2E job that used to live here is gone, and so is the last spec
   # in it. production_grade.spec.ts was the only one left: its UI half was

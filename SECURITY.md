@@ -506,7 +506,8 @@ Every claim above that can be checked has a check, and they run together:
 ./scripts/security-check.sh --e2e    # plus the browser checks
 ```
 
-It runs in CI on every build, so a claim that quietly stops being true fails
+It runs in CI on every build (there the vulnerability scan is a step of its own
+in the same job, and `--skip-vuln` keeps the script from repeating it), so a claim that quietly stops being true fails
 there rather than during an incident. The script prints the claim before each
 check, so a reader can see what is being asserted and not just that something
 passed.

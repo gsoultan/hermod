@@ -81,6 +81,13 @@ describe('previewing an AI node', () => {
     expect(screen.queryAllByRole('link', { name: /set the model's price/i })).toHaveLength('priced' in over ? 1 : 0)
   })
 
+  // A step on a saved connection has no provider of its own.
+  it('estimates a step on a saved connection', async () => {
+    server.use(http.post('/api/transformations/estimate', () => HttpResponse.json(estimate())))
+    openNode('ai_prompt', { provider: '', connection: 'main' })
+    expect(await screen.findByText(/One run costs between/, {}, { timeout: 4000 })).toBeInTheDocument()
+  })
+
   it('says why a node cannot be estimated', async () => {
     server.use(http.post('/api/transformations/estimate', () => HttpResponse.json({ error: 'Cannot estimate this node: a prompt is required' }, { status: 422 })))
     openNode('ai_prompt')

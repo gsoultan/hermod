@@ -17,6 +17,7 @@ import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react'
 import { AIConnectionSection, type AISectionProps } from '../ai/AIConnectionSection'
 import { AIKeyField } from '../ai/AIKeyField'
 import { TemplateField } from '@/components/shared/TemplateField'
+import { useStepProvider } from '@/lib/aiConnections'
 import { canEmbed, providerLabel } from '../ai/aiProviders'
 import { PGVECTOR_METRICS, RETRIEVE_DEFAULTS, retrieveIssues, retrieveStore } from './retrieveIssues'
 
@@ -48,7 +49,7 @@ export function AIRetrieveConfig({ config, nodeId, updateNodeConfig, availableFi
     () => (availableFields || []).map((f: any) => (typeof f === 'string' ? f : f?.path)).filter(Boolean) as string[],
     [availableFields],
   )
-  const provider: string | undefined = config.provider || undefined
+  const provider = useStepProvider(config)
   const store = retrieveStore(config.store)
   const issues = retrieveIssues(config)
   const errorFor = (field: string) => issues.find((i) => i.field === field && i.severity === 'error')?.message

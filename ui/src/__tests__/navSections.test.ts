@@ -114,7 +114,7 @@ describe('old links keep working', () => {
 
 describe('hub tabs follow the role', () => {
   it('shows every connection tab to everyone', () => {
-    expect(connectionsTabs('Viewer').map((t) => t.value)).toEqual(['sources', 'sinks', 'agents', 'community'])
+    expect(connectionsTabs('Viewer').map((t) => t.value)).toEqual(['sources', 'sinks', 'agents', 'ai', 'community'])
   })
 
   it('keeps the audit log and machine learning behind their roles', () => {
@@ -170,6 +170,7 @@ describe('the open place\'s pages in the sidebar', () => {
       ['Sources', '/connections', 'sources'],
       ['Sinks', '/connections', 'sinks'],
       ['Agents', '/connections', 'agents'],
+      ['AI connections', '/connections', 'ai'],
       ['Community', '/connections', 'community'],
     ])
   })

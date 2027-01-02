@@ -25,7 +25,9 @@ import (
 
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	"github.com/gsoultan/hermod/internal/storage"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
 	"github.com/gsoultan/hermod/pkg/infra/evaluator"
+	"github.com/gsoultan/hermod/pkg/llm/connections"
 )
 
 // These drive POST /api/ai/build-workflow end to end against a fake model
@@ -281,5 +283,43 @@ func TestBuildWorkflowReportsAnUnreadableAnswer(t *testing.T) {
 	rec := f.post(t, editorA, f.request(`{{secret("OPENAI")}}`))
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status %d, want 502: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// savedOne answers the builder's vhost with one saved connection.
+type savedOne struct{ url string }
+
+func (s savedOne) AISettings(_ context.Context, vhost string) (connections.Settings, error) {
+	if vhost != "tenant-a" {
+		return connections.Settings{}, nil
+	}
+	return connections.Settings{Connections: []connections.Connection{
+		{Name: "Main AI", Provider: "openai", Model: "gpt-saved", APIKey: "{{secret.OPENAI}}", BaseURL: s.url},
+	}}, nil
+}
+
+// A saved connection is all the request needs, and the model is told to give
+// it to the draft's AI nodes rather than a key placeholder.
+func TestBuildWorkflowWithASavedConnection(t *testing.T) {
+	f := newFixture(t)
+	genai.SetConnections(savedOne{f.url})
+	t.Cleanup(func() { genai.SetConnections(nil) })
+	body := f.request("")
+	body["connection"] = map[string]any{"connection": "Main AI"}
+	rec := f.post(t, editorA, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(f.model.auth) != 1 || f.model.auth[0] != "Bearer key-of-tenant-a" || f.model.bodies[0]["model"] != "gpt-saved" {
+		t.Errorf("the provider was called with %v for %v", f.model.auth, f.model.bodies[0]["model"])
+	}
+	msgs, _ := json.Marshal(f.model.bodies[0]["messages"])
+	if !strings.Contains(string(msgs), "- Main AI") {
+		t.Errorf("the prompt does not offer the connection: %s", msgs)
+	}
+
+	body["connection"] = map[string]any{"connection": "Gone"}
+	if rec := f.post(t, editorA, body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Gone") {
+		t.Errorf("a connection the vhost lacks: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -18,8 +18,9 @@ import (
 func myReady() myFacts {
 	return myFacts{
 		LogBin: true, Format: "ROW", RowImage: "FULL", ExpireSeconds: 7 * 86400,
-		Account: "'hermod'@'%'",
-		Grants:  []string{"GRANT SELECT, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO `hermod`@`%`"},
+		GTIDMode: "ON",
+		Account:  "'hermod'@'%'",
+		Grants:   []string{"GRANT SELECT, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO `hermod`@`%`"},
 	}
 }
 
@@ -54,6 +55,8 @@ func TestAMySQLServerNotSetUpForCDC(t *testing.T) {
 		{"no replication grant", Err, "cannot read the binary log", "GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'hermod'@'%';", func(f *myFacts) {
 			f.Grants = []string{"GRANT SELECT ON `shop`.* TO `hermod`@`%`"}
 		}},
+		// M5: without GTIDs a failover stops the flow.
+		{"no GTIDs", Warn, "gtid_mode is OFF", "SET GLOBAL gtid_mode = ON;", func(f *myFacts) { f.GTIDMode = "OFF" }},
 		{"short retention", Warn, "Binary logs are kept for 6 hours", "binlog_expire_logs_seconds", func(f *myFacts) { f.ExpireSeconds = 6 * 3600 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,5 +67,16 @@ func TestAMySQLServerNotSetUpForCDC(t *testing.T) {
 				t.Errorf("check = %+v", c)
 			}
 		})
+	}
+}
+
+// MariaDB has no gtid_mode: there is nothing to turn on, so nothing is said.
+func TestAServerWithoutGTIDModeIsNotAskedForIt(t *testing.T) {
+	f := myReady()
+	f.GTIDMode = ""
+	for _, c := range assessMySQL(f).Checks {
+		if strings.Contains(c.Title, "gtid_mode") {
+			t.Errorf("check = %+v", c)
+		}
 	}
 }

@@ -53,7 +53,7 @@ func (t *EmbedTransformer) Transform(ctx context.Context, msg hermod.Message, co
 	if strings.TrimSpace(text) == "" || text == "<nil>" {
 		return nil, errors.New("ai_embed: nothing to embed (set inputField or text)")
 	}
-	vector, err := EmbedText(ctx, config, msg, text)
+	vector, err := EmbedText(ctx, config, msg, text, false)
 	if err != nil {
 		return nil, fmt.Errorf("ai_embed: %w", err)
 	}
@@ -67,13 +67,14 @@ func (t *EmbedTransformer) Transform(ctx context.Context, msg hermod.Message, co
 
 // EmbedText returns the vector of text from the connection config names, or
 // from the answer cache when the node keeps its answers. The call, or the hit,
-// is counted on msg.
-func EmbedText(ctx context.Context, config map[string]any, msg hermod.Message, text string) ([]float32, error) {
+// is counted on msg. query says text is a search rather than a document, which
+// some models embed differently.
+func EmbedText(ctx context.Context, config map[string]any, msg hermod.Message, text string, query bool) ([]float32, error) {
 	p, model, err := ProviderFor(config, msg)
 	if err != nil {
 		return nil, err
 	}
-	req := llm.EmbedRequest{Model: model, Inputs: []string{text}}
+	req := llm.EmbedRequest{Model: model, Inputs: []string{text}, Query: query}
 	c, err := openCache(config, msg, req)
 	if err != nil {
 		return nil, err

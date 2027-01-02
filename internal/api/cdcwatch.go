@@ -53,7 +53,7 @@ func (s *Server) locateSource(ctx context.Context, src storage.Source) (string, 
 	if reg == nil {
 		return "", "", errNoRegistry
 	}
-	connStr, driver, err := reg.SourceConnString(ctx, src)
+	connStr, driver, err := reg.SourceLocation(ctx, src)
 	return driver, connStr, err
 }
 

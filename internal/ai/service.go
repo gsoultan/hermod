@@ -38,6 +38,34 @@ type SelfHealingService struct {
 	logger hermod.Logger
 	apiKey string
 	model  string
+
+	// allow reports whether a workflow's data may go to a kind of provider;
+	// see SetProviderCheck.
+	allow func(ctx context.Context, workflowID, kind string) error
+}
+
+// SetProviderCheck has every call about a workflow ask first whether the
+// workflow's data may go to this service's provider, which is set for the
+// whole server and so for vhosts that may not allow it. It is called once,
+// before the service is used.
+func (s *SelfHealingService) SetProviderCheck(allow func(ctx context.Context, workflowID, kind string) error) {
+	s.allow = allow
+}
+
+// callLLMAbout is callLLM for a prompt that holds a workflow's data. A
+// refusal is an error like any other, and the caller answers from its
+// heuristics.
+func (s *SelfHealingService) callLLMAbout(ctx context.Context, workflowID, systemPrompt, userPrompt string) (string, error) {
+	if s.allow != nil {
+		kind := "openai"
+		if strings.HasPrefix(s.model, "ollama") {
+			kind = "ollama"
+		}
+		if err := s.allow(ctx, workflowID, kind); err != nil {
+			return "", err
+		}
+	}
+	return s.callLLM(ctx, systemPrompt, userPrompt)
 }
 
 func NewSelfHealingService(logger hermod.Logger) *SelfHealingService {
@@ -117,7 +145,7 @@ func (s *SelfHealingService) AnalyzeError(ctx context.Context, workflowID string
 	systemPrompt := "You are a data engineering expert. Analyze the error and sample data, then suggest a fix in JSON format with fields: explanation, fix_action (update_mapping, add_node, change_config), and confidence (0-1)."
 	userPrompt := fmt.Sprintf("Workflow: %s\nNode: %s\nError: %s\nSample Data: %+v", workflowID, nodeID, errStr, sampleData)
 
-	content, err := s.callLLM(ctx, systemPrompt, userPrompt)
+	content, err := s.callLLMAbout(ctx, workflowID, systemPrompt, userPrompt)
 	if err != nil {
 		s.logger.Error("AI LLM call failed, falling back to heuristics", "error", err)
 		return s.analyzeErrorHeuristics(workflowID, nodeID, errStr)
@@ -251,7 +279,7 @@ func (s *SelfHealingService) AnalyzeSchemaChange(ctx context.Context, oldSchema,
 	if s.apiKey != "" || strings.HasPrefix(s.model, "ollama") {
 		systemPrompt := "Analyze schema changes and identify breaking impacts. Return JSON with fields: breaking (bool), impacted_nodes ([]string), suggestion (string)."
 		userPrompt := fmt.Sprintf("Workflow: %s\nOld Schema: %+v\nNew Schema: %+v", workflowID, oldSchema, newSchema)
-		content, err := s.callLLM(ctx, systemPrompt, userPrompt)
+		content, err := s.callLLMAbout(ctx, workflowID, systemPrompt, userPrompt)
 		if err == nil {
 			var impact SchemaImpact
 			if err := json.Unmarshal([]byte(content), &impact); err == nil {
@@ -373,7 +401,7 @@ func (s *SelfHealingService) AnalyzeWorkflow(ctx context.Context, wf storage.Wor
 		systemPrompt := "You are a performance tuning expert for data pipelines. Analyze the workflow configuration and metrics. Identify bottlenecks and suggest improvements. Return JSON with fields: workflow_id, bottlenecks ([]string), suggestions ([]string), score (float64, 0-100)."
 		userPrompt := fmt.Sprintf("Workflow: %+v", wf)
 
-		content, err := s.callLLM(ctx, systemPrompt, userPrompt)
+		content, err := s.callLLMAbout(ctx, wf.ID, systemPrompt, userPrompt)
 		if err == nil {
 			var rec PerformanceRecommendation
 			if err := json.Unmarshal([]byte(content), &rec); err == nil {

@@ -14,6 +14,11 @@
 // Hermod made it or another program did, and says which of them nobody reads.
 // A change log that nobody consumes grows until the database's disk is full.
 //
+// MySQL, MongoDB and Oracle have the opposite problem: they delete the log
+// whether or not it was read. There it compares where each Hermod flow goes on
+// reading with what the log still holds, and warns before a stopped flow loses
+// its place.
+//
 // It only reads. Nothing is dropped, disabled or started: each problem
 // carries the command that would fix it, for a person to run.
 package cdcwatch
@@ -30,6 +35,8 @@ const (
 	EnginePostgres  Engine = "postgres"
 	EngineSQLServer Engine = "sqlserver"
 	EngineMySQL     Engine = "mysql"
+	EngineMongoDB   Engine = "mongodb"
+	EngineOracle    Engine = "oracle"
 )
 
 // Status is how a holder came out.
@@ -62,6 +69,11 @@ const (
 	KindCaptureInstance Kind = "capture_instance"
 	KindBinlogReader    Kind = "binlog_reader"
 	KindBinlogRetention Kind = "binlog_retention"
+	KindOplog           Kind = "oplog"
+	KindRedoLogs        Kind = "redo_logs"
+	// KindFlowPlace is where a Hermod flow goes on reading, in a log that is
+	// not kept for it.
+	KindFlowPlace Kind = "flow_place"
 )
 
 // State says, in one word, what is going on with a holder.
@@ -76,6 +88,8 @@ const (
 	StateUnread State = "unread"
 	// StateBehind: it is read, but the reader falls behind.
 	StateBehind State = "behind"
+	// StateAtRisk: the server will soon delete changes a flow has not read.
+	StateAtRisk State = "at_risk"
 	// StateLost: the server removed log the holder needed; it can never be
 	// read again.
 	StateLost State = "lost"
@@ -126,6 +140,9 @@ type Holder struct {
 	LimitBytes int64 `json:"limit_bytes"`
 	// UnreadSeconds is how long nothing has read it; -1 when unknown or read.
 	UnreadSeconds float64 `json:"unread_seconds"`
+	// LeftSeconds is how long until the server starts deleting changes a flow
+	// has not read; -1 when it cannot be told, 0 when it can be any moment.
+	LeftSeconds float64 `json:"left_seconds"`
 	// Reason says, in plain words, what is happening and why it matters.
 	Reason string `json:"reason"`
 	// Fix is a command for a person to run on the database; Hermod never
@@ -194,11 +211,11 @@ func (r *Report) finish() {
 	})
 	r.Unread, r.Behind, r.HeldBytes = 0, 0, 0
 	for _, h := range r.Holders {
-		switch h.State {
-		case StateUnread, StateLost, StateStopped:
-			r.Unread++
-		case StateBehind:
+		switch {
+		case h.State == StateBehind, h.State == StateAtRisk, h.Kind == KindFlowPlace && h.State == StateLost:
 			r.Behind++
+		case h.State == StateUnread, h.State == StateLost, h.State == StateStopped:
+			r.Unread++
 		}
 		r.HeldBytes = r.addHeld(h.HeldBytes)
 	}

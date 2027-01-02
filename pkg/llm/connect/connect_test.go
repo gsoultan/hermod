@@ -139,3 +139,79 @@ func TestBuild_FallbackChain(t *testing.T) {
 		t.Fatalf("resp=%+v err=%v", resp, err)
 	}
 }
+
+// The cloud platforms need more than a key: Bedrock its region, Vertex its
+// location and a service account key.
+func TestBuild_CloudPlatforms(t *testing.T) {
+	var path, auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, auth = r.URL.Path, r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, `{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn"}`)
+	}))
+	defer srv.Close()
+
+	p, err := Build(Spec{Kind: "bedrock", Region: "eu-west-1", BaseURL: srv.URL, APIKey: "k", Model: "amazon.nova-lite-v1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := p.Chat(t.Context(), llm.ChatRequest{Messages: []llm.Message{{Role: llm.RoleUser, Text: "q"}}})
+	if err != nil || resp.Text != "hi" || p.Name() != "bedrock" {
+		t.Fatalf("%s answered %+v, %v", p.Name(), resp, err)
+	}
+	if !strings.Contains(path, "amazon.nova-lite-v1") || auth != "Bearer k" {
+		t.Errorf("asked %s with %q", path, auth)
+	}
+
+	for name, s := range map[string]Spec{
+		"bedrock without a region":  {Kind: "bedrock", APIKey: "k"},
+		"bedrock without a key":     {Kind: "bedrock", Region: "eu-west-1"},
+		"vertex without a location": {Kind: "vertex", APIKey: "{}"},
+		"vertex with an API key":    {Kind: "vertex", Region: "europe-west4", APIKey: "AIza-not-an-account"},
+	} {
+		if _, err := Build(s); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+// Connections that share Slots share one concurrency limit, however many
+// providers were built from them.
+func TestBuild_SharedSlots(t *testing.T) {
+	var inFlight, most atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := inFlight.Add(1)
+		if n > 1 {
+			most.Store(n)
+		} else {
+			most.CompareAndSwap(0, n)
+		}
+		<-release
+		inFlight.Add(-1)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+
+	slots := llm.NewSlots(1)
+	done := make(chan error, 2)
+	for _, model := range []string{"a", "b"} {
+		p, err := Build(Spec{Kind: "openai_compatible", BaseURL: srv.URL, Model: model, Slots: slots})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			_, err := p.Chat(context.Background(), llm.ChatRequest{Messages: []llm.Message{{Role: llm.RoleUser, Text: "q"}}})
+			done <- err
+		}()
+	}
+	release <- struct{}{}
+	release <- struct{}{}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if most.Load() != 1 {
+		t.Errorf("%d calls ran at once through one slot", most.Load())
+	}
+}

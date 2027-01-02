@@ -60,7 +60,8 @@ throughput is shown but not judged because it follows the source.
 ## AI explanation (off by default)
 
 `advisor.Explainer` (`explain.go`), configured only by
-`HERMOD_ADVISOR_AI_PROVIDER/_MODEL/_BASE_URL/_API_KEY`; the key must be a
+`HERMOD_ADVISOR_AI_PROVIDER/_MODEL/_BASE_URL/_API_KEY`, or
+`HERMOD_ADVISOR_AI_CONNECTION` (a saved connection of the workflow's vhost); the key must be a
 `{{secret("NAME")}}` reference. Sends `brief(report)`: finding text and
 numbers, max 8 KB, no payloads. Output is text, max 600 tokens, never parsed.
 Charged via `llm.WithScope` to the workflow's vhost and workflow; 429 on a

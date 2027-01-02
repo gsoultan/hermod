@@ -8,6 +8,7 @@ import { server, signInAs } from '../test/setupTests'
 import { VHostProvider } from '@/context/VHostContext'
 import { ConfirmProvider } from '@/components/common/ConfirmProvider'
 import { AIBudgetPage } from '@/pages/ai/AIBudgetPage'
+import { AIConnectionsPage } from '@/pages/ai/AIConnectionsPage'
 import { AuditLogsPage } from '@/pages/monitoring/AuditLogsPage'
 import { CommunityMarketplace } from '@/pages/Marketplace/CommunityMarketplace'
 import { ComplianceDashboard } from '@/pages/monitoring/ComplianceDashboard'
@@ -32,6 +33,7 @@ vi.mock('@tanstack/react-router', () => ({
  */
 const TABS: Array<[string, ComponentType, string, RegExp]> = [
   ['AI budget', AIBudgetPage, 'AI budget', /^AI budget$/],
+  ['AI connections', AIConnectionsPage, 'AI connections', /^AI connections$/],
   ['Audit log', AuditLogsPage, 'Audit log', /^Audit Logs$/],
   ['Community', CommunityMarketplace, 'Community', /^Community Marketplace$/],
   ['Compliance', ComplianceDashboard, 'Compliance', /^Compliance Dashboard$/],

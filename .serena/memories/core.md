@@ -260,6 +260,8 @@ find a claim that outruns the code, fix the claim.
 - [SMTP template time helpers](smtp_template_time_helpers.md) — `.Format` and
   `.In "Asia/Jakarta"` on a column, and the two shapes (CDC text vs pgx
   `time.Time`) both of them have to read.
+- [MySQL failover by GTID](mysql_gtid_failover.md) — how the source knows which
+  transactions it has read, when it still stops, and the canal traps behind it.
 - [Change capture pre-flight](cdc_preflight.md) — Test Connection also reads
   the database's CDC readiness (`internal/advisor/preflight`); a red check
   blocks Save with CDC on, never polling, and nothing is ever changed on the
@@ -360,6 +362,9 @@ find a claim that outruns the code, fix the claim.
 - [Vhost enforcement on actions](vhost_enforcement_on_actions.md) — `inVHost`,
   `VHostScope`, `AgentOnly`: toggle, delete, logs and streams are held to the
   caller's vhosts, and a route guard test keeps new `{id}` routes wrapped.
+- [AI connections and residency](ai_connections_and_residency.md) — a vhost's
+  saved AI providers, referenced by name, and the rule on where its data may
+  go; every new AI caller must pass the gate.
 - [A vhost's own secrets](vhost_secrets.md) — saved from the Secrets page,
   encrypted, read by that vhost's workflows first and the global manager after.
   The engine marks each message with its workflow's vhost (not data, not
@@ -402,6 +407,9 @@ find a claim that outruns the code, fix the claim.
 new code only; backlog is clear) · `govulncheck ./...` (3 accepted `hamba/avro`
 findings, reachability-analysed in SECURITY.md) · `bun run typecheck` ·
 `bunx vitest run` · `bunx playwright test` against `./scripts/dev.sh --sqlite`.
+
+[The security gate and runner memory](ci_security_gate_memory.md) — why CI scans once,
+and what a job whose runner ran out of memory looks like.
 
 `golangci-lint` and `govulncheck` live in `$(go env GOPATH)/bin`, which is not on
 the agent shell's PATH — export it, and never read a bare exit 0 from a gate as

@@ -41,6 +41,17 @@ describe('ChangesMissingCard', () => {
     expect(screen.getByText(/sp_cdc_change_job/)).toBeInTheDocument()
   })
 
+  // "Keep the change log longer" names no command, and these two are the logs
+  // least likely to be known by that name.
+  it.each([
+    ['mongodb', /replSetResizeOplog/],
+    ['oracle', /DELETE ARCHIVELOG ALL COMPLETED BEFORE/],
+  ])('names the command that keeps the %s log longer', async (engine, command) => {
+    server.use(http.get('/api/workflows/wf-1/changes-missing', () => HttpResponse.json({ ...gap, engine })))
+    renderIt()
+    expect(await screen.findByText(command)).toBeInTheDocument()
+  })
+
   // A failover is not a retention problem: "keep binary logs longer" would
   // send the reader after the wrong fix. The source's own advice wins.
   it("gives the source's own fix when it has one", async () => {

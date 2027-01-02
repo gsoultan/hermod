@@ -9,6 +9,7 @@ import { usePreviewTransformation } from '../../pages/workflows/WorkflowEditor/h
 import { useTargetSchema } from '../../pages/workflows/WorkflowEditor/hooks/useTargetSchema';
 import { useWorkflowStore } from '../../pages/workflows/WorkflowEditor/store/useWorkflowStore';
 import { useVHostSecretNames } from '@/lib/vhostSecrets';
+import { AIConnectionsContext, useAIConnections } from '@/lib/aiConnections';
 import { SecretNamesContext } from '@/components/shared/TemplateField';
 import { resolveConfigComponent } from '../workflow/Transformation/configs/registry';
 import { configColumnSpan } from '@/lib/transformationLayout';
@@ -163,6 +164,8 @@ export function TransformationForm({ selectedNode, updateNodeConfig, onRunSimula
   const secretNames = useVHostSecretNames(editorVHost);
 
   const transType = selectedNode?.data?.transType || selectedNode?.type || '';
+  // Only an AI step picks one of its vhost's saved AI connections.
+  const aiConnections = useAIConnections(editorVHost, transType.startsWith('ai_'));
   // These read a row's value as an expression, so they get the function library.
   const expressionConfig = transType === 'set' || transType === 'advanced' || transType === 'execute_sql';
   const configSpan = configColumnSpan(transType);
@@ -623,7 +626,9 @@ export function TransformationForm({ selectedNode, updateNodeConfig, onRunSimula
                   <Divider label="Configuration" labelPosition="center" />
                   
                   <SecretNamesContext.Provider value={secretNames}>
-                    {renderConfiguration()}
+                    <AIConnectionsContext.Provider value={aiConnections}>
+                      {renderConfiguration()}
+                    </AIConnectionsContext.Provider>
                   </SecretNamesContext.Provider>
 
                   <Divider label="Advanced" labelPosition="center" mt="xl" />

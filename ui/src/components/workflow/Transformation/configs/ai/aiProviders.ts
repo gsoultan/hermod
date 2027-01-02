@@ -7,6 +7,7 @@
  *    openai presets in pkg/llm/openai);
  *  - ollama and openai_compatible are connect's `keyless` kinds, every other
  *    kind fails with "an API key is required";
+ *  - bedrock and vertex need a region and take no address of their own;
  *  - openai_compatible and mimir fail without a base URL (mimir takes the
  *    server's address and connect adds /v1);
  *  - the key is resolved with evaluator.ResolveTemplateScoped, so a vhost
@@ -35,6 +36,8 @@ export const AI_PROVIDERS: AIProvider[] = [
   { value: 'openrouter', label: 'OpenRouter', example: 'vendor/model, as OpenRouter lists it', embeds: true },
   { value: 'together', label: 'Together', example: 'The model name from your Together account', embeds: true },
   { value: 'xai', label: 'xAI (Grok)', example: 'The model name from your xAI console', embeds: true },
+  { value: 'bedrock', label: 'Amazon Bedrock', example: 'The model or inference profile ID, as Bedrock lists it', embeds: true },
+  { value: 'vertex', label: 'Google Vertex AI', example: 'The model ID from Vertex AI Model Garden', embeds: true },
   { value: 'mimir', label: 'mimir-server', example: "A language model's name, or a collection's API name", embeds: true },
   { value: 'openai_compatible', label: 'Other OpenAI-compatible', example: 'The model name your server serves', embeds: true },
 ]
@@ -71,6 +74,31 @@ export function usesApiKey(provider: string | undefined): boolean {
 /** Whether the engine refuses to call the provider without a key. */
 export function requiresApiKey(provider: string | undefined): boolean {
   return !!provider && !KEYLESS.has(provider)
+}
+
+/** Bedrock and Vertex are called in a region of the customer's own cloud account. */
+export function usesRegion(provider: string | undefined): boolean {
+  return provider === 'bedrock' || provider === 'vertex'
+}
+
+/** Common regions, offered as suggestions; others can be typed. */
+export function regionSuggestions(provider: string | undefined): string[] {
+  if (provider === 'bedrock') {
+    return ['us-east-1', 'us-west-2', 'eu-central-1', 'eu-west-1', 'eu-west-3', 'ap-southeast-1', 'ap-northeast-1']
+  }
+  if (provider === 'vertex') {
+    return ['eu', 'us', 'europe-west1', 'europe-west4', 'us-central1', 'us-east5', 'asia-southeast1', 'global']
+  }
+  return []
+}
+
+/** What the secret holds, for a provider whose key is not simply "the API key". */
+export function keyHint(provider: string | undefined): string {
+  if (provider === 'bedrock') {
+    return 'It holds a Bedrock API key or, with an access key ID, that key’s secret access key.'
+  }
+  if (provider === 'vertex') return 'It holds the JSON key of a Google service account.'
+  return ''
 }
 
 /** mimir needs the server's address (connect adds /v1); openai_compatible the API root. */

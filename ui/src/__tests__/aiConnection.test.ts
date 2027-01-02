@@ -10,6 +10,9 @@ import {
   requiresApiKey,
   requiresBaseUrl,
   canEmbed,
+  usesRegion,
+  regionSuggestions,
+  keyHint,
   schemaError,
 } from '@/components/workflow/Transformation/configs/ai/aiProviders'
 
@@ -21,7 +24,7 @@ describe('AI provider catalogue', () => {
     expect(AI_PROVIDERS.map((p) => p.value).sort()).toEqual(
       [
         'anthropic', 'openai', 'gemini', 'deepseek', 'ollama', 'mistral', 'groq',
-        'openrouter', 'together', 'xai', 'openai_compatible', 'mimir',
+        'openrouter', 'together', 'xai', 'openai_compatible', 'mimir', 'bedrock', 'vertex',
       ].sort(),
     )
     expect(providerLabel('anthropic')).toBe('Claude (Anthropic)')
@@ -57,6 +60,21 @@ describe('AI provider catalogue', () => {
     expect(requiresApiKey('mimir')).toBe(true)
     expect(requiresBaseUrl('ollama')).toBe(false)
     expect(requiresBaseUrl('openai')).toBe(false)
+  })
+
+  // connect: bedrock and vertex are called in a region of the customer's cloud
+  // account, with a key whose secret holds something other than "an API key".
+  it('asks Bedrock and Vertex for a region and says what their secret holds', () => {
+    for (const p of ['bedrock', 'vertex']) {
+      expect(usesRegion(p), p).toBe(true)
+      expect(requiresApiKey(p), p).toBe(true)
+      expect(requiresBaseUrl(p), p).toBe(false)
+      expect(regionSuggestions(p).length, p).toBeGreaterThan(0)
+    }
+    expect(usesRegion('openai')).toBe(false)
+    expect(keyHint('bedrock')).toMatch(/Bedrock API key/)
+    expect(keyHint('vertex')).toMatch(/service account/)
+    expect(keyHint('openai')).toBe('')
   })
 
   it('says Claude cannot embed while OpenAI, Gemini and Ollama can', () => {

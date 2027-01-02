@@ -22,7 +22,8 @@ var ErrChangesMissing = errors.New("changes are missing from the source's change
 // ChangesMissing says a CDC source's log moved on past the last change
 // Hermod read, so the changes in between can no longer be read: SQL
 // Server's cleanup job deleted them, a PostgreSQL slot was invalidated, a
-// MySQL binlog was purged.
+// MySQL binlog was purged, MongoDB's oplog rolled over, Oracle's archived redo
+// was deleted.
 //
 // A source returns it instead of skipping ahead. SQL Server's source used
 // to move its start up to the oldest change still kept without a word, so
@@ -33,7 +34,8 @@ var ErrChangesMissing = errors.New("changes are missing from the source's change
 type ChangesMissing struct {
 	// SourceID is the Hermod source that reported it; set by the registry.
 	SourceID string `json:"source_id,omitempty"`
-	// Engine is the source engine: "sqlserver", "postgres", "mysql".
+	// Engine is the source engine: "sqlserver", "postgres", "mysql",
+	// "mongodb", "oracle".
 	Engine string `json:"engine"`
 	// Table is the table whose changes are missing; empty for all of them.
 	Table string `json:"table,omitempty"`
@@ -51,7 +53,8 @@ type ChangesMissing struct {
 	// Accept is what the source's gap_accepted_lsn setting must hold to
 	// continue past this gap, when that is not OldestKept: a lost
 	// PostgreSQL slot is accepted by its last confirmed position, since the
-	// WAL head it reports as OldestKept moves on.
+	// WAL head it reports as OldestKept moves on, and so do MongoDB's oldest
+	// oplog entry and Oracle's oldest redo log.
 	Accept string `json:"accept,omitempty"`
 	// Fix says what keeps it from happening again, when the source knows
 	// better than the engine's general advice to keep the log longer: a

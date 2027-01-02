@@ -55,11 +55,18 @@ func (h *BuilderHandler) RegisterBuilderRoutes(mux *http.ServeMux) {
 
 // Connection names the model to draft with, as an AI node names it.
 type Connection struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+	// Connection names one of the vhost's saved AI connections; the rest,
+	// but for a model of its own, is then not needed.
+	Connection string `json:"connection"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
 	// APIKey must be a {{secret("NAME")}} reference, resolved for the vhost.
 	APIKey  string `json:"apiKey"`
 	BaseURL string `json:"baseUrl"`
+	// Region, Project and AccessKeyID are for bedrock and vertex.
+	Region      string `json:"region"`
+	Project     string `json:"project"`
+	AccessKeyID string `json:"accessKeyId"`
 }
 
 // BuildRequest is the body of POST /api/ai/build-workflow.
@@ -110,7 +117,7 @@ func (h *BuilderHandler) BuildWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	draft, err := builder.Build(ctx, provider, builder.Request{
-		Description: req.Description, VHost: req.VHost, Model: model, Sources: sources, Sinks: sinks,
+		Description: req.Description, VHost: req.VHost, Model: model, Sources: sources, Sinks: sinks, Connections: savedConnections(req),
 	})
 	switch {
 	case errors.Is(err, builder.ErrEmptyDescription), errors.Is(err, builder.ErrDescriptionTooLong):
@@ -163,9 +170,19 @@ func providerFor(req BuildRequest) (llm.Provider, string, error) {
 	defer message.ReleaseMessage(scope)
 	scope.SetVHost(req.VHost)
 	return genai.ProviderFor(map[string]any{
-		"provider": req.Connection.Provider, "model": req.Connection.Model,
+		"connection": req.Connection.Connection, "provider": req.Connection.Provider, "model": req.Connection.Model,
 		"apiKey": req.Connection.APIKey, "baseUrl": req.Connection.BaseURL,
+		"region": req.Connection.Region, "project": req.Connection.Project, "accessKeyId": req.Connection.AccessKeyID,
 	}, scope)
+}
+
+// savedConnections are the ones the draft's AI nodes may use: the one it is
+// drafted with, when that is a saved one.
+func savedConnections(req BuildRequest) []string {
+	if name := strings.TrimSpace(req.Connection.Connection); name != "" {
+		return []string{name}
+	}
+	return nil
 }
 
 // validate runs the draft through the workflow validator every save goes
@@ -180,8 +197,11 @@ func (h *BuilderHandler) validate(ctx context.Context, draft builder.Draft) []bu
 
 // checkConnection returns why a connection is refused, or "".
 func checkConnection(c Connection) string {
+	if strings.TrimSpace(c.Connection) != "" {
+		return ""
+	}
 	if strings.TrimSpace(c.Provider) == "" {
-		return "connection.provider is required"
+		return "connection.provider is required, or connection.connection to name a saved one"
 	}
 	if key := strings.TrimSpace(c.APIKey); key != "" && !strings.Contains(key, "{{") {
 		return `connection.apiKey must be a vhost secret reference such as {{secret("OPENAI_API_KEY")}}, not the key itself`
