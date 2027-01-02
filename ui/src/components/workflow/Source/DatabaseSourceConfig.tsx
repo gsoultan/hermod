@@ -3,6 +3,8 @@ import { Stack, Group, Divider, Checkbox, NumberInput, Fieldset, Switch, Text, R
 import { PasswordInput, TextInput } from '@/components/shared/ReferenceInputs';
 import { PostgresReplicationConfig } from './PostgresReplicationConfig';
 import { ConnectionUrlPaste } from '../../shared/ConnectionUrlPaste';
+import { PollingLimits } from '@/components/connections/PollingLimits';
+import { pollsForRows } from '@/lib/polling';
 import { durationError } from '@/utils/duration';
 
 /** What is wrong with an optional duration; blank keeps the default. The pool reads no "d". */
@@ -18,12 +20,14 @@ interface DatabaseSourceConfigProps {
 
 export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, databaseInput }: DatabaseSourceConfigProps) {
   const useCDCChecked = config.use_cdc !== 'false';
+  // These have no change log reader: switched on they poll, by the ID field.
+  const polls = pollsForRows({ type, config });
   
   const cdcSwitch = (
     <Group justify="space-between" mb="sm">
       <Stack gap={0}>
         <Text size="sm" fw={500}>Capture Data Changes (CDC)</Text>
-        <Text size="xs" c="dimmed">Enable real-time change tracking vs periodic polling</Text>
+        <Text size="xs" c="dimmed">{polls ? 'Checks the tables for new rows' : 'Enable real-time change tracking vs periodic polling'}</Text>
       </Stack>
       {/*
         The visible text sits in a sibling Stack for layout, so it is not the
@@ -39,6 +43,33 @@ export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, 
     </Group>
   );
 
+  const pollingOff = (
+    <Text size="sm" c="dimmed">
+      Switched off, Hermod reads nothing from these tables by itself. Lookups and scheduled queries can still use this connection.
+    </Text>
+  );
+
+  const pollFields = (
+    <FormRow>
+      <TextInput 
+        label="Incremental ID Field" 
+        placeholder="id" 
+        value={config.id_field || ''} 
+        onChange={(e) => updateConfig('id_field', e.target.value)} 
+        description={polls ? 'A unique column that only grows, such as the primary key' : 'Primary key or auto-inc field'}
+        mih={80}
+      />
+      <TextInput 
+        label="Poll Interval" 
+        placeholder="5s" 
+        value={config.poll_interval || '5s'} 
+        onChange={(e) => updateConfig('poll_interval', e.target.value)} 
+        description="Delay between polls"
+        mih={80}
+      />
+    </FormRow>
+  );
+
   if (type === 'sqlite') {
     return (
       <Stack gap="md">
@@ -51,6 +82,7 @@ export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, 
           required 
         />
         {tablesInput}
+        {useCDCChecked ? <PollingLimits type={type} config={config} /> : pollingOff}
         <Divider label="Initial Snapshot" labelPosition="center" />
         <FormRow>
           <NumberInput 
@@ -254,6 +286,8 @@ export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, 
               {type === 'oracle' && (
                 <OracleCdcMethod config={config} updateConfig={updateConfig} />
               )}
+              {polls && type !== 'oracle' && pollFields}
+              <PollingLimits type={type} config={config} />
               {type === 'mssql' && (
                 <Checkbox 
                   label="Auto Enable CDC" 
@@ -263,26 +297,9 @@ export function DatabaseSourceConfig({ type, config, updateConfig, tablesInput, 
                 />
               )}
             </>
-          ) : (
-            <FormRow>
-              <TextInput 
-                label="Incremental ID Field" 
-                placeholder="id" 
-                value={config.id_field || ''} 
-                onChange={(e) => updateConfig('id_field', e.target.value)} 
-                description="Primary key or auto-inc field"
-                mih={80}
-              />
-              <TextInput 
-                label="Poll Interval" 
-                placeholder="5s" 
-                value={config.poll_interval || '5s'} 
-                onChange={(e) => updateConfig('poll_interval', e.target.value)} 
-                description="Delay between polls"
-                mih={80}
-              />
-            </FormRow>
-          )}
+          ) : polls || type === 'oracle' ? (
+            pollingOff
+          ) : pollFields}
 
           <Divider label="Initial Snapshot" labelPosition="center" />
           <FormRow>

@@ -25,8 +25,9 @@ export function EditSourcePage() {
   const role = useSessionStore((s) => s.user?.role);
   const canEdit = role === 'Administrator' || role === 'Editor';
   // Databases whose change capture Hermod watches; PostgreSQL also gets
-  // its connections and queries diagnosed.
-  const diagnosable = hasDiagnosis(source?.type);
+  // its connections and queries diagnosed, and a source that polls says
+  // what it can miss.
+  const diagnosable = hasDiagnosis(source);
   const { data: watched } = useQuery({ queryKey: ['cdc-watch'], queryFn: cdcWatchList, enabled: diagnosable });
   const badge = cdcBadge(entryFor(watched, sourceId));
   // ?tab=diagnosis opens it directly, as a Tuning recommendation links here.
@@ -57,7 +58,7 @@ export function EditSourcePage() {
               </Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="settings">{form}</Tabs.Panel>
-            <Tabs.Panel value="diagnosis"><SourceDiagnosisTab sourceId={sourceId} sourceType={source.type} canCheck={canEdit} /></Tabs.Panel>
+            <Tabs.Panel value="diagnosis"><SourceDiagnosisTab sourceId={sourceId} source={source} canCheck={canEdit} /></Tabs.Panel>
           </Tabs>
         ) : form}
       </Paper>

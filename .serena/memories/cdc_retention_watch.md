@@ -8,7 +8,7 @@ Slots and capture instances are never dropped or changed by Hermod.
   query works on every version; `inactive_since` only on PG17, so the Watcher remembers when it
   first saw a slot unread), SQL Server capture job + capture instances (`msdb` unreadable →
   `Report.Limited`), MySQL/MariaDB binlog readers (`Binlog Dump%` in PROCESSLIST) and retention.
-- Places (`place.go`, `mongodb.go`, `oracle.go`, and `SavedPlace` in each source's `place.go`): MySQL,
+- Places (`place.go`, `mongodb.go`, `oracle_redo.go`, and `SavedPlace` in each source's `place.go`): MySQL,
   MongoDB and Oracle keep their log for nobody in particular, so the watch judges each Hermod flow's
   *saved place* instead: kind `flow_place`, state `at_risk`, `LeftSeconds` (-1 unknown). Warn at 50%
   of the log's reach used, err at 80%, nothing under 5 min. Only types in `holdsPlace` (`mysql`,
@@ -64,3 +64,16 @@ Slots and capture instances are never dropped or changed by Hermod.
   CDCWATCH_MYSQL_READER, CDCWATCH_MONGODB_URI, CDCWATCH_ORACLE_DSN (+ ORACLE_PURGE_CMD). Names of
   their own on purpose: the place tests delete the binlog and roll the oplog, which breaks source
   tests running in parallel on the same server, so CI runs them in a separate step.
+- Oracle archive space (`oracle.go`, `KindArchiveArea`; the redo reach and places are in
+  `oracle_redo.go`, and one report carries both): only sources `readsRedo` says use LogMiner are watched.
+  Full = (SPACE_USED - SPACE_RECLAIMABLE) / SPACE_LIMIT, warn 85, err 97 (Oracle's own alert levels).
+  States `filling`, `full`, `off`. Each V$ view is read on its own, so a missing grant hides only its
+  part (`Report.Limited`). An optional area or destination beside a working one never alerts. A plain directory has no free-space figure: reported OK, and says so.
+  - **A full area refuses every login but SYSDBA's with ORA-00257**, found only on a real server:
+    `archiverStuck` turns that failed ping into the `full` alert, and `Report.Unseen` stops
+    `alertChanges` from calling earlier problems cleared. A view without its grant does the same for
+    its own holders; any other read error fails the whole check. In go-ora it is `*network.OracleError`.
+  - After `log_archive_dest_1` points at the recovery area its BINDING is OPTIONAL, yet it stops the
+    database when it is the only one: `stops()` looks at the other destinations too.
+  - Test: `CDCWATCH_ORACLE_DSN`, `CDCWATCH_ORACLE_STATE`. To reach `filling`, set
+    `db_recovery_file_dest_size` to SPACE_USED * 10/9; to reach `full`, write redo and switch logs.

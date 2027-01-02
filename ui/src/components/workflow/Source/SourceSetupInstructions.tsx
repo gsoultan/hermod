@@ -9,6 +9,24 @@ interface SourceSetupInstructionsProps {
   updateConfig: (key: string, value: any) => void;
 }
 
+const pollingNames: Record<string, string> = {
+  mariadb: 'MariaDB', yugabyte: 'YugabyteDB', cassandra: 'Cassandra', scylladb: 'ScyllaDB', clickhouse: 'ClickHouse',
+};
+
+/** The notes of a source that polls: it needs nothing set up on the server. */
+function PollingSetup({ name }: { name: string }) {
+  return (
+    <Stack gap="xs">
+      <Title order={5}>{name} Setup</Title>
+      <Text size="sm">Hermod reads each table for rows whose ID is above the last one seen. It reads no change log, so nothing has to be switched on in the database.</Text>
+      <List size="sm" withPadding>
+        <List.Item>Set the Incremental ID Field to a unique column that only grows, such as the primary key</List.Item>
+        <List.Item>Grant <Code>SELECT</Code> on each table to the user</List.Item>
+      </List>
+    </Stack>
+  );
+}
+
 export function SourceSetupInstructions({ sourceType, useCDCChecked, config, updateConfig }: SourceSetupInstructionsProps) {
   if (!useCDCChecked && !['http', 'sap', 'dynamics365', 'mainframe', 'kafka', 'nats', 'redis', 'rabbitmq', 'rabbitmq_queue', 'csv', 'eventstore', 'discord', 'slack', 'twitter', 'facebook', 'instagram', 'linkedin', 'tiktok', 'grpc'].includes(sourceType)) {
      return (
@@ -22,11 +40,16 @@ export function SourceSetupInstructions({ sourceType, useCDCChecked, config, upd
   switch (sourceType) {
     case 'grpc':
       return <GrpcCallGuide path={config.path} hasApiKey={Boolean(config.api_key)} waits={config.response_mode === 'sync'} />;
-    case 'postgres':
+    case 'mariadb':
     case 'yugabyte':
+    case 'cassandra':
+    case 'scylladb':
+    case 'clickhouse':
+      return <PollingSetup name={pollingNames[sourceType]} />;
+    case 'postgres':
       return (
         <Stack gap="xs">
-          <Title order={5}>{sourceType === 'yugabyte' ? 'YugabyteDB' : 'PostgreSQL'} Setup</Title>
+          <Title order={5}>PostgreSQL Setup</Title>
           <Text size="sm">To enable CDC, you need to:</Text>
           <List size="sm" withPadding>
             <List.Item>Set <Code>wal_level = logical</Code> in <Code>postgresql.conf</Code></List.Item>
@@ -37,10 +60,9 @@ export function SourceSetupInstructions({ sourceType, useCDCChecked, config, upd
         </Stack>
       );
     case 'mysql':
-    case 'mariadb':
       return (
         <Stack gap="xs">
-          <Title order={5}>{sourceType === 'mariadb' ? 'MariaDB' : 'MySQL'} Setup</Title>
+          <Title order={5}>MySQL Setup</Title>
           <Text size="sm">To enable CDC, you need to:</Text>
           <List size="sm" withPadding>
             <List.Item>Enable binary logging: <Code>log-bin=mysql-bin</Code></List.Item>
@@ -100,6 +122,7 @@ GO`}
             <List.Item>Minimal supplemental logging: <Code>ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;</Code></List.Item>
             <List.Item>Full row images for each table: <Code>ALTER TABLE owner.table ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;</Code></List.Item>
             <List.Item>Grant <Code>LOGMINING</Code>, <Code>EXECUTE ON DBMS_LOGMNR</Code>, <Code>SELECT ANY TRANSACTION</Code>, and <Code>SELECT</Code> on <Code>V_$DATABASE</Code>, <Code>V_$LOGMNR_CONTENTS</Code>, <Code>V_$LOG</Code>, <Code>V_$LOGFILE</Code> and <Code>V_$ARCHIVED_LOG</Code></List.Item>
+            <List.Item>To be warned before the archive space runs out: <Code>SELECT</Code> on <Code>V_$RECOVERY_FILE_DEST</Code> and <Code>V_$ARCHIVE_DEST</Code></List.Item>
           </List>
           <Text size="sm" c="dimmed">Test Connection checks the supplemental logging and names the statement that fixes what is missing.</Text>
         </Stack>
@@ -186,29 +209,6 @@ GO`}
             <List.Item>For DB2, ensure the IBM DB2 driver is accessible.</List.Item>
             <List.Item>For VSAM, a REST/OData wrapper is recommended for modern connectivity.</List.Item>
             <List.Item>Specify the schema and table for DB2 sources.</List.Item>
-          </List>
-        </Stack>
-      );
-    case 'cassandra':
-    case 'scylladb':
-      return (
-        <Stack gap="xs">
-          <Title order={5}>{sourceType === 'scylladb' ? 'ScyllaDB' : 'Cassandra'} Setup</Title>
-          <Text size="sm">CDC must be enabled on the table:</Text>
-          <Code block>
-            {`ALTER TABLE my_table WITH cdc = true;`}
-          </Code>
-          <Text size="sm">Hermod will read from the CDC log tables.</Text>
-        </Stack>
-      );
-    case 'clickhouse':
-      return (
-        <Stack gap="xs">
-          <Title order={5}>ClickHouse Setup</Title>
-          <Text size="sm">Hermod can read from ClickHouse tables.</Text>
-          <List size="sm" withPadding>
-            <List.Item>Ensure the user has <Code>SELECT</Code> permissions</List.Item>
-            <List.Item>CDC is supported via polling or specialized engines if configured</List.Item>
           </List>
         </Stack>
       );

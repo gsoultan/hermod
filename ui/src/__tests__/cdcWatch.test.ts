@@ -25,8 +25,11 @@ describe('cdcWatch words', () => {
     expect(cdcEngineOf('mssql')).toBe('sqlserver')
     expect(cdcEngineOf('mariadb')).toBe('mysql')
     expect(cdcEngineOf('mongodb')).toBe('mongodb')
-    expect(cdcEngineOf('oracle')).toBe('oracle')
     expect(cdcEngineOf('kafka')).toBeNull()
+    // Only LogMiner reads the redo an archive area holds.
+    expect(cdcEngineOf('oracle', { cdc_method: 'logminer' })).toBe('oracle')
+    expect(cdcEngineOf('oracle', {})).toBeNull()
+    expect(cdcEngineOf('oracle', { cdc_method: 'logminer', use_cdc: 'false' })).toBeNull()
   })
 
   it('names a database by its sources', () => {
@@ -47,6 +50,9 @@ describe('cdcWatch words', () => {
     expect(headline('orders-db', holder({ state: 'behind', held_bytes: 12 * 1024 ** 3, blocked_by: { kind: 'session', pid: 4242, open_seconds: 10800 } })))
       .toBe('orders-db: an open transaction keeps 12.0 GB of change log')
     expect(headline('orders-db', holder({ held_bytes: 0 }))).toBe('orders-db: "debezium_orders" keeps change log nobody reads')
+    expect(headline('erp', holder({ kind: 'archive_area', state: 'filling', name: 'Recovery area', held_bytes: 90 * 1024 ** 3, limit_bytes: 100 * 1024 ** 3 })))
+      .toBe('erp: the Oracle archive area is 90% full')
+    expect(headline('erp', holder({ kind: 'archive_area', state: 'full', held_bytes: -1 }))).toBe('erp: Oracle cannot write its archived redo')
   })
 })
 
@@ -119,6 +125,10 @@ describe('cdcBadge and entryFor', () => {
     expect(cdcBadge(stopped)).toEqual({ tone: 'err', label: 'Capture job stopped' })
     const behind = entry({ report: { ...entry({}).report!, holders: [holder({ state: 'behind', status: 'warn' })] } })
     expect(cdcBadge(behind)).toEqual({ tone: 'warn', label: 'Change capture behind' })
+    const area = (state: 'filling' | 'full', status: 'warn' | 'err') =>
+      cdcBadge(entry({ report: { ...entry({}).report!, holders: [holder({ kind: 'archive_area', state, status })] } }))
+    expect(area('filling', 'warn')).toEqual({ tone: 'warn', label: 'Archive area filling up' })
+    expect(area('full', 'err')).toEqual({ tone: 'err', label: 'Archive area full' })
     // "Behind" sends people to Hermod's sink; here the reader keeps up.
     const held = holder({ state: 'behind', status: 'warn', blocked_by: { kind: 'session', pid: 4242, open_seconds: 10800 } })
     const heldEntry = entry({ report: { ...entry({}).report!, holders: [held] } })
