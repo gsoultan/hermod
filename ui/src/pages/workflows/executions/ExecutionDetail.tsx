@@ -9,9 +9,10 @@ import { useConfirm } from '@/components/common/ConfirmProvider'
 import { CopyAll, DiagnosisCard, Findings } from '@/components/diagnosis/DiagnosisCard'
 import { formatDateTime } from '@/utils/dateUtils'
 import { callDepth } from '@/lib/subflow'
+import { formatCacheHits, formatCost } from '@/lib/aiCost'
 import {
   ApiRequestError, executionsKey, formatDuration, formatTokens, getExecution, replayExecution, statusMeta,
-  type ExecutionStep, type StepWait, type WaitHolder,
+  type AIUsage, type ExecutionStep, type StepWait, type WaitHolder,
 } from '@/lib/executions'
 
 interface ExecutionDetailProps {
@@ -95,7 +96,7 @@ export function ExecutionDetail({ workflowId, runId, canReplay, onOpenRun }: Exe
               <Text size="sm"><Text span c="dimmed">Errors </Text>{run.error_count}</Text>
               <Text size="sm">
                 <Text span c="dimmed">AI </Text>
-                {run.ai?.calls ? `${run.ai.calls} call${run.ai.calls === 1 ? '' : 's'}, ${formatTokens(run.ai)}` : 'none'}
+                {aiSummary(run.ai)}
               </Text>
             </Group>
           </Stack>
@@ -139,6 +140,12 @@ export function ExecutionDetail({ workflowId, runId, canReplay, onOpenRun }: Exe
   )
 }
 
+/** "2 calls, 120 in · 30 out · 0.0045 USD · 1 from cache", or "none". */
+function aiSummary(ai: AIUsage | undefined): string {
+  const calls = ai?.calls ? `${ai.calls} call${ai.calls === 1 ? '' : 's'}, ${formatTokens(ai)}` : null
+  return [calls, formatCost(ai), formatCacheHits(ai)].filter(Boolean).join(' · ') || 'none'
+}
+
 function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: string }) {
   const failed = !!step.error
   const waited = !failed && !!step.wait
@@ -171,9 +178,9 @@ function StepCard({ step, editorHref }: { step: ExecutionStep; editorHref?: stri
             {step.node_type && <Badge size="sm" variant="outline" color="gray">{step.node_type}</Badge>}
           </Group>
           <Group gap="xs" wrap="nowrap">
-            {!!step.ai?.calls && (
+            {(!!step.ai?.calls || !!step.ai?.cache_hits) && (
               <Badge size="sm" variant="light" color="grape" leftSection={<IconSparkles size="0.7rem" />}>
-                {formatTokens(step.ai)}
+                {[step.ai.calls ? formatTokens(step.ai) : null, formatCost(step.ai), formatCacheHits(step.ai)].filter(Boolean).join(' · ')}
               </Badge>
             )}
             <Badge size="sm" variant="light" color="gray">{formatDuration(step.duration_ms)}</Badge>

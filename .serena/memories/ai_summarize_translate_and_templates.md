@@ -6,6 +6,8 @@
 - **Translate makes one call for all its fields**, with neutral keys (`t1`, `t2`) in a JSON schema,
   so a field's name is never sent or translated. `translatedFields.ts` mirrors the Go naming
   (`after.`/`source.` stripped, then `suffix`) so the next step is offered the new fields.
+- Both go through `ask`, so they have the answer cache and an estimate before a preview; Translate shares
+  `askForObject` with Extract.
 - **An answer that hit the token limit is an error** in both (`cutOff`). It reads like a whole one.
 - **A blank text makes no call; a named field the message lacks is an error.** That is a typo.
 - Required settings per AI step are in `aiNodeTypes` (`workflow_validation_ai.go`); add a new step there.

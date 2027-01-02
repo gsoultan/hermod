@@ -69,30 +69,49 @@ func (t *ExtractTransformer) Transform(ctx context.Context, msg hermod.Message, 
 	return msg, nil
 }
 
-// askForObject asks for a JSON object that satisfies validator, and once more
-// with the problems when the first answer does not. The response's usage is
-// that of every call made.
+// askForObject returns a JSON object that satisfies validator, from the answer
+// cache or from the model, with the response that held it.
 func askForObject(ctx context.Context, msg hermod.Message, config map[string]any, req llm.ChatRequest, validator *gojsonschema.Schema) (map[string]any, llm.ChatResponse, error) {
-	var usage llm.Usage
-	for attempt := 0; ; attempt++ {
-		resp, err := chat(ctx, config, msg, req)
-		if err != nil {
-			return nil, resp, err
-		}
-		usage = usage.Add(resp.Usage)
-		resp.Usage = usage
-		obj, problems := validate(validator, resp.Text)
-		if problems == "" {
-			return obj, resp, nil
-		}
-		if attempt == 1 {
-			return nil, resp, fmt.Errorf("the answer did not match the schema: %s", problems)
-		}
-		req.Messages = append(req.Messages,
-			llm.Message{Role: llm.RoleAssistant, Text: resp.Text},
-			llm.Message{Role: llm.RoleUser, Text: "That answer does not match the schema: " + problems + "\nAnswer again with only the corrected JSON object."},
-		)
+	resp, err := ask(ctx, config, msg, req, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+		return extract(ctx, config, msg, req, validator)
+	})
+	if err != nil {
+		return nil, resp, err
 	}
+	obj, problems := validate(validator, resp.Text)
+	if problems != "" {
+		return nil, resp, fmt.Errorf("the answer did not match the schema: %s", problems)
+	}
+	return obj, resp, nil
+}
+
+// extract asks for an object matching the schema, and once more, with what was
+// wrong, when the first answer does not. The response is the last answer, with
+// the usage and the cost of both.
+func extract(ctx context.Context, config map[string]any, msg hermod.Message, req llm.ChatRequest, validator *gojsonschema.Schema) (llm.ChatResponse, error) {
+	first, err := chat(ctx, config, msg, req)
+	if err != nil {
+		return first, err
+	}
+	_, problems := validate(validator, first.Text)
+	if problems == "" {
+		return first, nil
+	}
+	req.Messages = append(req.Messages,
+		llm.Message{Role: llm.RoleAssistant, Text: first.Text},
+		llm.Message{Role: llm.RoleUser, Text: "That answer does not match the schema: " + problems + "\nAnswer again with only the corrected JSON object."},
+	)
+	second, err := chat(ctx, config, msg, req)
+	second.Usage = first.Usage.Add(second.Usage)
+	second.Cost = first.Cost.Add(second.Cost)
+	second.Fallback = first.Fallback || second.Fallback
+	if err != nil {
+		return second, err
+	}
+	if _, problems = validate(validator, second.Text); problems != "" {
+		return second, fmt.Errorf("the answer did not match the schema: %s", problems)
+	}
+	return second, nil
 }
 
 // loadSchema accepts the schema as JSON text or as an already-decoded object.

@@ -67,9 +67,11 @@ func (t *SummarizeTransformer) Transform(ctx context.Context, msg hermod.Message
 		msg.SetData(target, "")
 		return msg, nil
 	}
-	resp, err := chat(ctx, config, msg, llm.ChatRequest{
+	resp, err := ask(ctx, config, msg, llm.ChatRequest{
 		System:   system,
 		Messages: []llm.Message{{Role: llm.RoleUser, Text: "Input:\n" + text}},
+	}, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+		return chat(ctx, config, msg, req)
 	})
 	if err == nil {
 		err = cutOff(resp)

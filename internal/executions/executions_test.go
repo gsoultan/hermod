@@ -16,7 +16,7 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
-	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 )
 
 // supportFlow is src -> classify -> {draft (AI) | archive}; draft -> out.
@@ -41,9 +41,9 @@ func supportFlow() storage.Workflow {
 
 func usageMeta(calls, in, out int) map[string]any {
 	return map[string]any{"metadata": map[string]any{
-		genai.MetaAICalls:        itoa(calls),
-		genai.MetaAIInputTokens:  itoa(in),
-		genai.MetaAIOutputTokens: itoa(out),
+		usage.MetaCalls:        itoa(calls),
+		usage.MetaInputTokens:  itoa(in),
+		usage.MetaOutputTokens: itoa(out),
 	}}
 }
 
@@ -78,7 +78,7 @@ func TestFromTraceComputesStatusDurationAndTokens(t *testing.T) {
 	if !ex.StartedAt.Equal(t0) || ex.DurationMs != 5100 {
 		t.Fatalf("started %v duration %dms, want %v and 5100", ex.StartedAt, ex.DurationMs, t0)
 	}
-	if ex.AI != (genai.Usage{Calls: 2, InputTokens: 400, OutputTokens: 210}) {
+	if ex.AI != (usage.Usage{Calls: 2, InputTokens: 400, OutputTokens: 210}) {
 		t.Fatalf("run AI usage = %+v", ex.AI)
 	}
 	if len(ex.Steps) != 4 {
@@ -87,10 +87,10 @@ func TestFromTraceComputesStatusDurationAndTokens(t *testing.T) {
 	if s := ex.Steps[1]; s.NodeType != "ai_classify" || s.Label != "Classify" || s.AI.InputTokens != 100 {
 		t.Fatalf("classify step = %+v", s)
 	}
-	if s := ex.Steps[2]; s.NodeType != "ai_prompt" || s.AI != (genai.Usage{Calls: 1, InputTokens: 300, OutputTokens: 200}) {
+	if s := ex.Steps[2]; s.NodeType != "ai_prompt" || s.AI != (usage.Usage{Calls: 1, InputTokens: 300, OutputTokens: 200}) {
 		t.Fatalf("draft step = %+v, want only its own call", s)
 	}
-	if s := ex.Steps[3]; s.AI != (genai.Usage{}) {
+	if s := ex.Steps[3]; s.AI != (usage.Usage{}) {
 		t.Fatalf("approval step = %+v, want no AI usage of its own", s)
 	}
 	if ex.Steps[0].Output != nil {
@@ -135,7 +135,7 @@ func TestFromTraceTokensAcrossBranches(t *testing.T) {
 		{NodeID: "x", Timestamp: t0.Add(3), After: usageMeta(1, 10, 1)},
 		{NodeID: "b", Timestamp: t0.Add(4), After: usageMeta(2, 13, 2)},
 	}}, false)
-	if ex.AI != (genai.Usage{Calls: 3, InputTokens: 18, OutputTokens: 3}) {
+	if ex.AI != (usage.Usage{Calls: 3, InputTokens: 18, OutputTokens: 3}) {
 		t.Fatalf("AI = %+v, want 3 calls, 18 in, 3 out", ex.AI)
 	}
 }
@@ -145,7 +145,7 @@ func TestInputIsTheSourceStepWithoutEngineMetadata(t *testing.T) {
 		{NodeID: "src", Lineage: "source_ingest", After: map[string]any{
 			"subject": "hi",
 			"metadata": map[string]any{
-				"webhook_path": "/api/webhooks/support", genai.MetaAIInputTokens: "9", "_hermod_reply_id": "r-1",
+				"webhook_path": "/api/webhooks/support", usage.MetaInputTokens: "9", "_hermod_reply_id": "r-1",
 			},
 		}},
 		{NodeID: "classify", After: map[string]any{"subject": "hi", "label": "bug"}},
@@ -158,7 +158,7 @@ func TestInputIsTheSourceStepWithoutEngineMetadata(t *testing.T) {
 		t.Fatalf("input = %v, want the source step's payload", in)
 	}
 	md, _ := in["metadata"].(map[string]any)
-	if md["webhook_path"] == nil || md[genai.MetaAIInputTokens] != nil || md["_hermod_reply_id"] != nil {
+	if md["webhook_path"] == nil || md[usage.MetaInputTokens] != nil || md["_hermod_reply_id"] != nil {
 		t.Fatalf("metadata = %v: engine bookkeeping must not be replayed, the rest must", md)
 	}
 }
@@ -313,5 +313,32 @@ func TestFromTraceEndsAtAStartStampedStepsFinish(t *testing.T) {
 
 	if ex := FromTrace(wf, trace, false); ex.DurationMs != 500 {
 		t.Errorf("duration %dms, want 500: the sink write ended 500ms after the run began", ex.DurationMs)
+	}
+}
+
+// A step's cost is its own, and a run that one unpriced model answered says
+// how many of its calls the total covers.
+func TestFromTraceReadsTheCostOfEachStep(t *testing.T) {
+	t0 := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	meta := func(calls, priced, micros, hits int) map[string]any {
+		m := usageMeta(calls, 10*calls, calls)
+		md := m["metadata"].(map[string]any)
+		md[usage.MetaPricedCalls], md[usage.MetaCostMicros] = itoa(priced), itoa(micros)
+		md[usage.MetaCurrency], md[usage.MetaCacheHits] = "EUR", itoa(hits)
+		return m
+	}
+	ex := FromTrace(supportFlow(), storage.MessageTrace{MessageID: "r", Steps: []hermod.TraceStep{
+		{NodeID: "src", Timestamp: t0},
+		{NodeID: "classify", Timestamp: t0.Add(1), After: meta(1, 1, 400, 0)},
+		{NodeID: "draft", Timestamp: t0.Add(2), After: meta(2, 1, 400, 1)},
+	}}, false)
+	if got := ex.Steps[1].AI; got.CostMicros != 400 || got.Currency != "EUR" || got.PricedCalls != 1 {
+		t.Fatalf("classify = %+v", got)
+	}
+	if got := ex.Steps[2].AI; got.Calls != 1 || got.PricedCalls != 0 || got.CostMicros != 0 || got.CacheHits != 1 {
+		t.Fatalf("draft = %+v, want one unpriced call and one cached answer", got)
+	}
+	if got := ex.AI; got.Calls != 2 || got.PricedCalls != 1 || got.CostMicros != 400 || got.CacheHits != 1 || got.Currency != "EUR" {
+		t.Fatalf("run = %+v", got)
 	}
 }

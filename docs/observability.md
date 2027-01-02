@@ -14,6 +14,11 @@ Key Metrics:
 - `hermod_engine_sink_write_errors_total`: Failed writes per sink.
 - `hermod_engine_processing_duration_seconds`: End-to-end processing latency.
 - `hermod_engine_dead_letter_total`: Messages parked as dead letters (kept on the Dead Letters page).
+- `hermod_postgres_slot_lag_bytes`: WAL written since the position a running PostgreSQL CDC workflow
+  last confirmed, labelled by `workflow_id` and `slot_name`. Growth means the workflow is not
+  keeping up. There is no series while the source cannot be reached or the workflow is stopped. It
+  does not show WAL kept for an open transaction: the workflow has confirmed that, and the source's
+  Diagnosis tab names the transaction.
 
 Workflow Metrics:
 - `hermod_workflow_node_processed_total`: Number of messages processed by a specific workflow node.

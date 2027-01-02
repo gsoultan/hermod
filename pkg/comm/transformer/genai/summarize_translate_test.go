@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -196,5 +197,45 @@ func TestSummarize_CutOffAnswerFails(t *testing.T) {
 	}
 	if err := cutOff(llm.ChatResponse{StopReason: llm.StopEnd}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The form offers the answer cache and the estimate to every AI step, so both
+// have to work here.
+func TestSummarizeAndTranslate_AreSizedAndKept(t *testing.T) {
+	cases := map[string]struct {
+		answer, field string
+		cfg           map[string]any
+	}{
+		"ai_summarize": {"Short.", "summary", map[string]any{"inputFields": "body"}},
+		"ai_translate": {`{"t1":"Bonjour"}`, "body_translated", map[string]any{"fields": "body", "targetLanguage": "French"}},
+	}
+	for node, c := range cases {
+		t.Run(node, func(t *testing.T) {
+			f := newFakeLLM(t, c.answer)
+			c.cfg["cacheAnswers"] = true
+			cfg, data := f.config(c.cfg), map[string]any{"body": "Hello, this is kept"}
+
+			msg := message.AcquireMessage()
+			msg.SetData("body", data["body"])
+			size, err := Size(t.Context(), node, cfg, msg)
+			if err != nil || size.InputTokens == 0 || size.MaxOutputTokens == 0 || size.Cached || f.calls() != 0 {
+				t.Fatalf("Size = %+v, %v after %d calls", size, err, f.calls())
+			}
+			first, err := run(t, node, cfg, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := run(t, node, cfg, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.calls() != 1 || first[c.field] == nil || first[c.field] != second[c.field] {
+				t.Fatalf("%d calls, answers %v and %v", f.calls(), first[c.field], second[c.field])
+			}
+			if size, err := Size(t.Context(), node, cfg, msg); err != nil || !size.Cached {
+				t.Fatalf("Size = %+v, %v; want cached", size, err)
+			}
+		})
 	}
 }
