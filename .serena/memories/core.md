@@ -54,8 +54,8 @@ find a claim that outruns the code, fix the claim.
   audit: timers that re-wrote unchanged rows, an unindexed 5s scan, and maps
   keyed by deleted workflows and sources; what was fixed and what was left.
 - [prepareWorkflowNodes writes the nodes it is given](prepare_nodes_mutates_in_place.md)
-  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow you share; the
-  dead-letter drain did not, and raced StartWorkflow.
+  — copy `wf.Nodes` (`ownNodes`) before preparing a workflow; the
+  dead-letter drain and StartWorkflow did not, and raced its other readers.
 - [Environment promotion checks and the image's config volume](environment_promotion_deploy.md)
   — connections are checked at preview, at receive and again at approval; why
   the third exists, and why `/var/lib/hermod` is chowned in the image.
@@ -377,6 +377,10 @@ find a claim that outruns the code, fix the claim.
   last change read (SQL Server cleanup, purged MySQL binlog, lost PostgreSQL
   slot) stops the flow with `error:changes_missing` until a person re-reads or
   accepts the gap; acceptance is recorded as `gap_accepted_lsn` = `Key()`.
+- [AI cost and answer cache](ai_cost_and_answer_cache.md) — calls are priced as
+  they happen and counted in message metadata; `ask` caches in memory and a hit
+  still asks the budget; `Size` runs a node in capture mode; AI previews run
+  only on demand because each one is billed.
 - [Read File step](read_file_step.md) — reads a form upload (or any base64,
   text or bytes) as Excel, ODS, CSV/TSV, JSON/NDJSON, XML, text or Word text;
   contents decide the format; Excel is a streaming scanner, not tealeg; zip

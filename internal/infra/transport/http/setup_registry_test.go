@@ -79,6 +79,12 @@ func TestFinalizeInitialSetupGivesTheRegistryItsStorage(t *testing.T) {
 		t.Fatalf("registry still has no storage after setup: %v", startErr)
 	}
 
+	// Traces and logs go to the log store, a second field. Setup used to leave
+	// it nil, so a fresh install showed no run history and no costs until it
+	// was restarted.
+	if reg.GetLogStorage() == nil {
+		t.Fatal("registry has no log storage after setup: no run is recorded until a restart")
+	}
 	// Run history goes to the log storage, a field of its own. It was left
 	// empty, so until a restart every run said "Run not found".
 	reg.RecordStep(t.Context(), "wf", "run-1", hermod.TraceStep{NodeID: "src", Timestamp: time.Now()})

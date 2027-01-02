@@ -24,7 +24,13 @@ export interface AgentTranscript {
   /** completed, failed or awaiting_approval */
   status: string
   steps?: number
-  usage?: { input_tokens?: number; output_tokens?: number }
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+    /** In whole units of currency; absent when no call had a price. */
+    cost?: number
+    currency?: string
+  }
   entries: TranscriptEntry[]
   truncated?: boolean
   error?: string

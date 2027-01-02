@@ -48,7 +48,7 @@ func (r *run) suspend(ctx context.Context) ([]hermod.Message, string, error) {
 	if store == nil {
 		return r.fail(errors.New("no storage, so the approval a write tool needs could never be recorded"))
 	}
-	r.st.Transcript.write(r.msg, r.cfg.transcript, "awaiting_approval", r.st.Steps, r.st.Usage, nil)
+	r.st.Transcript.write(r.msg, r.cfg.transcript, "awaiting_approval", r.st, nil)
 
 	data := maps.Clone(r.msg.Data())
 	data[stateField] = string(raw)

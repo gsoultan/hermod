@@ -139,6 +139,7 @@ func (r *Registry) RunWorkflowOnce(ctx context.Context, wf storage.Workflow, msg
 	if err != nil {
 		return RunResult{}, err
 	}
+	wf.Nodes = ownNodes(wf.Nodes)
 	source, err := runSourceNode(wf, sourceNodeID)
 	if err != nil {
 		return RunResult{}, err

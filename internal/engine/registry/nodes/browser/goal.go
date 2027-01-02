@@ -21,6 +21,7 @@ import (
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/browser"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -213,6 +214,9 @@ func (g *goalRun) ask(ctx context.Context) (llm.ChatResponse, error) {
 	})
 	g.st.Turns++
 	g.st.Usage = g.st.Usage.Add(resp.Usage)
+	// Counted on the message as every AI node's calls are, so the run
+	// history's totals include the robot's.
+	usage.Count(r.msg, resp.Usage, resp.Cost)
 	if resp.Text != "" {
 		r.report.add(entry{Step: g.st.Turns, Kind: kindModel, Text: r.secrets.clean(resp.Text)})
 	}
@@ -472,8 +476,9 @@ func (b *tokenBudget) Allow(context.Context) error {
 	return nil
 }
 
-func (b *tokenBudget) Record(_ context.Context, rec llm.CallRecord) {
+func (b *tokenBudget) Record(_ context.Context, rec llm.CallRecord) llm.Cost {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.used += rec.Usage.InputTokens + rec.Usage.OutputTokens
+	return llm.Cost{} // counts tokens only; the vhost's budget prices them
 }

@@ -9,11 +9,18 @@ import { errorMessage, errorStatus } from '@/lib/errorFields';
  * id a manual run or a replay answers with opens here.
  */
 
-/** Language-model usage, as genai.Usage serialises it. */
+/** Language-model usage, as usage.Usage (genai/usage) serialises it. */
 export interface AIUsage {
   calls: number
   input_tokens: number
   output_tokens: number
+  /** How many of the calls had a price; cost_micros covers those alone. */
+  priced_calls?: number
+  /** In millionths of currency. */
+  cost_micros?: number
+  currency?: string
+  /** Answers given from the answer cache. They are not calls. */
+  cache_hits?: number
 }
 
 export type ExecutionStatus = 'succeeded' | 'failed' | 'waiting'

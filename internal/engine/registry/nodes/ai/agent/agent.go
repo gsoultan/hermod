@@ -31,6 +31,7 @@ import (
 	"github.com/gsoultan/hermod/internal/engine/registry/nodes/ai/agent/mcptool"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -90,6 +91,7 @@ type state struct {
 	Messages   []llm.Message `json:"messages"`
 	Steps      int           `json:"steps"`
 	Usage      llm.Usage     `json:"usage"`
+	Cost       llm.Cost      `json:"cost"`
 	Pending    *pendingTurn  `json:"pending,omitempty"`
 	Transcript transcript    `json:"transcript"`
 }
@@ -219,6 +221,10 @@ func (r *run) loop(ctx context.Context) ([]hermod.Message, string, error) {
 		})
 		r.st.Steps++
 		r.st.Usage = r.st.Usage.Add(resp.Usage)
+		r.st.Cost = r.st.Cost.Add(resp.Cost)
+		// Counted on the message as every AI node's calls are, so the run
+		// history's totals include the agent's.
+		usage.Count(r.msg, resp.Usage, resp.Cost)
 		r.st.Transcript.add(entry{
 			Step: r.st.Steps, Kind: "model", Text: resp.Text, StopReason: string(resp.StopReason),
 			InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens,
@@ -278,13 +284,13 @@ func errResult(c llm.ToolCall, text string) llm.ToolResult {
 
 func (r *run) succeed(answer string) ([]hermod.Message, string, error) {
 	r.msg.SetData(r.cfg.targetField, strings.TrimSpace(answer))
-	r.st.Transcript.write(r.msg, r.cfg.transcript, "completed", r.st.Steps, r.st.Usage, nil)
+	r.st.Transcript.write(r.msg, r.cfg.transcript, "completed", r.st, nil)
 	return []hermod.Message{r.msg}, "", nil
 }
 
 // fail keeps the message, with the partial transcript, on the error path.
 func (r *run) fail(err error) ([]hermod.Message, string, error) {
-	r.st.Transcript.write(r.msg, r.cfg.transcript, "failed", r.st.Steps, r.st.Usage, err)
+	r.st.Transcript.write(r.msg, r.cfg.transcript, "failed", r.st, err)
 	return []hermod.Message{r.msg}, "", fmt.Errorf("ai_agent %s: %w", r.node.ID, err)
 }
 
@@ -305,8 +311,9 @@ func (b *tokenBudget) Allow(context.Context) error {
 	return nil
 }
 
-func (b *tokenBudget) Record(_ context.Context, rec llm.CallRecord) {
+func (b *tokenBudget) Record(_ context.Context, rec llm.CallRecord) llm.Cost {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.used += rec.Usage.InputTokens + rec.Usage.OutputTokens
+	return llm.Cost{} // counts tokens only; the vhost's budget prices them
 }

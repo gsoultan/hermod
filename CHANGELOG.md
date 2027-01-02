@@ -26,6 +26,47 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   `{{secret.NAME}}` in a later step found nothing.
 - **Runs after an approval are in the run history**, and a run an AI agent or a robot holds shows as Waiting.
 - **Run history worked only after a restart on a new install.** It is now kept from the moment setup ends.
+### Added — what AI steps cost, and an answer cache
+
+- **Every run and step shows its AI cost**, from the prices on the AI Budget page, next to its tokens.
+  The agent's calls and Retrieve's embeddings are now in the run history too; they were missing.
+- **The editor shows what a preview of an AI step will cost before you run it**, and what it did cost
+  after.
+- **An AI step can keep its answers** (Answer cache, off by default) and repeat one instead of paying
+  for the same question twice. The kill switch and spent budgets still stop it.
+- New metrics: `hermod_ai_cost_total` and `hermod_ai_cache_hits_total`.
+- See [docs/ai-automation.md](docs/ai-automation.md#what-a-call-costs).
+
+### Changed — AI steps preview only when you press Run Preview
+
+- An AI step used to run again a second after every edit, and each of those runs was a paid call.
+
+### Fixed — a dated model version was charged at the wrong price
+
+- A provider that answers as `name-2026-11-01` is now priced as `name`. It was priced as `*`, or not at
+  all, so a cost limit could be passed without notice.
+
+### Fixed — a fresh install recorded no runs until it restarted
+
+- After first-run setup, runs, traces and the per-workflow log stayed empty until the server was
+  restarted. They are now recorded from the start.
+
+### Added — what holds a replication slot back
+
+- **Hermod names the transaction that keeps a PostgreSQL slot from moving on.** A transaction
+  left open, in any database on the server, makes PostgreSQL keep all WAL since it began, however
+  fast the flow reads. The Diagnosis tab, Home and the alerts used to call that a slow flow. They
+  now say which session or prepared transaction it is, who opened it and for how long, with the
+  command that ends it. Hermod never runs that command. Long reads that wrote nothing are not
+  blamed, because they do not hold a slot.
+- **Seeing since when needs `pg_read_all_stats`** for other roles' sessions. Without it the
+  session is still named, and the check says which grant shows the rest.
+
+### Fixed — `hermod_postgres_slot_lag_bytes` was never set
+
+- The metric was declared but always empty. It now shows, per workflow and slot, the WAL written
+  since the position the flow last confirmed. The series goes away while the source cannot be
+  reached and when the flow stops, so an old number never looks current.
 
 ### Added — Short Link: shorten an address in a workflow
 
@@ -37,6 +78,20 @@ This file starts at 1.0.0. Everything published before it was withdrawn — see
   dry runs check the server and key and make none.
 - See [docs/connectors.md](docs/connectors.md) for what happens when short is busy, unreachable
   or refuses.
+
+### Fixed — Stopping a MySQL change capture source could save a position inside a transaction
+
+- **A source stopped in the middle of a transaction keeps the last safe position.** Closing the
+  binlog reader could record the start of a transaction still being read as the place to resume
+  from. It now resumes from the last position that was fully read and acknowledged.
+- The same call also raced the reader while it was stopping, which failed the MySQL integration
+  tests now and then.
+
+### Fixed — Starting, running or previewing a workflow wrote into the caller's copy
+
+- **Each start, manual run and preview now works on its own copy of the steps.** They used to
+  write prepared settings into the copy they were given, which raced anything else reading it, such
+  as a second worker sync.
 
 ### Fixed — DB Lookup failed with "connection reset by peer" behind PgBouncer
 

@@ -38,6 +38,9 @@ const (
 	JSONObject JSONMode = "json_object"
 )
 
+// DefaultMaxTokens is used when neither the request nor Config says.
+const DefaultMaxTokens = 4096
+
 // Config is one endpoint.
 type Config struct {
 	// Name labels the provider in errors and usage, e.g. "deepseek".
@@ -99,7 +102,7 @@ func New(cfg Config) *Provider {
 		cfg.JSONMode = JSONSchema
 	}
 	if cfg.DefaultMaxTokens == 0 {
-		cfg.DefaultMaxTokens = 4096
+		cfg.DefaultMaxTokens = DefaultMaxTokens
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	return &Provider{cfg: cfg}

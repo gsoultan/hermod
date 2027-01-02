@@ -163,6 +163,22 @@ type LagReporter interface {
 	GetLag(ctx context.Context) (uint64, error)
 }
 
+// SlotLag is how far one replication slot is behind its server: the bytes of
+// change log written since the position its reader last confirmed.
+type SlotLag struct {
+	Slot  string
+	Bytes uint64
+}
+
+// SlotLagReporter is an optional interface for sources that read through a
+// named replication slot. GetLag gives one number for a whole workflow; this
+// says which slot each part of it belongs to.
+type SlotLagReporter interface {
+	// SlotLags returns what the last GetLag measured and asks the server
+	// nothing. A slot whose lag could not be measured is left out.
+	SlotLags() []SlotLag
+}
+
 // PendingWorkReporter is an optional interface for sources that can say
 // precisely whether they are still owed acknowledgements.
 //

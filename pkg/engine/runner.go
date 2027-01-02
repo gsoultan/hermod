@@ -40,6 +40,8 @@ type Runner struct {
 	// lagState is only touched from the health-check path, which runs on a
 	// single goroutine, so it needs no lock of its own.
 	lagState lagState
+	// slotLag is touched only from the health-check path too.
+	slotLag slotLagGauge
 }
 
 func NewRunner(e *Engine) *Runner {
@@ -196,6 +198,7 @@ func (r *Runner) Start(ctx context.Context) (err error) {
 				r.engine.logger.Error("Panic in Status Checker", "error", err, "stack", string(debug.Stack()))
 			}
 		}()
+		defer r.forgetSlotLag()
 		interval := r.engine.config.StatusInterval
 		if interval == 0 {
 			interval = 1 * time.Second
@@ -425,6 +428,7 @@ func (r *Runner) checkHealth(interval time.Duration) {
 		return
 	}
 	if err != nil {
+		r.forgetSlotLag()
 		r.engine.logger.Error("Background source health check failed", "workflow_id", r.engine.workflowID, "error", err.Error())
 		lastMsgTime := r.engine.statusTracker.GetLastMsgTime()
 		recentActivity := !lastMsgTime.IsZero() && time.Since(lastMsgTime) < interval*2
@@ -439,6 +443,7 @@ func (r *Runner) checkHealth(interval time.Duration) {
 		if lagReporter, ok := r.engine.currentSource().(hermod.LagReporter); ok {
 			if lag, err := lagReporter.GetLag(r.ctx); err == nil {
 				r.engine.statusTracker.SetLag(lag)
+				r.publishSlotLag()
 
 				// Retained WAL accumulates on the SOURCE database, so an
 				// unnoticed stall fills someone else's primary rather than
@@ -460,6 +465,8 @@ func (r *Runner) checkHealth(interval time.Duration) {
 						"workflow_id", r.engine.workflowID,
 						"retained_bytes", lag)
 				}
+			} else {
+				r.forgetSlotLag()
 			}
 		}
 	}

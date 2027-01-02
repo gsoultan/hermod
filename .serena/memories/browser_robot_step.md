@@ -19,7 +19,8 @@ new dependency). User docs: `docs/browser-robots.md`. Form `configs/browser-robo
 - `HERMOD_BROWSER_*` is server environment only, never node config: it names a program to run.
 - **Pictures** travel on the context (`hermod.AddStepPicture`, same slot as the step wait), are stored in
   `message_trace_steps.pictures`, and are only returned for a single run. Never put one in the record.
-- **A preview opens no browser.**
+- **A preview opens no browser** and calls no model, so the robot stays out of `CALLS_AI` in `ui/src/lib/aiCost.ts`.
+- `goalRun.ask` calls `usage.Count` itself; without it a run's cost leaves the robot out.
 - The run report has the outline of an agent transcript; `findTranscripts` leaves `browser_robot_run` out.
 - A typed password in a `fill` step moves to a `WF_…` secret (`nodeclean.rewriteSteps`, `TypesPassword`; the
   recording import mirrors it in `robotSteps.ts` and drops the value).

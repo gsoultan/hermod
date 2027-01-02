@@ -17,6 +17,7 @@ import (
 
 	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/pkg/browser"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -144,6 +145,25 @@ func TestAGoalStopsAtItsLimits(t *testing.T) {
 	b := newBench(t, goalConfig(nil), llm.ChatResponse{StopReason: llm.StopRefusal})
 	if _, _, err := b.run(t.Context(), record(t, nil)); err == nil || !strings.Contains(err.Error(), "declined") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// The run history reads a run's tokens and cost off the message, so a turn
+// that is not counted there shows the robot as having used nothing.
+func TestAGoalCountsItsModelCallsOnTheMessage(t *testing.T) {
+	priced := func(r llm.ChatResponse) llm.ChatResponse {
+		r.Cost = llm.Cost{Micros: 1500, Currency: "USD", Priced: true}
+		return r
+	}
+	b := newBench(t, goalConfig(nil),
+		priced(use("click", `{"ref":3}`)), priced(use("finish", `{"answer":"ok","reached":true}`)))
+	msg := record(t, nil)
+	if _, _, err := b.run(t.Context(), msg); err != nil {
+		t.Fatal(err)
+	}
+	want := usage.Usage{Calls: 2, InputTokens: 200, OutputTokens: 20, PricedCalls: 2, CostMicros: 3000, Currency: "USD"}
+	if got := usage.Of(msg); got != want {
+		t.Fatalf("usage on the message = %+v, want %+v", got, want)
 	}
 }
 
