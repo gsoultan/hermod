@@ -8,6 +8,22 @@ Slots and capture instances are never dropped or changed by Hermod.
   query works on every version; `inactive_since` only on PG17, so the Watcher remembers when it
   first saw a slot unread), SQL Server capture job + capture instances (`msdb` unreadable →
   `Report.Limited`), MySQL/MariaDB binlog readers (`Binlog Dump%` in PROCESSLIST) and retention.
+- Places (`place.go`, `mongodb.go`, `oracle.go`, and `SavedPlace` in each source's `place.go`): MySQL,
+  MongoDB and Oracle keep their log for nobody in particular, so the watch judges each Hermod flow's
+  *saved place* instead: kind `flow_place`, state `at_risk`, `LeftSeconds` (-1 unknown). Warn at 50%
+  of the log's reach used, err at 80%, nothing under 5 min. Only types in `holdsPlace` (`mysql`,
+  `mongodb`, `oracle` with LogMiner); type `mariadb` polls. SQL Server is not covered.
+  - MySQL: a file is deleted retention seconds after it was *finished*, which is the creation time of
+    the next file, read from its FORMAT_DESCRIPTION event over a short replication connection
+    (`BinlogCreated`). The file being written is never at risk. A place on another server is not judged.
+  - MongoDB: reach = (newest - oldest) x max/size, or `minRetentionHours` if longer.
+  - Oracle: share of the kept redo only; Oracle does not say when a backup job deletes, so no time.
+    Undatable SCNs fall back to the SCN fraction.
+  - A lost place has `Alert: false` (the flow itself raises Changes missing), but one that was already
+    warned about sends an ERROR "changes were deleted" instead of "no longer a problem".
+  - Missing grant -> `Report.Limited`; any other failure is an error, so a sent warning is not
+    cleared by an outage.
+- `Registry.SourceLocation` resolves a source to driver + connection string for the watch.
 - Hermod's own: slot name prefix `hermod`, walsender app name `hermod-cdc-`, default slot
   `hermod_slot`. `OwnersOf` maps slots/tables/users to sources and flows (respects
   `hermod.SourceUsesCDC`). An orphan Hermod slot says "Safe to drop"; a non-Hermod one warns
@@ -25,7 +41,8 @@ Slots and capture instances are never dropped or changed by Hermod.
   behind one; not reported yet.
 - `hermod_postgres_slot_lag_bytes` is confirmed-based, not WAL held: GetLag measures,
   `hermod.SlotLagReporter` (forwarded by every source wrapper) names the slot, the runner's health
-  check publishes it and removes it when unreachable or stopped (`pkg/engine/slot_lag.go`).
+  check publishes it and removes it when unreachable (`pkg/engine/slot_lag.go`). The stop closes the
+  gauge itself: nothing waits for a health check under way, which can hang in the source.
 - Watcher: one per API process (started in `api.NewServer`, stopped in `Stop`; `internal/api/cdcwatch.go`).
   Groups sources by `TargetOf` (credential-free `engine|host:port|db`), checks each database once
   per scan over a single pooler-safe probe connection (app name `hermod-cdcwatch`), closed after.
@@ -39,9 +56,11 @@ Slots and capture instances are never dropped or changed by Hermod.
 - API: `GET /api/cdc-watch` (any role, vhost-filtered, no connection made),
   `POST /api/sources/{id}/cdc-check` (EditorOnly; 422 for unsupported types, 502 when the
   database fails; audit SOURCE_CDC_CHECK; sends no alert).
-- UI: Diagnosis tab for postgres/mssql/mysql/mariadb (`SourceDiagnosisTab`): `ChangeCapture`
+- UI: Diagnosis tab for postgres/mssql/mysql/mariadb/mongodb/oracle (`SourceDiagnosisTab`): `ChangeCapture`
   first, then the PG-only connection diagnosis. Home "Needs you" rows via `cdcAttention`
   (one per database, before the other rows), Connections badge via `cdcBadge`, settings card on
   Settings › Connectivity (`CdcWatchSettingsCard`, rendered by SettingsPage, not ConnectivityTab).
 - Integration test: build tag `integration`, env CDCWATCH_PG_DSN, CDCWATCH_MYSQL_DSN,
-  CDCWATCH_MYSQL_READER.
+  CDCWATCH_MYSQL_READER, CDCWATCH_MONGODB_URI, CDCWATCH_ORACLE_DSN (+ ORACLE_PURGE_CMD). Names of
+  their own on purpose: the place tests delete the binlog and roll the oplog, which breaks source
+  tests running in parallel on the same server, so CI runs them in a separate step.

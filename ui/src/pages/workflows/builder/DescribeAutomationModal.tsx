@@ -7,8 +7,11 @@ import { IconAlertCircle, IconSparkles } from '@tabler/icons-react'
 import { SecretNamesContext } from '@/components/shared/TemplateField'
 import { AIKeyField } from '@/components/workflow/Transformation/configs/ai/AIKeyField'
 import {
-  modelPlaceholder, providerSelectData, requiresApiKey, requiresBaseUrl, showsBaseUrl, usesApiKey,
+  modelPlaceholder, providerSelectData, requiresApiKey, requiresBaseUrl, showsBaseUrl, usesApiKey, usesRegion,
 } from '@/components/workflow/Transformation/configs/ai/aiProviders'
+import { AICloudFields, type AICloudValues } from '@/components/workflow/Transformation/configs/ai-connection/AICloudFields'
+import { SavedConnectionField } from '@/components/workflow/Transformation/configs/ai-connection/SavedConnectionField'
+import { AIConnectionsContext, useAIConnections } from '@/lib/aiConnections'
 import { useVHostSecretNames } from '@/lib/vhostSecrets'
 import { buildWorkflow, MAX_DESCRIPTION_LENGTH, type DraftWorkflow } from '@/lib/workflowBuilder'
 import { DraftPreview } from './DraftPreview'
@@ -36,6 +39,10 @@ export function DescribeAutomationModal({
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
+  const [cloud, setCloud] = useState<AICloudValues>({})
+  const [saved, setSaved] = useState('')
+  const aiConnections = useAIConnections(vhost, opened)
+  const savedEntry = aiConnections?.connections.find((c) => c.name === saved)
   const secretNames = useVHostSecretNames(vhost, opened)
 
   const draft = useMutation({
@@ -49,17 +56,22 @@ export function DescribeAutomationModal({
     description.trim() !== '' &&
     !tooLong &&
     !!vhost &&
-    !!provider &&
-    model.trim() !== '' &&
-    (!requiresApiKey(provider) || apiKey !== '') &&
-    (!requiresBaseUrl(provider) || baseUrl.trim() !== '')
+    (saved
+      ? !!savedEntry?.allowed && (model.trim() !== '' || !!savedEntry.model)
+      : !!provider &&
+        model.trim() !== '' &&
+        (!requiresApiKey(provider) || apiKey !== '') &&
+        (!requiresBaseUrl(provider) || baseUrl.trim() !== '') &&
+        (!usesRegion(provider) || !!cloud.region))
 
   const submit = () => {
-    if (!canDraft || !provider) return
+    if (!canDraft) return
     draft.mutate({
       description: description.trim(),
       vhost,
-      connection: { provider, model: model.trim(), apiKey, baseUrl: baseUrl.trim() },
+      connection: saved
+        ? { connection: saved, model: model.trim() }
+        : { provider: provider ?? '', model: model.trim(), apiKey, baseUrl: baseUrl.trim(), ...cloud },
     })
   }
 
@@ -96,6 +108,10 @@ export function DescribeAutomationModal({
           <Text size="xs" c="dimmed">
             Used once to write the draft. The key is chosen from this vhost&apos;s secrets and never leaves the server.
           </Text>
+          <AIConnectionsContext.Provider value={aiConnections}>
+            <SavedConnectionField label="Saved connection" ownLabel="Set up here" value={saved}
+              onChange={(name) => { setSaved(name); setModel('') }} />
+          </AIConnectionsContext.Provider>
           <Group grow align="flex-start">
             {vhostOptions.length > 1 && (
               <Select
@@ -103,30 +119,36 @@ export function DescribeAutomationModal({
                 description="Where the draft's sources and sinks come from."
                 data={vhostOptions}
                 value={vhost}
-                onChange={(v) => v && setVHost(v)}
+                onChange={(v) => {
+                  if (!v) return
+                  setVHost(v)
+                  // A saved connection is the vhost's own.
+                  setSaved('')
+                }}
                 allowDeselect={false}
               />
             )}
-            <Select
+            {!saved && <Select
               label="Provider"
               data={providerSelectData}
               value={provider}
               onChange={(v) => {
                 setProvider(v)
+                setCloud({})
                 if (!usesApiKey(v ?? undefined)) setApiKey('')
               }}
               placeholder="Choose a provider"
               required
-            />
+            />}
             <TextInput
               label="Model"
-              placeholder={modelPlaceholder(provider ?? undefined)}
+              placeholder={saved ? savedEntry?.model || modelPlaceholder(savedEntry?.provider) : modelPlaceholder(provider ?? undefined)}
               value={model}
               onChange={(e) => setModel(e.currentTarget.value)}
-              required
+              required={!savedEntry?.model}
             />
           </Group>
-          {usesApiKey(provider ?? undefined) && (
+          {!saved && usesApiKey(provider ?? undefined) && (
             <SecretNamesContext.Provider value={secretNames}>
               <AIKeyField
                 configKey="apiKey"
@@ -137,7 +159,8 @@ export function DescribeAutomationModal({
               />
             </SecretNamesContext.Provider>
           )}
-          {showsBaseUrl(provider ?? undefined) && (
+          {!saved && <AICloudFields provider={provider ?? undefined} values={cloud} onChange={(p) => setCloud((c) => ({ ...c, ...p }))} />}
+          {!saved && showsBaseUrl(provider ?? undefined) && (
             <TextInput
               label="Base URL"
               placeholder="http://localhost:11434"

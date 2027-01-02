@@ -61,6 +61,28 @@ async function fillConnection(user: ReturnType<typeof userEvent.setup>) {
 const describeBox = () => screen.getByRole('textbox', { name: /describe the automation/i })
 
 describe('Describe an automation', () => {
+  it('drafts with a saved AI connection, sending its name and no key', async () => {
+    const user = userEvent.setup()
+    let sent: any
+    server.use(
+      http.get('/api/vhosts/:vhost/ai/connections', () => HttpResponse.json({
+        vhost: 'support', residency: { restricted: false },
+        connections: [{ name: 'House model', provider: 'ollama', model: 'llama', place: 'self-hosted', allowed: true, used_by: [] }],
+      })),
+      http.post('/api/ai/build-workflow', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(draftResponse)
+      }),
+    )
+    renderModal()
+    fireEvent.change(describeBox(), { target: { value: 'Classify mail.' } })
+    await user.click(await screen.findByRole('combobox', { name: /^saved connection/i }))
+    await user.click(await screen.findByRole('option', { name: /House model/, hidden: true }))
+    expect(screen.queryByRole('combobox', { name: /^provider/i })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /^draft workflow/i }))
+    await waitFor(() => expect(sent?.connection).toEqual({ connection: 'House model', model: '' }))
+  })
+
   it('needs a description and a connection before it drafts', async () => {
     const user = userEvent.setup()
     renderModal()

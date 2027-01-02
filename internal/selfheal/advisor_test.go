@@ -46,3 +46,10 @@ func TestAdvisorAcceptsASecretReference(t *testing.T) {
 		t.Fatalf("advisor %v, err %v", adv, err)
 	}
 }
+
+func TestAdvisorAcceptsASavedConnectionAlone(t *testing.T) {
+	adv, err := selfheal.AdvisorFromEnv(env(map[string]string{selfheal.EnvConnection: "main"}), newStore())
+	if err != nil || adv == nil {
+		t.Fatalf("advisor %v, err %v", adv, err)
+	}
+}

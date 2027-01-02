@@ -104,7 +104,8 @@ so the limits do not depend on the model:
   read.
 
 Limits: `maxSteps` (turns; default 15, at most 40), `maxTotalTokens` (default 150,000, at most 1,000,000) and
-`timeout` (default 5m, at most 15m). The model connection, data masking and AI budgets are those of the other
+`timeout` (default 5m, at most 15m). The model connection, saved or its
+own, the data residency rule, data masking and AI budgets are those of the other
 [AI steps](ai-automation.md). The answer goes to `browser_robot_answer`.
 
 ## Run history

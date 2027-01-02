@@ -281,7 +281,7 @@ function toolIssues(t: unknown, i: number, seen: Set<string>, sinks: Set<string>
  * at run time, which would fail every message.
  */
 export function agentIssues(config: Record<string, unknown>, nodes: WorkflowNodeLike[]): AgentIssue[] {
-  if (isMissing(config.provider)) {
+  if (isMissing(config.connection) && isMissing(config.provider)) {
     return [{ severity: 'error', message: 'Choose the AI provider the agent runs on.', field: 'provider' }]
   }
   const issues: AgentIssue[] = []
@@ -298,8 +298,8 @@ export function agentIssues(config: Record<string, unknown>, nodes: WorkflowNode
     const sinks = new Set(sinkNodes(nodes).map((n) => n.id))
     tools.forEach((t, i) => issues.push(...toolIssues(t, i, seen, sinks)))
   }
-  const provider = String(config.provider).trim().toLowerCase()
-  if (isPlaintextKey(config.apiKey) && provider !== 'ollama' && provider !== 'openai_compatible') {
+  const provider = String(config.provider ?? '').trim().toLowerCase()
+  if (isMissing(config.connection) && isPlaintextKey(config.apiKey) && provider !== 'ollama' && provider !== 'openai_compatible') {
     issues.push({
       severity: 'warning',
       message: 'The API key is stored in the workflow. Use a vhost secret instead.',

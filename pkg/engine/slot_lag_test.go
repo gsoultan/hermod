@@ -13,6 +13,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -142,4 +143,60 @@ func TestSlotLagIsNotLeftStale(t *testing.T) {
 			t.Fatalf("series %v after the flow stopped, want none", got)
 		}
 	})
+}
+
+// slowLagSource answers its first GetLag and then hangs in the next, whatever
+// its context says, until released.
+type slowLagSource struct {
+	slotSource
+	calls    atomic.Int32
+	hanging  chan struct{}
+	released chan struct{}
+}
+
+func (s *slowLagSource) GetLag(ctx context.Context) (uint64, error) {
+	if s.calls.Add(1) == 2 {
+		close(s.hanging)
+		<-s.released
+	}
+	return s.slotSource.GetLag(ctx)
+}
+
+// Start does not wait for the health check, which can hang in the source. A
+// check under way at the stop left the lag on the gauge after Start returned,
+// and published it again when it finished.
+func TestStoppedFlowPublishesNoSlotLagFromACheckStillUnderWay(t *testing.T) {
+	const id = "wf-slot-late"
+	src := &slowLagSource{
+		slotSource: slotSource{slots: []hermod.SlotLag{{Slot: "orders", Bytes: 4096}}},
+		hanging:    make(chan struct{}),
+		released:   make(chan struct{}),
+	}
+	eng := slotLagRunner(t, src, id).engine
+	cfg := eng.config
+	cfg.StatusInterval = 5 * time.Millisecond
+	eng.SetConfig(cfg)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- eng.Start(ctx) }()
+	select {
+	case <-src.hanging:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the health check never measured the lag twice")
+	}
+	cancel()
+	<-done
+	got := slotLagSeries(t, id)
+	close(src.released)
+	if len(got) != 0 {
+		t.Fatalf("series %v after the flow stopped, want none", got)
+	}
+
+	// The late check finishes, and publishes what it measured.
+	eng.runner.wg.Wait()
+	eng.runner.checkHealth(time.Millisecond)
+	if got := slotLagSeries(t, id); len(got) != 0 {
+		t.Fatalf("a late health check published %v for a stopped flow", got)
+	}
 }

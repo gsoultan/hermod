@@ -34,6 +34,7 @@ import (
 	agenttunnel "github.com/gsoultan/hermod/internal/agenthub/transport/tunnel"
 	"github.com/gsoultan/hermod/internal/ai"
 	aibudgethttp "github.com/gsoultan/hermod/internal/aibudget/transport/http"
+	aiconnectionhttp "github.com/gsoultan/hermod/internal/aiconnection/transport/http"
 	"github.com/gsoultan/hermod/internal/api/handlers"
 	approvalhttp "github.com/gsoultan/hermod/internal/approval/transport/http"
 	authhttp "github.com/gsoultan/hermod/internal/auth/transport/http"
@@ -271,6 +272,7 @@ func (s *Server) Routes() http.Handler {
 	proposalH := selfhealhttp.NewProposalHandler(s.Handler)
 	mlH := mlhttp.NewHandler(s.Handler)
 	aiBudgetH := aibudgethttp.NewHandler(s.Handler)
+	aiConnectionH := aiconnectionhttp.NewHandler(s.Handler)
 	agentH := agenthttp.NewHandler(s.Handler, agenthub.Default)
 	deadLetterH := deadletterhttp.NewHandler(s.Handler)
 	workflowErrorsH := workflowerrorshttp.NewHandler(s.Handler)
@@ -327,6 +329,7 @@ func (s *Server) Routes() http.Handler {
 	proposalH.RegisterProposalRoutes(mux)
 	mlH.RegisterRoutes(mux)
 	aiBudgetH.RegisterRoutes(mux)
+	aiConnectionH.RegisterRoutes(mux)
 	agentH.RegisterRoutes(mux)
 	// The agent's token is checked inside, by AgentService, as it is on the
 	// gRPC port; AuthMiddleware lets this path through for that reason.

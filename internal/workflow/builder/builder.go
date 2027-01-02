@@ -35,6 +35,9 @@ type Request struct {
 	// Sources and Sinks are the ones in the caller's vhost the draft may use.
 	Sources []Ref
 	Sinks   []Ref
+	// Connections names the vhost's saved AI connections, which the draft's AI
+	// nodes use rather than a provider and a key of their own.
+	Connections []string
 }
 
 // Issue is a problem the builder found in the model's answer. It has the

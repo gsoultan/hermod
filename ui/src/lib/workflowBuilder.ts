@@ -9,11 +9,16 @@ import { requestJson } from '@/lib/executions'
 export const MAX_DESCRIPTION_LENGTH = 4000
 
 export interface BuilderConnection {
-  provider: string
+  /** A saved AI connection of the vhost; the rest but the model is then left out. */
+  connection?: string
+  provider?: string
   model: string
   /** Always a {{secret.NAME}} reference; the server refuses a plain key. */
-  apiKey: string
-  baseUrl: string
+  apiKey?: string
+  baseUrl?: string
+  region?: string
+  project?: string
+  accessKeyId?: string
 }
 
 export interface BuildRequest {

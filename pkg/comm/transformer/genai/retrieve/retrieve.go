@@ -94,7 +94,7 @@ func (t *Transformer) Transform(ctx context.Context, msg hermod.Message, config 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	vector, err := genai.EmbedText(ctx, config, msg, text)
+	vector, err := genai.EmbedText(ctx, config, msg, text, true)
 	if err != nil {
 		return nil, fmt.Errorf("ai_retrieve: %w", err)
 	}

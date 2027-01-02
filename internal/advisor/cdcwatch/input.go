@@ -10,7 +10,10 @@
 
 package cdcwatch
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Thresholds decide when a holder becomes a problem.
 type Thresholds struct {
@@ -48,6 +51,9 @@ type Owners struct {
 	// Users maps a lowercased MySQL user to the Hermod sources that read
 	// the binlog as that user.
 	Users map[string][]Owner
+	// Places are where the flows that read this MySQL, MongoDB or Oracle
+	// server go on reading.
+	Places []SourcePlace
 }
 
 // Input is what an assessment needs besides the database's own answers.
@@ -58,6 +64,10 @@ type Input struct {
 	// PostgreSQL before 17 does not record it.
 	InactiveSince map[string]time.Time
 	Now           time.Time
+
+	// binlogCreated is when a MySQL server started a binlog file; nil leaves
+	// that unread. It takes a connection of its own kind, not a statement.
+	binlogCreated func(ctx context.Context, file string) (time.Time, error)
 }
 
 func (in Input) normalized() Input {

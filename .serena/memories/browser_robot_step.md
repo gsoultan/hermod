@@ -20,6 +20,8 @@ new dependency). User docs: `docs/browser-robots.md`. Form `configs/browser-robo
 - **Pictures** travel on the context (`hermod.AddStepPicture`, same slot as the step wait), are stored in
   `message_trace_steps.pictures`, and are only returned for a single run. Never put one in the record.
 - **A preview opens no browser** and calls no model, so the robot stays out of `CALLS_AI` in `ui/src/lib/aiCost.ts`.
+- Its kind has no `ai_` prefix, so anything that finds AI steps by that prefix must name it, for goal mode only:
+  `aiconnection.callsModel` (residency and saved connection checks, "used by"). It keeps no answers (`cacheable={false}`).
 - `goalRun.ask` calls `usage.Count` itself; without it a run's cost leaves the robot out.
 - The run report has the outline of an agent transcript; `findTranscripts` leaves `browser_robot_run` out.
 - A typed password in a `fill` step moves to a `WF_…` secret (`nodeclean.rewriteSteps`, `TypesPassword`; the

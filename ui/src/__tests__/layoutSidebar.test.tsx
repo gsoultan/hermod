@@ -89,7 +89,7 @@ describe('the sidebar', () => {
     renderLayout()
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const pages = within(nav).getByRole('list', { name: 'Connections pages' })
-    expect(within(pages).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Sources', 'Sinks', 'Agents', 'Community'])
+    expect(within(pages).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Sources', 'Sinks', 'Agents', 'AI connections', 'Community'])
     // Home has no pages of its own, so nothing is listed under it.
     expect(within(nav).queryByRole('list', { name: 'Home pages' })).not.toBeInTheDocument()
   })

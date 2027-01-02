@@ -42,11 +42,14 @@ func robotNodeIssues(wf storage.Workflow) (issues []ValidationIssue) {
 			continue
 		}
 		str := func(k string) string { s, _ := n.Config[k].(string); return strings.TrimSpace(s) }
+		if str("connection") != "" {
+			continue // a saved one; aiConnectionIssues checks it
+		}
 		if str("provider") == "" {
 			issues = append(issues, ValidationIssue{
 				Severity:       "error",
 				Message:        fmt.Sprintf("Browser robot '%s' works towards a goal but has no AI provider.", n.ID),
-				Recommendation: "Choose the AI provider and model in the step's settings, or switch it to fixed steps.",
+				Recommendation: "Choose a saved AI connection, or an AI provider and model, in the step's settings, or switch it to fixed steps.",
 				NodeID:         n.ID,
 			})
 			continue

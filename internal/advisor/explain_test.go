@@ -129,6 +129,9 @@ func TestExplainerFromEnv(t *testing.T) {
 	if e, err := ExplainerFromEnv(env(map[string]string{EnvExplainProvider: "openai", EnvExplainAPIKey: `{{secret("K")}}`})); e == nil || err != nil {
 		t.Errorf("a secret reference must be accepted: got %v, %v", e, err)
 	}
+	if e, err := ExplainerFromEnv(env(map[string]string{EnvExplainConnection: "main"})); e == nil || err != nil {
+		t.Errorf("a saved connection alone must be enough: got %v, %v", e, err)
+	}
 }
 
 // A flow that has only just started has no window worth quoting; the brief

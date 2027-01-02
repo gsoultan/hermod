@@ -25,13 +25,16 @@ type Target struct {
 	User string
 }
 
-var defaultPorts = map[Engine]string{EnginePostgres: "5432", EngineSQLServer: "1433", EngineMySQL: "3306"}
+var defaultPorts = map[Engine]string{EnginePostgres: "5432", EngineSQLServer: "1433", EngineMySQL: "3306", EngineOracle: "1521"}
 
-// TargetOf parses the three forms Hermod builds: URLs (postgres://,
-// sqlserver://), PostgreSQL key=value strings, and Go MySQL DSNs
+// TargetOf parses the forms Hermod builds: URLs (postgres://, sqlserver://,
+// oracle://, mongodb:// with one host or several), PostgreSQL key=value strings, and Go MySQL DSNs
 // (user:pass@tcp(host:port)/db).
 func TargetOf(driver, connStr string) Target {
 	engine, _ := EngineFor(driver)
+	if engine == EngineMongoDB {
+		return fromMongoURI(connStr)
+	}
 	var host, port, db, user string
 	switch {
 	case strings.Contains(connStr, "://"):
@@ -104,4 +107,19 @@ func fromMySQLDSN(s string) (host, port, db, user string) {
 	}
 	db, _, _ = strings.Cut(path, "?")
 	return host, port, db, user
+}
+
+// fromMongoURI names a deployment by its hosts alone: one oplog serves every
+// database on it.
+func fromMongoURI(s string) Target {
+	_, rest, _ := strings.Cut(s, "://")
+	if i := strings.IndexAny(rest, "/?"); i >= 0 {
+		rest = rest[:i]
+	}
+	cred, hosts := "", rest
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		cred, hosts = rest[:at], rest[at+1:]
+	}
+	user, _, _ := strings.Cut(cred, ":")
+	return Target{Key: strings.ToLower(string(EngineMongoDB) + "|" + hosts + "|"), User: user}
 }

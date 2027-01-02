@@ -71,6 +71,13 @@ describe('Browser Robot settings', () => {
     expect(screen.getByText('The robot submits without asking anyone first.')).toBeTruthy()
   })
 
+  // The robot looks at a page that changes, so it keeps no answers.
+  it('offers no answer cache in goal mode', () => {
+    renderConfig({ mode: 'goal', provider: 'ollama' })
+    expect(screen.getByText('Limits & timeout')).toBeInTheDocument()
+    expect(screen.queryByText('Answer cache')).not.toBeInTheDocument()
+  })
+
   it('imports a recording: steps, websites, and what to check', async () => {
     const user = userEvent.setup()
     const { container } = renderConfig({ allowedHosts: ['a.example.com'] })

@@ -154,30 +154,39 @@ var (
 	providers   = map[string]llm.Provider{}
 )
 
-// connection reads a node's connection settings. The base URL and the key
+// setting reads one of a node's connection settings, or its fallback's.
+func setting(config map[string]any, prefix, key string) string {
+	if prefix != "" {
+		key = prefix + strings.ToUpper(key[:1]) + key[1:]
+	}
+	return strings.TrimSpace(core.GetConfigString(config, key))
+}
+
+// resolveScoped resolves v for the message's vhost alone; see
+// evaluator.ResolveTemplateScoped.
+func resolveScoped(v string, msg hermod.Message) string {
+	if msg != nil {
+		return strings.TrimSpace(evaluator.ResolveTemplateScoped(v, msg))
+	}
+	return strings.TrimSpace(evaluator.ResolveTemplate(v, nil))
+}
+
+// connection reads the connection settings a node holds itself. The base URL and the key
 // decide where a credential is sent, so they are resolved for the message's
 // vhost only ({{secret("NAME")}} works; row fields render empty).
 func connection(config map[string]any, msg hermod.Message, prefix string) connect.Spec {
-	get := func(key string) string {
-		if prefix != "" {
-			key = prefix + strings.ToUpper(key[:1]) + key[1:]
-		}
-		return strings.TrimSpace(core.GetConfigString(config, key))
-	}
-	scoped := func(key string) string {
-		v := get(key)
-		if msg != nil {
-			return strings.TrimSpace(evaluator.ResolveTemplateScoped(v, msg))
-		}
-		return strings.TrimSpace(evaluator.ResolveTemplate(v, nil))
-	}
+	get := func(key string) string { return setting(config, prefix, key) }
+	scoped := func(key string) string { return resolveScoped(get(key), msg) }
 	s := connect.Spec{
-		Kind:       get("provider"),
-		BaseURL:    scoped("baseUrl"),
-		APIKey:     scoped("apiKey"),
-		AuthHeader: get("authHeader"),
-		JSONMode:   get("jsonMode"),
-		Model:      get("model"),
+		Kind:        get("provider"),
+		BaseURL:     scoped("baseUrl"),
+		APIKey:      scoped("apiKey"),
+		Region:      get("region"),
+		Project:     get("project"),
+		AccessKeyID: scoped("accessKeyId"),
+		AuthHeader:  get("authHeader"),
+		JSONMode:    get("jsonMode"),
+		Model:       get("model"),
 	}
 	if n, err := strconv.Atoi(get("maxConcurrency")); err == nil {
 		s.MaxConcurrency = n
@@ -185,47 +194,68 @@ func connection(config map[string]any, msg hermod.Message, prefix string) connec
 	return s
 }
 
-// connectionSpec is the node's connection with its fallback, if it has one.
-func connectionSpec(config map[string]any, msg hermod.Message) connect.Spec {
-	spec := connection(config, msg, "")
-	if fb := connection(config, msg, "fallback"); fb.Kind != "" {
+// connectionSpec is the node's connection with its fallback, if it has one:
+// each is a saved connection or one of the node's own, and each has been
+// checked against the vhost's data residency rule.
+func connectionSpec(config map[string]any, msg hermod.Message) (connect.Spec, error) {
+	settings, err := vhostSettings(messageVHost(msg))
+	if err != nil {
+		return connect.Spec{}, err
+	}
+	spec, err := resolveSpec(config, msg, "", messageVHost(msg), settings)
+	if err != nil {
+		return connect.Spec{}, err
+	}
+	if spec.Kind == "" {
+		return connect.Spec{}, errors.New("no AI provider configured")
+	}
+	fb, err := resolveSpec(config, msg, "fallback", messageVHost(msg), settings)
+	if err != nil {
+		return connect.Spec{}, fmt.Errorf("fallback: %w", err)
+	}
+	if fb.Kind != "" {
 		spec.Fallbacks = []connect.Spec{fb}
 	}
-	return spec
+	return spec, nil
 }
 
 // ProviderFor returns the provider a node's config names, and the model to
 // ask for. A fallback connection is configured with the fallback* keys
 // (fallbackProvider, fallbackModel, fallbackApiKey, fallbackBaseUrl).
 //
+// A node that sets connection (or fallbackConnection) uses the vhost's saved
+// connection of that name instead of a provider of its own. Either way, a
+// provider the vhost's data residency rule does not allow is refused with a
+// *connections.ResidencyError.
+//
 // Every call through it is checked against, and counted in, the budget
 // SetBudget installed, in the scope of msg's vhost.
 func ProviderFor(config map[string]any, msg hermod.Message) (llm.Provider, string, error) {
-	p, model, err := cachedProvider(config, msg)
+	spec, err := connectionSpec(config, msg)
+	if err != nil {
+		return nil, "", err
+	}
+	p, err := cachedProvider(spec)
 	if err != nil {
 		return nil, "", err
 	}
 	if vhost := messageVHost(msg); vhost != "" {
-		return vhostProvider{Provider: p, vhost: vhost}, model, nil
+		return vhostProvider{Provider: p, vhost: vhost}, spec.Model, nil
 	}
-	return p, model, nil
+	return p, spec.Model, nil
 }
 
-func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, string, error) {
-	spec := connectionSpec(config, msg)
-	if spec.Kind == "" {
-		return nil, "", errors.New("no AI provider configured")
-	}
-
+// cachedProvider returns the provider for spec, built once and then shared.
+func cachedProvider(spec connect.Spec) (llm.Provider, error) {
 	key := cacheKey(spec)
 	providersMu.Lock()
 	defer providersMu.Unlock()
 	if p, ok := providers[key]; ok {
-		return p, spec.Model, nil
+		return p, nil
 	}
 	built, err := connect.Build(spec)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	// The budget sits inside the observer, so a refused call is still
 	// counted, under the budget_exceeded outcome.
@@ -234,15 +264,16 @@ func cachedProvider(config map[string]any, msg hermod.Message) (llm.Provider, st
 		clear(providers)
 	}
 	providers[key] = p
-	return p, spec.Model, nil
+	return p, nil
 }
 
 // cacheKey digests a connection. The key only ever appears hashed.
 func cacheKey(s connect.Spec) string {
 	h := sha256.New()
 	write := func(spec connect.Spec) {
-		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00",
-			spec.Kind, spec.BaseURL, spec.APIKey, spec.AuthHeader, spec.JSONMode, spec.Model, spec.MaxConcurrency)
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%p\x00",
+			spec.Kind, spec.BaseURL, spec.APIKey, spec.Region, spec.Project, spec.AccessKeyID,
+			spec.AuthHeader, spec.JSONMode, spec.Model, spec.MaxConcurrency, spec.Slots)
 	}
 	write(s)
 	for _, f := range s.Fallbacks {
@@ -325,6 +356,8 @@ type nodeCache struct {
 	ttl   time.Duration
 	vhost string
 	kind  string
+	// model is the connection's own, asked for when the node names none.
+	model string
 }
 
 // openCache reads the node's cache settings, and its connection, for req. The
@@ -335,12 +368,16 @@ func openCache(config map[string]any, msg hermod.Message, req any) (nodeCache, e
 	if err != nil {
 		return nodeCache{}, err
 	}
-	// A connection that cannot be used is refused here, kept answer or not.
-	if _, _, err := cachedProvider(config, msg); err != nil {
+	// A connection that cannot be used, or that the vhost's data residency
+	// rule no longer allows, is refused here, kept answer or not.
+	spec, err := connectionSpec(config, msg)
+	if err != nil {
 		return nodeCache{}, err
 	}
-	spec := connectionSpec(config, msg)
-	c := nodeCache{on: on, ttl: ttl, vhost: messageVHost(msg), kind: spec.Kind}
+	if _, err := cachedProvider(spec); err != nil {
+		return nodeCache{}, err
+	}
+	c := nodeCache{on: on, ttl: ttl, vhost: messageVHost(msg), kind: spec.Kind, model: spec.Model}
 	if !on {
 		return c, nil
 	}
@@ -384,6 +421,9 @@ func (c nodeCache) put(e answers.Entry) {
 
 // size describes the call that is only being sized.
 func (c nodeCache) size(out *estimate.Call, model string, tokens int64) {
+	if model == "" {
+		model = c.model
+	}
 	if model == "" {
 		model, _ = connect.Defaults(c.kind)
 	}

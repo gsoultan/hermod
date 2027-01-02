@@ -47,6 +47,7 @@ const (
 	QueryInitMLJobsTable             = "InitMLJobsTable"
 	QueryInitMLJobResultsTable       = "InitMLJobResultsTable"
 	QueryInitAIBudgetsTable          = "InitAIBudgetsTable"
+	QueryInitAISettingsTable         = "InitAISettingsTable"
 	QueryInitAIUsageTable            = "InitAIUsageTable"
 	QueryInitAgentsTable             = "InitAgentsTable"
 	QueryInitDeadLettersTable        = "InitDeadLettersTable"
@@ -157,6 +158,10 @@ const (
 	QueryInsertAIBudget          = "InsertAIBudget"
 	QueryUpdateAIBudget          = "UpdateAIBudget"
 	QueryDeleteAIBudget          = "DeleteAIBudget"
+	QueryGetAISettings           = "GetAISettings"
+	QueryInsertAISettings        = "InsertAISettings"
+	QueryUpdateAISettings        = "UpdateAISettings"
+	QueryDeleteAISettings        = "DeleteAISettings"
 	QueryAddAIUsage              = "AddAIUsage"
 	QueryInsertAIUsage           = "InsertAIUsage"
 	QueryGetAIUsage              = "GetAIUsage"
@@ -567,6 +572,15 @@ var commonQueries = map[string]string{
 	QueryInitAIBudgetsTable: `CREATE TABLE IF NOT EXISTS ai_budgets (
 			vhost TEXT PRIMARY KEY,
 			spec TEXT,
+			updated_by TEXT,
+			updated_at TIMESTAMP
+		)`,
+	// One row per vhost: its saved AI connections and data residency rule, as
+	// JSON for the same reason. revision refuses a save made from an older read.
+	QueryInitAISettingsTable: `CREATE TABLE IF NOT EXISTS ai_settings (
+			vhost TEXT PRIMARY KEY,
+			spec TEXT,
+			revision BIGINT,
 			updated_by TEXT,
 			updated_at TIMESTAMP
 		)`,
@@ -1052,6 +1066,10 @@ var commonQueries = map[string]string{
 	QueryInsertAIBudget:          "INSERT INTO ai_budgets (vhost, spec, updated_by, updated_at) VALUES (?, ?, ?, ?)",
 	QueryUpdateAIBudget:          "UPDATE ai_budgets SET spec = ?, updated_by = ?, updated_at = ? WHERE vhost = ?",
 	QueryDeleteAIBudget:          "DELETE FROM ai_budgets WHERE vhost = ?",
+	QueryGetAISettings:           "SELECT spec, revision, updated_by, updated_at FROM ai_settings WHERE vhost = ?",
+	QueryInsertAISettings:        "INSERT INTO ai_settings (vhost, spec, revision, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+	QueryUpdateAISettings:        "UPDATE ai_settings SET spec = ?, revision = ?, updated_by = ?, updated_at = ? WHERE vhost = ? AND revision = ?",
+	QueryDeleteAISettings:        "DELETE FROM ai_settings WHERE vhost = ?",
 	QueryAddAIUsage:              "UPDATE ai_usage SET calls = calls + 1, input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_micros = cost_micros + ?, updated_at = ? WHERE id = ?",
 	QueryInsertAIUsage:           "INSERT INTO ai_usage (id, vhost, period, workflow_id, calls, input_tokens, output_tokens, cost_micros, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
 	QueryGetAIUsage:              "SELECT calls, input_tokens, output_tokens, cost_micros, tokens_warned_at, cost_warned_at, updated_at FROM ai_usage WHERE id = ?",

@@ -98,9 +98,11 @@ func walkConfigStrings(v any, visit func(string)) {
 	}
 }
 
-// CheckStepSecrets is checkStepSecrets for callers outside the registry: a
-// workflow about to move to another vhost is checked against that vhost's
-// secrets before it is saved there, rather than failing to start after.
+// CheckStepSecrets checks that wf's steps can run in its vhost: the secrets
+// they read are there, and so are its AI steps' connections (checkAISteps).
+// Besides the start of a workflow it serves one about to move to another
+// vhost, which is checked against that vhost before it is saved there rather
+// than failing to start after.
 func (r *Registry) CheckStepSecrets(ctx context.Context, wf storage.Workflow) error {
-	return r.checkStepSecrets(ctx, wf)
+	return errors.Join(r.checkStepSecrets(ctx, wf), r.checkAISteps(ctx, wf))
 }

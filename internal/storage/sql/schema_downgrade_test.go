@@ -40,7 +40,17 @@ import (
 // is computed from the DDL itself, so changing the schema fails this test and
 // forces the question to be asked out loud.
 //
-// Last moved by: adding the agents table, the hermod-agent installations that
+// Last moved by: adding the ai_settings table, a vhost's saved AI connections
+// and its data residency rule. currentSchemaVersion was left alone, as for
+// ai_budgets below: it is a standalone table no earlier code path reads or
+// writes. What a rollback costs is worth saying plainly: the previous release
+// does not enforce the residency rule, so an AI step with a provider of its
+// own can send data anywhere for as long as the rollback lasts, and a step
+// that names a saved connection fails for want of a provider. Its DeleteVHost
+// leaves a deleted vhost's settings for a later vhost of the same name; they
+// hold names of secrets, never a secret.
+//
+// The note before that: adding the agents table, the hermod-agent installations that
 // read serial and network devices for a vhost. currentSchemaVersion was left
 // alone deliberately, as for ai_budgets below: it is a standalone table no
 // earlier code path reads or writes, and nothing existing changed shape. A
@@ -275,7 +285,7 @@ import (
 // and it runs the workflow by dead_letters, which the editor keeps true for
 // "pause". So after a rollback a paused workflow parks failures instead of
 // pausing, and its banner is not shown, until the newer binary returns.
-const knownSchemaFingerprint = "8d504fbe52feb55144b52734b1296ffb1d892553c72a8622995a54f3bbfb9046"
+const knownSchemaFingerprint = "431762de34394d028a753c3a620d0faef7c0ecd43ded55af54ee8e34e46ce5b1"
 
 func TestSchemaVersionIsReconsideredWhenTheSchemaChanges(t *testing.T) {
 	if got := SchemaFingerprint(); got != knownSchemaFingerprint {

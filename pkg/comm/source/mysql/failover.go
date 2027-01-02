@@ -13,7 +13,6 @@ package mysql
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strconv"
 
 	"github.com/go-mysql-org/go-mysql/mysql"
@@ -64,19 +63,21 @@ func serverGap(last mysql.Position, was, now string) *hermod.ChangesMissing {
 			"), whose binary log positions are not the old server's",
 		Accept: movedKey(now),
 		Fix: "A failover moves the binary log to another server. Re-read the tables to recover what " +
-			"changed around the switch, and point the source at an address that follows the primary.",
+			"changed around the switch, and point the source at an address that follows the primary." + gtidFix,
 	}
 }
+
+// gtidFix is how to keep the next failover from stopping the flow.
+const gtidFix = " On MySQL, gtid_mode = ON on every server lets Hermod go on by itself after the next failover."
 
 // followServer checks that the saved position belongs to the server now
 // answering. On another server it stops with a gap, until a person accepts
 // continuing there, from its current position. The caller holds m.mu.
-func (m *MySQLSource) followServer(ctx context.Context) error {
-	now, err := serverIdentity(ctx, m.db)
-	if err != nil {
-		return errors.Join(errors.New("failed to read which MySQL server this is"), err)
-	}
-	if m.ackedPos.Name != "" && serverMoved(m.server, now) {
+func (m *MySQLSource) followServer(now string) error {
+	// GTIDs without a position are what a failover leaves until the new
+	// server's first event; without GTIDs there, nothing says where to go on.
+	lostPlace := m.ackedPos.Name == "" && !noGTIDs(m.readGTIDs())
+	if lostPlace || m.ackedPos.Name != "" && serverMoved(m.server, now) {
 		if m.acceptedGap != movedKey(now) {
 			return serverGap(m.ackedPos, m.server, now)
 		}
@@ -84,6 +85,5 @@ func (m *MySQLSource) followServer(ctx context.Context) error {
 			"was", m.server, "now", now)
 		m.ackedPos = mysql.Position{}
 	}
-	m.server = now
 	return nil
 }

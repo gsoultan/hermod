@@ -247,3 +247,26 @@ func TestPgvectorVectorLiteral(t *testing.T) {
 		t.Fatalf("vectorLiteral = %q", got)
 	}
 }
+
+// Some models embed a search and a document differently. Searching with a
+// document's vector finds worse matches, and nothing else shows it.
+func TestRetrieve_EmbedsTheQueryAsASearch(t *testing.T) {
+	var calls []pineconeCall
+	var purpose atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		purpose.Store(body["input_type"])
+		_, _ = w.Write([]byte(`{"embeddings":[[0.1,0.2]]}`))
+	}))
+	t.Cleanup(srv.Close)
+	cfg := pineconeConfig(srv.URL, pineconeServer(t, &calls), map[string]any{
+		"provider": "bedrock", "apiKey": "k", "region": "eu-west-1", "model": "cohere.embed-v4:0",
+	})
+	if _, err := (&Transformer{}).Transform(t.Context(), msgWith(t, map[string]any{"question": "refunds?"}), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := purpose.Load(); got != "search_query" {
+		t.Fatalf("input_type = %v, want search_query", got)
+	}
+}

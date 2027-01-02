@@ -127,6 +127,7 @@ export function BrowserRobotConfig({ config, nodeId, updateNodeConfig, fieldPath
             config={config}
             nodeId={nodeId}
             updateNodeConfig={updateNodeConfig}
+            cacheable={false}
             timeoutHint={{
               placeholder: ROBOT_LIMITS.timeout.goal,
               description: `The whole run, every page included. At most ${ROBOT_LIMITS.timeout.cap}.`,

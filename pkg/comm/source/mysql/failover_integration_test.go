@@ -29,7 +29,8 @@ import (
 // it was reading and stops, as for a purged binlog, when that changes.
 //
 // The failover is simulated by a saved state naming another server: a real
-// one needs two servers, and what the source sees is the same.
+// one needs two servers, and what the source sees is the same. The state names
+// no GTIDs: with them the source goes on by itself (gtid_integration_test.go).
 func TestAMovedServerStopsTheSourceUntilAccepted(t *testing.T) {
 	dsn, db, table := requireMySQL(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -46,6 +47,7 @@ func TestAMovedServerStopsTheSourceUntilAccepted(t *testing.T) {
 		t.Fatalf("the source did not record which server it reads: state %v", state)
 	}
 
+	delete(state, gtidSetKey)
 	state["server"] = "3E11FA47-71CA-11E1-9E33-C80AA9429562"
 	moved := NewMySQLSource(dsn, true)
 	moved.SetState(state)

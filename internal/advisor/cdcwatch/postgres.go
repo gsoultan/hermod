@@ -219,7 +219,7 @@ func assessSlot(sl pgSlot, limit int64, oldest *pgTransaction, in Input) Holder 
 	v := newSlotView(sl, limit, in)
 	h := Holder{
 		Kind: KindLogicalSlot, Name: sl.Name, Database: sl.Database, Client: sl.App,
-		HeldBytes: sl.HeldBytes, LimitBytes: v.limit, UnreadSeconds: -1,
+		HeldBytes: sl.HeldBytes, LimitBytes: v.limit, UnreadSeconds: -1, LeftSeconds: -1,
 		Hermod: v.hermod, Owners: v.owners, Facts: slotFacts(v),
 	}
 	if sl.Type == "physical" {

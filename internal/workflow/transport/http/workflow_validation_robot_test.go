@@ -31,6 +31,8 @@ func TestRobotNodeIssues(t *testing.T) {
 		"no websites":    {map[string]any{"steps": steps}, "error", "at least one website"},
 		"no approval":    {map[string]any{"allowedHosts": []any{"erp.example.com"}, "steps": steps, "requireApproval": false}, "warning", "without asking"},
 		"goal, no model": {map[string]any{"mode": "goal", "goal": "g", "startUrl": "https://erp.example.com/", "allowedHosts": []any{"erp.example.com"}}, "error", "no AI provider"},
+		"goal, saved connection": {map[string]any{"mode": "goal", "goal": "g", "startUrl": "https://erp.example.com/", "allowedHosts": []any{"erp.example.com"},
+			"connection": "Company Claude"}, "", ""},
 		"goal, typed key": {map[string]any{"mode": "goal", "goal": "g", "startUrl": "https://erp.example.com/", "allowedHosts": []any{"erp.example.com"},
 			"provider": "openai", "apiKey": "sk-typed"}, "warning", "stores its API key"},
 	} {

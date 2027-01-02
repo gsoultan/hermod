@@ -11,6 +11,8 @@
 package engine
 
 import (
+	"sync"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/gsoultan/hermod"
@@ -21,13 +23,37 @@ import (
 // measured. A gauge holds its last value until told otherwise, so a slot that
 // can no longer be measured is taken out: no number is honest, an old one
 // reads as a slot that keeps up.
+//
+// The health check publishes and the stop closes, and the stop does not wait
+// for a check under way, so the two share a lock.
 type slotLagGauge struct {
+	mu        sync.Mutex
 	published map[string]bool
+	closed    bool
 }
 
 // publish sets the series of each slot and removes those not in lags. Slots
 // of the same name, on two servers, show the one further behind.
 func (g *slotLagGauge) publish(workflowID string, lags []hermod.SlotLag) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return
+	}
+	g.set(workflowID, lags)
+}
+
+// close removes every slot and refuses later ones, so that a health check
+// that outlives the stop can neither bring a slot back nor remove one that the
+// restarted workflow published.
+func (g *slotLagGauge) close(workflowID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.set(workflowID, nil)
+	g.closed = true
+}
+
+func (g *slotLagGauge) set(workflowID string, lags []hermod.SlotLag) {
 	worst := make(map[string]uint64, len(lags))
 	for _, l := range lags {
 		worst[l.Slot] = max(worst[l.Slot], l.Bytes)

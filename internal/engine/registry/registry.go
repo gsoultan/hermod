@@ -34,6 +34,7 @@ import (
 	"github.com/gsoultan/hermod/internal/advisor"
 	"github.com/gsoultan/hermod/internal/ai"
 	"github.com/gsoultan/hermod/internal/aibudget"
+	"github.com/gsoultan/hermod/internal/aiconnection"
 	"github.com/gsoultan/hermod/internal/discovery/service"
 	"github.com/gsoultan/hermod/internal/engine/registry/interfaces"
 	"github.com/gsoultan/hermod/internal/engine/registry/subflow"
@@ -183,6 +184,10 @@ type Registry struct {
 	// aiBudget is built on first use; see AIBudget.
 	aiBudget     *aibudget.Service
 	aiBudgetOnce sync.Once
+
+	// aiConnections is built on first use; see AIConnections.
+	aiConnections     *aiconnection.Service
+	aiConnectionsOnce sync.Once
 	// workerID names this worker in worker-level alerts; see SetWorkerID.
 	workerID string
 	// failures counts every failed message into Activity › Errors; see
@@ -483,7 +488,9 @@ func NewRegistry(s storage.Storage, ls ...storage.Storage) *Registry {
 		}
 	})
 
-	reg.optimizer = optimizer.NewOptimizer(reg.logger, optimizer.NewAIOptimizer(ai.NewSelfHealingService(reg.logger), reg.logger), func(wfID, title, msg string) {
+	assistant := ai.NewSelfHealingService(reg.logger)
+	assistant.SetProviderCheck(reg.CheckAIProvider)
+	reg.optimizer = optimizer.NewOptimizer(reg.logger, optimizer.NewAIOptimizer(assistant, reg.logger), func(wfID, title, msg string) {
 		ctx := context.Background()
 		if reg.storage != nil && reg.notificationService != nil {
 			wf, err := reg.storage.GetWorkflow(ctx, wfID)
@@ -1284,6 +1291,20 @@ func (r *Registry) SourceConnString(ctx context.Context, src storage.Source) (co
 		return "", "", fmt.Errorf("unsupported source type for generic sql: %s", sourceType)
 	}
 	return factory.BuildConnectionString(resolvedConfig, sourceType), driverName, nil
+}
+
+// SourceLocation is SourceConnString for any source whose change log can be
+// watched: MongoDB's too, which no database/sql driver reads and which is
+// named "mongodb".
+func (r *Registry) SourceLocation(ctx context.Context, src storage.Source) (connStr, driverName string, err error) {
+	if src.Type != "mongodb" {
+		return r.SourceConnString(ctx, src)
+	}
+	cfg, err := r.resolveSecrets(ctx, src.VHost, src.Config)
+	if err != nil {
+		return "", "", err
+	}
+	return factory.MongoURI(cfg), "mongodb", nil
 }
 
 // openPool opens a new pool for src, caches it under poolKey and closes the
@@ -2448,8 +2469,9 @@ func (r *Registry) ValidateWorkflow(ctx context.Context, wf storage.Workflow) er
 		return err
 	}
 
-	// 9. A step that reads a secret the vhost does not have.
-	return r.checkStepSecrets(ctx, wf)
+	// 9. A step that reads a secret the vhost does not have, or an AI step
+	// whose connection the vhost does not have or does not allow.
+	return r.CheckStepSecrets(ctx, wf)
 }
 
 // checkNodeRefs requires every source and sink node to name a record that

@@ -20,6 +20,8 @@ import (
 type myFacts struct {
 	LogBin           bool
 	Format, RowImage string
+	// GTIDMode is gtid_mode; empty on MariaDB, which has none.
+	GTIDMode string
 	// ExpireSeconds is how long binary logs are kept; 0 is forever.
 	ExpireSeconds int64
 	// Account is CURRENT_USER() quoted as 'user'@'host'.
@@ -28,6 +30,11 @@ type myFacts struct {
 }
 
 // shortRetention is when a stopped flow risks finding its binlog purged.
+// gtidModeFix turns GTIDs on without a restart; each step is refused unless
+// the one before it was done.
+const gtidModeFix = "SET GLOBAL enforce_gtid_consistency = ON; SET GLOBAL gtid_mode = OFF_PERMISSIVE; " +
+	"SET GLOBAL gtid_mode = ON_PERMISSIVE; SET GLOBAL gtid_mode = ON; -- on every server, and in my.cnf"
+
 const shortRetention = 24 * time.Hour
 
 func assessMySQL(f myFacts) Report {
@@ -49,6 +56,14 @@ func assessMySQL(f myFacts) Report {
 	} else {
 		r.add(Warn, "binlog_row_image is "+f.RowImage, "An update carries only the columns it changed, so the others arrive empty.",
 			"SET GLOBAL binlog_row_image = 'FULL'; -- and in my.cnf")
+	}
+	switch {
+	case f.GTIDMode == "":
+	case strings.EqualFold(f.GTIDMode, "ON"):
+		r.add(OK, "gtid_mode is ON", "", "")
+	default:
+		r.add(Warn, "gtid_mode is "+f.GTIDMode, "After a failover to a replica the flow stops until someone chooses how to go on. "+
+			"With GTIDs on every server it goes on by itself.", gtidModeFix)
 	}
 	if canReadBinlog(f.Grants) {
 		r.add(OK, "Account can read the binary log", "", "")

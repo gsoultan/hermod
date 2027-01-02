@@ -1,22 +1,25 @@
 # AI automation
 
 Hermod workflows can call language models from Anthropic (Claude), OpenAI (ChatGPT), Google (Gemini),
-DeepSeek, Mistral, Groq, OpenRouter, Together, xAI, a local Ollama, or any OpenAI-compatible endpoint.
+DeepSeek, Mistral, Groq, OpenRouter, Together, xAI, Amazon Bedrock, Google Vertex AI, a local Ollama, or any OpenAI-compatible endpoint.
 This page covers the AI nodes, the agent, retrieval, run history, the MCP server, the workflow builder and
 self-healing proposals.
 
 ## Connections and keys
 
-Every AI node takes the same connection settings:
+An AI node either names one of the vhost's [saved AI connections](#saved-ai-connections) or holds the
+connection settings itself. Every AI node takes the same ones:
 
 | Setting | Meaning |
 |---|---|
-| `provider` | `anthropic` (alias `claude`), `openai` (alias `chatgpt`), `gemini` (alias `google`), `deepseek`, `mistral`, `groq`, `openrouter`, `together`, `xai`, `ollama`, `mimir`, `openai_compatible` |
+| `connection` | The name of a saved AI connection of the workflow's vhost. `model` then overrides the connection's model, and every other connection setting of the node is ignored. |
+| `provider` | `anthropic` (alias `claude`), `openai` (alias `chatgpt`), `gemini` (alias `google`), `deepseek`, `mistral`, `groq`, `openrouter`, `together`, `xai`, `bedrock` (alias `aws_bedrock`), `vertex` (alias `vertex_ai`), `ollama`, `mimir`, `openai_compatible` |
 | `model` | The provider's model id. `anthropic` defaults to `claude-opus-5-5`; the others need one. |
 | `apiKey` | A vhost secret reference: `{{secret.ANTHROPIC_API_KEY}}`. |
 | `baseUrl` | Required for `openai_compatible` (its API root) and for `mimir` (the mimir server's address; `/v1` is added); optional elsewhere. |
-| `fallbackProvider`, `fallbackModel`, `fallbackApiKey` | Used when the primary is unavailable (rate limit, server error, refusal), never for a bad request. |
-| `maxConcurrency`, `maxTokens`, `temperature`, `timeout` | Per-node limits. `timeout` defaults to 60s. |
+| `region`, `accessKeyId`, `project` | For [Bedrock and Vertex](#amazon-bedrock-and-google-vertex-ai). |
+| `fallbackConnection`, or `fallbackProvider`, `fallbackModel`, `fallbackApiKey`, `fallbackBaseUrl`, `fallbackRegion`, `fallbackAccessKeyId`, `fallbackProject` | Used when the primary is unavailable (rate limit, server error, refusal), never for a bad request. |
+| `maxConcurrency`, `maxTokens`, `temperature`, `timeout` | Per-node limits. With a saved connection, `maxConcurrency` is the connection's. `timeout` defaults to 60s. |
 
 A `mimir` connection speaks to the server's OpenAI-compatible API: `model` is a language model the
 server serves, or a collection's API name to chat with that collection's documents, and `apiKey` is a
@@ -29,6 +32,81 @@ validation warns about it and an exported workflow has it replaced with `[REDACT
 Before data leaves Hermod, `inputFields` limits which fields are sent, `maskFields` replaces named fields with
 `[REDACTED]`, and `maskPII` masks card numbers, US social security numbers, IP addresses, emails and phone numbers. Calls retry on rate
 limits and server errors with backoff, honouring `Retry-After`.
+
+### Amazon Bedrock and Google Vertex AI
+
+Both run models inside your own cloud account, in a region you choose.
+
+| | `bedrock` | `vertex` |
+|---|---|---|
+| `region` | The AWS region called, such as `eu-central-1`. | The location: a region such as `europe-west1`, `eu`, `us` or `global`. |
+| `apiKey` | A secret holding a Bedrock API key. With `accessKeyId`, a secret holding that access key's secret access key. | A secret holding a service account's JSON key. |
+| Other | `accessKeyId`, only for an IAM access key. | `project`; empty uses the service account's own project. |
+| `model` | A model id or an inference profile id, such as one starting with `eu.`. | The model id. A model that is neither Claude nor Gemini is called through Vertex's OpenAI-compatible API as `publisher/model`. |
+| Embeddings | Titan and Cohere models. | Google's embedding models. |
+
+The identity of the machine Hermod runs on (an instance role, application default credentials) is never used,
+because every vhost would share it. When a Bedrock or Vertex model does not take a JSON Schema natively, Hermod puts the
+schema in the prompt instead, and the reply is validated as usual.
+
+## Saved AI connections
+
+A vhost can save up to 100 AI connections under **Connections > AI connections**. A connection holds a provider,
+its address or region, a model, the name of the secret that holds the key, and a limit on calls at once that
+every step using it shares (per Hermod process). Steps choose it by name, so a new key, model or address is
+changed in one place. Running flows follow a change within 5 seconds.
+
+- The key must be a `{{secret.NAME}}` reference. A key itself is refused, and never repeated in the error.
+- A connection belongs to one vhost. A workflow moved, imported or promoted to another vhost uses that vhost's
+  connection of the same name, and validation reports it when there is none.
+- **Test** sends one small request the way a step would, with the vhost's secrets, budget and residency rule.
+- A connection that a workflow uses cannot be deleted. Its name cannot be changed.
+
+The workflow builder takes one as `connection.connection`, and so do mapping suggestions
+(`HERMOD_SELF_HEALING_AI_CONNECTION`) and the performance advisor (`HERMOD_ADVISOR_AI_CONNECTION`), which look
+the name up in the vhost of the workflow they are about.
+
+### Data residency
+
+An Administrator can limit where a vhost may send data for AI: anywhere (the default), only self-hosted AI
+servers, or self-hosted servers and named regions. A region is written as the cloud names it
+(`eu-central-1`), or as a group (`eu-*`). AWS and Google name regions differently, so Europe is both `eu-*` and
+`europe-*`. That includes London and Zurich, which are in Europe but not in the European Union.
+
+Where a provider handles data is worked out from the connection:
+
+| Connection | Counts as |
+|---|---|
+| A server at a private address or a name only a private network resolves | Self-hosted. Hermod cannot see whether that server passes requests on. |
+| Ollama model tagged `cloud` | Unknown, because Ollama runs it on ollama.com. |
+| Bedrock | The region, or the group its inference profile covers (`eu.` is `eu-*`, `us.` is `us-*`). `global.` profiles and ARNs are unknown. |
+| Vertex | The location; `eu` is `europe-*` and `us` is `us-*`. `global` is unknown. |
+| Any other public address | Unknown, unless an Administrator states the location on the saved connection, for example because the contract with the provider says so. |
+
+An unknown place is refused. The rule is checked before every call of every AI step, agent and fallback, also
+on remote workers, and a refused call never leaves Hermod. A workflow with a step the rule forbids does not
+start and fails validation. When the rule cannot be read, AI calls in that vhost are refused.
+
+Only an Administrator can change the rule or state a location. Once a location is stated, only an Administrator
+can change that connection's provider, address, region or key.
+
+Not covered: the vector store of `ai_retrieve`, MCP servers an agent calls, and the features of the
+server-wide `OPENAI_API_KEY` assistant that work on typed text alone. Its features that look at a workflow
+fall back to the built-in suggestions in a vhost whose rule forbids that provider.
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `GET /api/vhosts/{vhost}/ai/connections` | Viewer | The connections, where each handles data, whether it is allowed and which workflows use it, and the rule. |
+| `PUT /api/vhosts/{vhost}/ai/connections/{name}` | Editor | Creates or replaces a connection. |
+| `DELETE /api/vhosts/{vhost}/ai/connections/{name}` | Editor | Deletes one no workflow uses (409 otherwise). |
+| `POST /api/vhosts/{vhost}/ai/connections/test` | Editor | Tests the connection in the body, saved or not. |
+| `PUT /api/vhosts/{vhost}/ai/residency` | Administrator | `{"restricted": true, "regions": ["eu-*", "europe-*"]}`. No regions means self-hosted only. |
+
+The caller must have access to the vhost. Every change and test is written to the audit log.
+
+**Upgrading.** Upgrade the control plane before remote workers: a new worker asks it for these settings and
+refuses AI calls until it gets them. **Rolling back** to a release without this feature keeps the data but stops
+enforcing the rule, and steps that name a saved connection fail until they are given a provider.
 
 ## Nodes
 
@@ -291,8 +369,8 @@ authenticate like any API caller. Only workflows tagged `mcp` are exposed, and o
 
 ## Describe an automation
 
-`POST /api/ai/build-workflow` (Editor) turns a description into a draft workflow using a connection you name
-(the key must be a `{{secret.NAME}}` reference). The draft only uses node types this build can run and the
+`POST /api/ai/build-workflow` (Editor) turns a description into a draft workflow using a connection you name:
+one saved in the vhost, or a provider whose key is a `{{secret.NAME}}` reference. The draft only uses node types this build can run and the
 vhost's own sources and sinks, is checked by the workflow validator, and is returned with its issues. It is
 never saved or started.
 
@@ -305,4 +383,4 @@ result and records a new version that can be rolled back. Safe Mode and batch-si
 never applied.
 
 Mapping suggestions are off unless `HERMOD_SELF_HEALING_AI_PROVIDER` is set (with `_MODEL`, `_BASE_URL` and
-`_API_KEY`, the key as a secret reference); sample values are PII-masked before they are sent.
+`_API_KEY`, the key as a secret reference), or `HERMOD_SELF_HEALING_AI_CONNECTION` names a saved AI connection; sample values are PII-masked before they are sent.
