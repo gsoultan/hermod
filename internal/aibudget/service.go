@@ -82,7 +82,9 @@ type Notifier interface {
 // plane's API rather than a database.
 type Remote interface {
 	CheckAIBudget(ctx context.Context, vhost, workflowID string) error
-	RecordAIUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) error
+	// RecordAIUsage reports a call and returns what the control plane says it
+	// cost: the zero Cost from one that does not say.
+	RecordAIUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) (llm.Cost, error)
 }
 
 type cachedBudget struct {
@@ -129,9 +131,9 @@ func (s *Service) Allow(ctx context.Context) error {
 }
 
 // Record implements llm.Budget for the scope the call's context carries.
-func (s *Service) Record(ctx context.Context, rec llm.CallRecord) {
+func (s *Service) Record(ctx context.Context, rec llm.CallRecord) llm.Cost {
 	scope := llm.ScopeFrom(ctx)
-	s.RecordUsage(ctx, scope.VHost, scope.WorkflowID, rec)
+	return s.RecordUsage(ctx, scope.VHost, scope.WorkflowID, rec)
 }
 
 // Check returns nil when a call by workflowID in vhost may go ahead, and an
@@ -202,31 +204,63 @@ func over(u storage.AIUsage, tokens int64, cost float64, tokenLimit, costLimit l
 }
 
 // RecordUsage counts a finished call against vhost and, when one is named,
-// workflowID, priced with the vhost's prices, and raises the 80% alerts.
-func (s *Service) RecordUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) {
+// workflowID, priced with the vhost's prices, and raises the 80% alerts. It
+// returns the call's cost, unpriced when the vhost has no price for the model.
+func (s *Service) RecordUsage(ctx context.Context, vhost, workflowID string, rec llm.CallRecord) llm.Cost {
 	vhost = normalise(vhost)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	switch st := s.store().(type) {
 	case storage.AIBudgetStore:
-		s.recordLocal(ctx, st, vhost, workflowID, rec)
+		return s.recordLocal(ctx, st, vhost, workflowID, rec)
 	case Remote:
-		if err := st.RecordAIUsage(ctx, vhost, workflowID, rec); err != nil {
+		cost, err := st.RecordAIUsage(ctx, vhost, workflowID, rec)
+		if err != nil {
 			s.logError("AI usage could not be sent to the control plane; this call is not counted", vhost, workflowID, err)
 		}
+		return cost
 	}
+	return llm.Cost{}
 }
 
-func (s *Service) recordLocal(ctx context.Context, st storage.AIBudgetStore, vhost, workflowID string, rec llm.CallRecord) {
+// Estimate prices a call to model that has not been made, with the vhost's
+// prices. Nothing is counted.
+func (s *Service) Estimate(ctx context.Context, vhost, model string, u llm.Usage) (llm.Cost, error) {
+	st, ok := s.store().(storage.AIBudgetStore)
+	if !ok {
+		return llm.Cost{}, storage.ErrAIBudgetsUnsupported
+	}
+	b, _, err := s.budget(ctx, st, normalise(vhost))
+	if err != nil {
+		return llm.Cost{}, err
+	}
+	return priced(b, model, u), nil
+}
+
+// priced is what b's prices make of a call, or the zero Cost when b has no
+// price for the model.
+func priced(b storage.AIBudget, model string, u llm.Usage) llm.Cost {
+	if _, ok := b.Price(model); !ok {
+		return llm.Cost{}
+	}
+	return llm.Cost{Micros: b.CostMicros(model, u.InputTokens, u.OutputTokens), Currency: b.Currency, Priced: true}
+}
+
+func (s *Service) recordLocal(ctx context.Context, st storage.AIBudgetStore, vhost, workflowID string, rec llm.CallRecord) llm.Cost {
 	// An unreadable budget still counts the tokens; it only cannot price them.
 	b, _, err := s.budget(ctx, st, vhost)
 	if err != nil {
 		s.logError("AI budget unreadable while counting a call; its cost is not counted", vhost, workflowID, err)
 	}
+	cost := priced(b, rec.Model, rec.Usage)
+	if cost.Priced {
+		telemetry.AICost.WithLabelValues(aimetrics.Label(rec.Provider), aimetrics.Label(rec.Model), aimetrics.Label(b.Currency)).
+			Add(float64(cost.Micros) / 1e6)
+	}
 	d := storage.AIUsageDelta{
 		InputTokens:  rec.Usage.InputTokens,
 		OutputTokens: rec.Usage.OutputTokens,
-		CostMicros:   b.CostMicros(rec.Model, rec.Usage.InputTokens, rec.Usage.OutputTokens),
+		CostMicros:   cost.Micros,
 	}
 	period := storage.AIUsagePeriod(s.now())
 	u, err := st.AddAIUsage(ctx, vhost, period, "", d)
@@ -236,16 +270,17 @@ func (s *Service) recordLocal(ctx context.Context, st storage.AIBudgetStore, vho
 		s.warn(ctx, st, b, u, b.MonthlyTokens, b.MonthlyCost)
 	}
 	if workflowID == "" {
-		return
+		return cost
 	}
 	wu, err := st.AddAIUsage(ctx, vhost, period, workflowID, d)
 	if err != nil {
 		s.logError("AI usage of a workflow could not be counted", vhost, workflowID, err)
-		return
+		return cost
 	}
 	if c, ok := b.WorkflowCap(workflowID); ok {
 		s.warn(ctx, st, b, wu, c.MonthlyTokens, c.MonthlyCost)
 	}
+	return cost
 }
 
 // warn raises the 80% alert for u's scope once per limit and month. The

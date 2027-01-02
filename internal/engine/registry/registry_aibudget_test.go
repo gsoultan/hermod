@@ -19,9 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gsoultan/hermod"
 	"github.com/gsoultan/hermod/internal/storage"
 	"github.com/gsoultan/hermod/pkg/comm/message"
 	"github.com/gsoultan/hermod/pkg/comm/transformer/genai"
+	"github.com/gsoultan/hermod/pkg/comm/transformer/genai/usage"
 	"github.com/gsoultan/hermod/pkg/llm"
 )
 
@@ -92,5 +94,81 @@ func TestAIBudgetGovernsAnAINodeFromStorage(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("the kill switch let a call through: provider calls = %d", n)
+	}
+}
+
+// Cost and answer cache from where they are set: the prices in the store and
+// the switch on the node, through the engine's node path, to what the message
+// carries into the run history.
+func TestAICostAndAnswerCacheFromStorage(t *testing.T) {
+	reg := newSimRegistry(t)
+	genai.SetBudget(reg.AIBudget())
+	t.Cleanup(func() { genai.SetBudget(nil) })
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model":   "m-2026-11-01",
+			"choices": []any{map[string]any{"message": map[string]any{"content": "ok"}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	budget := storage.AIBudget{VHost: "tenant-a", Currency: "USD", Prices: []storage.AIModelPrice{{Model: "m", InputPerMillion: 3, OutputPerMillion: 15}}}
+	if err := reg.AIBudget().Save(t.Context(), budget); err != nil {
+		t.Fatal(err)
+	}
+	config := map[string]any{
+		"transType": "ai_prompt", "provider": "openai_compatible", "baseUrl": srv.URL, "model": "m",
+		"prompt": "twelve chars", "maxTokens": "100", "cacheAnswers": true,
+	}
+	newMsg := func() hermod.Message {
+		msg := message.AcquireMessage()
+		msg.SetVHost("tenant-a")
+		return msg
+	}
+	runNode := func() (usage.Usage, error) {
+		out, _, err := reg.RunWorkflowNodeContext(t.Context(), "wf-1",
+			&storage.WorkflowNode{ID: "ai-1", Type: "transformation", Config: config}, newMsg())
+		if err != nil {
+			return usage.Usage{}, err
+		}
+		return usage.Of(out[0]), nil
+	}
+	size := func() AIEstimate {
+		e, err := reg.EstimateAI(t.Context(), "ai_prompt", config, newMsg())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+
+	// 3 tokens in at 3, and up to 100 out at 15.
+	if e := size(); !e.Priced || e.Currency != "USD" || e.MinCostMicros != 9 || e.MaxCostMicros != 1509 || e.Cached {
+		t.Fatalf("estimate = %+v", e)
+	}
+	if calls.Load() != 0 {
+		t.Fatal("the estimate called the provider")
+	}
+	if u, err := runNode(); err != nil || u.CostMicros != 105 || u.Currency != "USD" || u.PricedCalls != 1 {
+		t.Fatalf("first run = %+v, %v; want 10x3 + 5x15", u, err)
+	}
+	if u, err := runNode(); err != nil || u != (usage.Usage{CacheHits: 1}) || calls.Load() != 1 {
+		t.Fatalf("second run = %+v, %v after %d calls; want the kept answer", u, err, calls.Load())
+	}
+	if e := size(); !e.Cached || e.MaxCostMicros != 0 {
+		t.Fatalf("estimate of a kept answer = %+v", e)
+	}
+	spent, err := reg.store().(storage.AIBudgetStore).GetAIUsage(t.Context(), "tenant-a", storage.AIUsagePeriod(time.Now()), "")
+	if err != nil || spent.Calls != 1 || spent.CostMicros != 105 {
+		t.Fatalf("the vhost's usage = %+v, %v", spent, err)
+	}
+
+	budget.Disabled = true
+	if err := reg.AIBudget().Save(t.Context(), budget); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runNode(); !errors.Is(err, llm.ErrBudgetExceeded) {
+		t.Fatalf("with AI off, a kept answer was given: %v", err)
 	}
 }

@@ -144,6 +144,9 @@ type Holder struct {
 	// Caution is what to know before running Fix.
 	Caution string `json:"caution,omitempty"`
 	Facts   []Fact `json:"facts,omitempty"`
+	// BlockedBy is the transaction that keeps a slot from moving on, when
+	// that, and not its reader, is why it holds log.
+	BlockedBy *Blocker `json:"blocked_by,omitempty"`
 }
 
 // Report is what one check of a database found.

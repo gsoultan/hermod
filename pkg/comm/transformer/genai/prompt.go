@@ -68,9 +68,17 @@ func (t *PromptTransformer) Transform(ctx context.Context, msg hermod.Message, c
 	if err != nil {
 		return nil, fmt.Errorf("ai_prompt: %w", err)
 	}
-	resp, err := chat(ctx, config, msg, llm.ChatRequest{
+	resp, err := ask(ctx, config, msg, llm.ChatRequest{
 		System:   system,
 		Messages: append(history, llm.Message{Role: llm.RoleUser, Text: user}),
+	}, func(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+		resp, err := chat(ctx, config, msg, req)
+		// Keep only an answer that can be read; the error itself is reported
+		// below, once the exchange is remembered.
+		if err == nil && jsonOut && !isJSONObject(resp.Text) {
+			resp.StopReason = llm.StopOther
+		}
+		return resp, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ai_prompt: %w", err)
@@ -138,6 +146,11 @@ func parseJSONObject(text string) (map[string]any, error) {
 		excerpt = excerpt[:200] + "..."
 	}
 	return nil, fmt.Errorf("the model did not answer with a JSON object: %q", excerpt)
+}
+
+func isJSONObject(text string) bool {
+	_, err := parseJSONObject(text)
+	return err == nil
 }
 
 // writeObject nests obj under target, or merges its keys when target is "".

@@ -5,6 +5,7 @@ import {
 } from '@mantine/core'
 import { IconAlertCircle, IconChevronLeft, IconChevronRight, IconListDetails } from '@tabler/icons-react'
 import { formatDateTime } from '@/utils/dateUtils'
+import { formatCacheHits, formatCost } from '@/lib/aiCost'
 import { executionsKey, formatDuration, formatTokens, listExecutions, statusMeta, type Execution } from '@/lib/executions'
 import { ExecutionDetail } from './ExecutionDetail'
 
@@ -65,7 +66,7 @@ export function ExecutionsPanel({ workflowId, canReplay, selectedRunId, onSelect
                     <Table.Th>Status</Table.Th>
                     <Table.Th>Duration</Table.Th>
                     <Table.Th>Steps</Table.Th>
-                    <Table.Th>Tokens</Table.Th>
+                    <Table.Th>AI usage</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -107,6 +108,9 @@ export function ExecutionsPanel({ workflowId, canReplay, selectedRunId, onSelect
                         </Table.Td>
                         <Table.Td style={{ whiteSpace: 'nowrap' }}>
                           <Text size="sm">{formatTokens(run.ai)}</Text>
+                          {(formatCost(run.ai) || formatCacheHits(run.ai)) && (
+                            <Text size="xs" c="dimmed">{[formatCost(run.ai), formatCacheHits(run.ai)].filter(Boolean).join(' · ')}</Text>
+                          )}
                         </Table.Td>
                       </Table.Tr>
                     )
