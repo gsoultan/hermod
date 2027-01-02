@@ -111,7 +111,14 @@ test('an AI step answers through a saved connection, until the rule forbids it',
     await page.locator('.react-flow__node').nth(1).dblclick();
     await expect(page.getByRole('combobox', { name: 'Saved connection' })).toHaveValue(new RegExp(`^${name}`));
   };
+  // Each run is a paid call, so it is made only when asked for.
+  const runPreview = async () => {
+    const answered = page.waitForResponse((r) => r.url().includes('/api/transformations/test'));
+    await page.getByRole('button', { name: 'Run Preview' }).click();
+    await answered;
+  };
   await openStep();
+  await runPreview();
   await expect(page.getByTestId('live-preview')).toContainText('answered by the house model', { timeout: 30000 });
   expect(authorised).toBeGreaterThan(1);
 
@@ -134,5 +141,6 @@ test('an AI step answers through a saved connection, until the rule forbids it',
   const before = calls;
   await openStep();
   await expect(page.getByText('Not allowed in this virtual host')).toBeVisible();
+  await runPreview();
   expect(calls).toBe(before);
 });
